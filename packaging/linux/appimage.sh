@@ -11,7 +11,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$root/build-appimage"
 tools="$work/tools"
-version="$(sed -n 's/^project(langplayer VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")"
+version="$(sed -n '/^project(langplayer/,/)/s/.*VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")"
 export QMAKE="${QMAKE:-$(command -v qmake6 || command -v qmake)}"
 
 mkdir -p "$tools"
