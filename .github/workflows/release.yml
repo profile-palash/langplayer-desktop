@@ -36,11 +36,15 @@ jobs:
     strategy:
       matrix:
         include:
-          - runner: macos-14
+          - runner: macos-latest
             arch: arm64
-          - runner: macos-13
+            optional: false
+          # GitHub's last Intel image; when it is retired the release goes out without the Intel build.
+          - runner: macos-15-intel
             arch: x86_64
+            optional: true
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.optional }}
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies

@@ -5,20 +5,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Changed
-
-- Clean and Study show the video as a rounded card sized to the picture, with the cue strip under it.
-- The subtitle area under the video has a fixed height; long subtitles shrink to fit instead of
-  moving the video.
-- The link field on the home screen has the cursor when the app starts.
-
-### Fixed
-
-- Video was drawn upside down.
-- Local files sometimes played without a picture, when mpv started the file before the video
-  view had been drawn.
-- After opening a link from the home screen, keyboard shortcuts typed into the hidden link field.
-
 ## [0.1.0] - 2026-12-17
 
 First release: the language-learning features of the LangPlayer web app, as a desktop application
