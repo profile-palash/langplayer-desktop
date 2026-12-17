@@ -20,7 +20,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed base-devel git cmake ninja qt6-base qt6-declarative mpv zlib \
             desktop-file-utils appstream clang
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check C++ formatting
         run: clang-format --dry-run --Werror src/*.cpp src/*.h tests/*.cpp tests/*.h
       - name: Build
@@ -40,7 +40,7 @@ jobs:
     name: macOS
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: brew install qt mpv ninja pkg-config
       - name: Build
@@ -57,7 +57,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
