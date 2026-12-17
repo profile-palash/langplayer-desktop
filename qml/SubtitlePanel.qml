@@ -3,7 +3,9 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import LangPlayer
 
-Rectangle {
+// The current subtitle under the video. The height is fixed so the video never jumps; a cue too long
+// for it (three or four lines, or a long translation) is scaled down to fit.
+Item {
     id: panel
 
     property Session session
@@ -11,51 +13,57 @@ Rectangle {
 
     signal wordClicked(string word, point scenePos)
 
-    implicitHeight: Math.max(84, content.implicitHeight + 24)
-    radius: Theme.radius
-    color: Theme.panel
-    border.color: Theme.border
+    implicitHeight: Math.round(132 * Math.max(1, Settings.subtitleScale))
 
     RowLayout {
         anchors.fill: parent
-        anchors.margins: 8
+        anchors.leftMargin: 4
+        anchors.rightMargin: 4
         spacing: 8
 
         IconButton { iconName: "previous"; tip: qsTr("Previous subtitle (A)"); onClicked: panel.session.stepSubtitle(-1) }
         IconButton { iconName: "replay"; tip: qsTr("Repeat subtitle (S)"); onClicked: panel.session.repeatSubtitle() }
 
-        ColumnLayout {
-            id: content
+        Item {
+            id: textArea
             Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
-            spacing: 6
+            Layout.fillHeight: true
+            clip: true
 
-            WordText {
-                Layout.fillWidth: true
-                visible: panel.subtitlesVisible
-                session: panel.session
-                source: panel.session.activeText
-                color: Theme.text
-                font.pixelSize: Math.round(24 * Settings.subtitleScale)
-                horizontalAlignment: Text.AlignHCenter
-                onWordClicked: (word, pos) => panel.wordClicked(word, pos)
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: panel.subtitlesVisible && panel.session.activeText.length === 0
-                text: panel.session.subtitleKey === "off" ? qsTr("Subtitles are off — press J to pick a track")
-                                                          : qsTr("…")
-                color: Theme.muted
-                horizontalAlignment: Text.AlignHCenter
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: panel.subtitlesVisible && panel.session.activeTranslation.length > 0
-                text: panel.session.activeTranslation
-                color: Theme.amber
-                font.pixelSize: Math.round(17 * Settings.subtitleScale)
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignHCenter
+            ColumnLayout {
+                id: content
+                anchors.centerIn: parent
+                width: textArea.width
+                spacing: 6
+                scale: implicitHeight > textArea.height ? textArea.height / implicitHeight : 1
+
+                WordText {
+                    Layout.fillWidth: true
+                    visible: panel.subtitlesVisible && panel.session.activeText.length > 0
+                    session: panel.session
+                    source: panel.session.activeText
+                    color: Theme.text
+                    font.pixelSize: Math.round(24 * Settings.subtitleScale)
+                    horizontalAlignment: Text.AlignHCenter
+                    onWordClicked: (word, pos) => panel.wordClicked(word, pos)
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: panel.subtitlesVisible && panel.session.activeText.length === 0
+                    text: panel.session.subtitleKey === "off" ? qsTr("Subtitles are off — press J to pick a track")
+                                                              : ""
+                    color: Theme.muted
+                    horizontalAlignment: Text.AlignHCenter
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: panel.subtitlesVisible && panel.session.activeTranslation.length > 0
+                    text: panel.session.activeTranslation
+                    color: Theme.amber
+                    font.pixelSize: Math.round(17 * Settings.subtitleScale)
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
+                }
             }
         }
 

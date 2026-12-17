@@ -45,6 +45,8 @@ class MpvItem : public QQuickFramebufferObject
     Q_PROPERTY(QString subText READ subText NOTIFY subTextChanged)
     Q_PROPERTY(double subStart READ subStart NOTIFY subTextChanged)
     Q_PROPERTY(double subEnd READ subEnd NOTIFY subTextChanged)
+    // Display aspect ratio of the current video, or 0 when there is no video.
+    Q_PROPERTY(double videoAspect READ videoAspect NOTIFY videoAspectChanged)
 
 public:
     explicit MpvItem(QQuickItem *parent = nullptr);
@@ -78,6 +80,7 @@ public:
     QString subText() const { return m_subText; }
     double subStart() const { return m_subStart; }
     double subEnd() const { return m_subEnd; }
+    double videoAspect() const { return m_videoAspect; }
 
     Q_INVOKABLE void loadFile(const QString &uri);
     Q_INVOKABLE void stop();
@@ -111,6 +114,7 @@ signals:
     void audioIdChanged();
     void subIdChanged();
     void subTextChanged();
+    void videoAspectChanged();
     void fileLoaded();
     void endOfFile();
     // mpv could not open or play the file; message is mpv's own reason plus its last error log.
@@ -123,6 +127,7 @@ private:
     void processEvents();
     void handleEvent(const mpv_event &event);
     void applyCacheState(const QVariant &state);
+    void renderContextReady();
 
     std::shared_ptr<mpv_handle> m_mpv;
     std::shared_ptr<MpvRelay> m_relay;
@@ -146,5 +151,8 @@ private:
     QString m_subText;
     double m_subStart = 0;
     double m_subEnd = 0;
+    double m_videoAspect = 0;
     QStringList m_recentErrors;
+    bool m_renderContextReady = false;
+    QString m_pendingUri;
 };

@@ -33,29 +33,47 @@ Item {
             Layout.margins: view.cinema ? 0 : 12
             spacing: view.cinema ? 0 : 8
 
-            VideoStage {
-                id: stage
+            // Outside Cinema the video is a rounded card sized to the picture, with the cue strip under it.
+            Item {
+                id: videoArea
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                session: view.session
-                fullscreen: view.fullscreen
-                overlaySubtitles: view.cinema
-                subtitlesVisible: view.subtitlesVisible
-                onWordClicked: (word, pos) => view.wordClicked(word, pos)
-                onToggleFullscreenRequested: view.toggleFullscreenRequested()
-                onLoadSubtitleRequested: view.loadSubtitleRequested()
-            }
 
-            CueStrip {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 22
-                visible: !view.cinema
-                session: view.session
-                player: stage.player
+                readonly property real aspect: stage.player.videoAspect > 0 ? stage.player.videoAspect : 16 / 9
+                readonly property real stripSpace: view.cinema ? 0 : cueStrip.height + 12
+                readonly property real fitWidth: Math.min(width, Math.max(0, height - stripSpace) * aspect)
+
+                VideoStage {
+                    id: stage
+                    x: view.cinema ? 0 : Math.round((videoArea.width - width) / 2)
+                    y: view.cinema ? 0 : Math.round((videoArea.height - height - videoArea.stripSpace) / 2)
+                    width: view.cinema ? videoArea.width : Math.round(videoArea.fitWidth)
+                    height: view.cinema ? videoArea.height : Math.round(videoArea.fitWidth / videoArea.aspect)
+                    session: view.session
+                    fullscreen: view.fullscreen
+                    rounded: !view.cinema
+                    overlaySubtitles: view.cinema
+                    subtitlesVisible: view.subtitlesVisible
+                    onWordClicked: (word, pos) => view.wordClicked(word, pos)
+                    onToggleFullscreenRequested: view.toggleFullscreenRequested()
+                    onLoadSubtitleRequested: view.loadSubtitleRequested()
+                }
+
+                CueStrip {
+                    id: cueStrip
+                    x: stage.x
+                    y: stage.y + stage.height + 12
+                    width: stage.width
+                    height: 14
+                    visible: !view.cinema
+                    session: view.session
+                    player: stage.player
+                }
             }
 
             SubtitlePanel {
                 Layout.fillWidth: true
+                Layout.preferredHeight: implicitHeight
                 visible: !view.cinema
                 session: view.session
                 subtitlesVisible: view.subtitlesVisible

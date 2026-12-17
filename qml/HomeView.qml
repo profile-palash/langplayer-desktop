@@ -13,6 +13,10 @@ Item {
 
     signal openFileRequested()
 
+    function focusLinkField() {
+        urlField.forceActiveFocus()
+    }
+
     function play() {
         if (urlField.text.trim().length > 0)
             home.session.open(urlField.text)
@@ -56,6 +60,7 @@ Item {
                     text: Settings.recent.length > 0 && Settings.recent[0].indexOf("://") > 0 ? Settings.recent[0] : ""
                     selectByMouse: true
                     onAccepted: home.play()
+                    Component.onCompleted: forceActiveFocus()
                 }
                 Button {
                     text: qsTr("Play")

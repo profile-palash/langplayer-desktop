@@ -96,6 +96,28 @@ private slots:
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
+    void longSubtitlesKeepPanelHeight()
+    {
+        QQuickItem *panel = nullptr;
+        for (QQuickItem *item : m_window->findChildren<QQuickItem *>()) {
+            if (QByteArray(item->metaObject()->className()).startsWith("SubtitlePanel"))
+                panel = item;
+        }
+        QVERIFY(panel);
+        QTRY_VERIFY(panel->height() > 0);
+        const qreal height = panel->height();
+
+        CueList cues;
+        cues << Cue{1, 1000, 2500, "Short"}
+             << Cue{2, 4000, 6000, "One line\nanother line\na third line\nand a fourth line that keeps going on"};
+        m_session->setCuesForTesting(cues);
+        m_session->updateTime(5);
+        QTRY_VERIFY(m_session->activeText().contains("fourth"));
+        QVERIFY(!m_window->grabWindow().isNull());
+        QCOMPARE(panel->height(), height);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
     void layoutsRender()
     {
         const QString start = m_window->property("layouts").toStringList().value(0);
@@ -127,6 +149,19 @@ private slots:
         key(Qt::Key_W, Qt::ControlModifier);
         QTRY_VERIFY(!m_session->hasMedia());
         QVERIFY(!m_window->grabWindow().isNull());
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    void openingFromLinkFieldKeepsShortcuts()
+    {
+        QTRY_VERIFY(m_window->property("typing").toBool());
+        CueList cues;
+        cues << Cue{1, 1000, 2500, "Hello there"};
+        m_session->setCuesForTesting(cues);
+        QTRY_VERIFY(m_window->property("playerKeys").toBool());
+        const bool before = m_session->autoPause();
+        key(Qt::Key_Q);
+        QCOMPARE(m_session->autoPause(), !before);
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 

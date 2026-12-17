@@ -17,6 +17,7 @@
 #include <mpv/stream_cb.h>
 
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -40,6 +41,7 @@ enum Prop : uint64_t {
     SubText,
     SubStart,
     SubEnd,
+    VideoAspect,
 };
 
 void *getProcAddress(void *, const char *name)
@@ -100,6 +102,17 @@ public:
             },
             Qt::QueuedConnection);
     }
+
+    void renderContextReady()
+    {
+        QMetaObject::invokeMethod(
+            this,
+            [this] {
+                if (item)
+                    item->renderContextReady();
+            },
+            Qt::QueuedConnection);
+    }
 };
 
 class MpvRenderer : public QQuickFramebufferObject::Renderer
@@ -119,8 +132,11 @@ public:
 
     QOpenGLFramebufferObject *createFramebufferObject(const QSize &size) override
     {
-        if (!m_ctx)
+        if (!m_initialized) {
+            m_initialized = true;
             initialize();
+            m_relay->renderContextReady();
+        }
         return new QOpenGLFramebufferObject(size);
     }
 
@@ -170,6 +186,7 @@ private:
     std::shared_ptr<mpv_handle> m_mpv;
     std::shared_ptr<MpvRelay> m_relay;
     mpv_render_context *m_ctx = nullptr;
+    bool m_initialized = false;
 };
 
 MpvItem::MpvItem(QQuickItem *parent)
@@ -177,8 +194,6 @@ MpvItem::MpvItem(QQuickItem *parent)
     , m_relay(std::make_shared<MpvRelay>())
 {
     m_relay->item = this;
-    // mpv renders top-down into the FBO; Qt Quick samples it bottom-up.
-    setMirrorVertically(true);
 
     mpv_handle *handle = mpv_create();
     if (!handle) {
@@ -239,6 +254,7 @@ MpvItem::MpvItem(QQuickItem *parent)
     mpv_observe_property(handle, SubText, "sub-text", MPV_FORMAT_STRING);
     mpv_observe_property(handle, SubStart, "sub-start", MPV_FORMAT_DOUBLE);
     mpv_observe_property(handle, SubEnd, "sub-end", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(handle, VideoAspect, "video-params/aspect", MPV_FORMAT_DOUBLE);
 
     mpv_set_wakeup_callback(handle, &MpvRelay::wakeup, m_relay.get());
 
@@ -369,6 +385,10 @@ void MpvItem::handleEvent(const mpv_event &event)
             m_subEnd = asDouble(p);
             emit subTextChanged();
             break;
+        case VideoAspect:
+            m_videoAspect = asDouble(p);
+            emit videoAspectChanged();
+            break;
         }
         break;
     }
@@ -418,12 +438,27 @@ void MpvItem::applyCacheState(const QVariant &state)
 
 void MpvItem::loadFile(const QString &uri)
 {
-    command({QStringLiteral("loadfile"), uri, QStringLiteral("replace")});
     setPaused(false);
+    // Without a render context mpv gives up on video for the whole file, and Qt only creates one
+    // once this item is first drawn, which can be after a fast local file has started.
+    if (!m_renderContextReady && QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL) {
+        m_pendingUri = uri;
+        update();
+        return;
+    }
+    command({QStringLiteral("loadfile"), uri, QStringLiteral("replace")});
+}
+
+void MpvItem::renderContextReady()
+{
+    m_renderContextReady = true;
+    if (!m_pendingUri.isEmpty())
+        loadFile(std::exchange(m_pendingUri, QString()));
 }
 
 void MpvItem::stop()
 {
+    m_pendingUri.clear();
     command({QStringLiteral("stop")});
 }
 

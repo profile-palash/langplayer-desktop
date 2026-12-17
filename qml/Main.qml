@@ -26,6 +26,7 @@ ApplicationWindow {
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     readonly property bool playerKeys: appSession.hasMedia && !typing && !settingsDialog.opened
     property bool subtitlesVisible: true
+    property bool hadMedia: false
     readonly property var layouts: ["clean", "study", "cinema"]
     readonly property var speeds: [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
     readonly property MpvItem player: playerView.player
@@ -34,6 +35,17 @@ ApplicationWindow {
         id: appSession
         player: playerView.player
         onOsd: message => playerView.showOsd(message)
+        // The home screen's link field would otherwise keep keyboard focus while hidden and swallow
+        // every player shortcut.
+        onMediaChanged: {
+            if (hasMedia === window.hadMedia)
+                return
+            window.hadMedia = hasMedia
+            if (hasMedia)
+                playerView.forceActiveFocus()
+            else
+                homeView.focusLinkField()
+        }
     }
 
     function toggleFullscreen() {
@@ -96,6 +108,7 @@ ApplicationWindow {
     }
 
     HomeView {
+        id: homeView
         anchors.fill: parent
         visible: !appSession.hasMedia
         session: appSession

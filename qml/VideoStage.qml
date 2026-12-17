@@ -10,6 +10,7 @@ Item {
     property Session session
     property bool fullscreen: false
     property bool overlaySubtitles: false
+    property bool rounded: false
     property bool subtitlesVisible: true
     readonly property MpvItem player: mpv
     readonly property bool menuOpen: controls.menuOpen
@@ -33,6 +34,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: "black"
+        radius: stage.rounded ? Theme.radius : 0
     }
 
     MpvItem {
@@ -53,6 +55,7 @@ Item {
         acceptedButtons: Qt.LeftButton
         cursorShape: stage.controlsShown ? Qt.ArrowCursor : Qt.BlankCursor
         onPositionChanged: stage.poke()
+        onPressed: stage.forceActiveFocus()
         onClicked: mpv.togglePause()
         onDoubleClicked: stage.toggleFullscreenRequested()
     }
@@ -165,5 +168,17 @@ Item {
         onLoadSubtitleRequested: stage.loadSubtitleRequested()
         onOsd: message => stage.showOsd(message)
         onInteracted: stage.poke()
+    }
+
+    // Rounds the video's corners by painting the background colour over them. This costs nothing per
+    // frame, unlike masking the video texture, and the surrounding margin hides the outer edge.
+    Rectangle {
+        visible: stage.rounded
+        anchors.fill: parent
+        anchors.margins: -Theme.radius
+        radius: Theme.radius * 2
+        color: "transparent"
+        border.width: Theme.radius
+        border.color: Theme.bg
     }
 }

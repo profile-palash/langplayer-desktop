@@ -19,8 +19,6 @@ Item {
         onPaint: {
             const ctx = getContext("2d")
             ctx.reset()
-            ctx.fillStyle = Theme.panel
-            ctx.fillRect(0, 0, width, height)
             if (!strip.player || !strip.session)
                 return
             const from = strip.player.position * 1000 - strip.beforeMs
@@ -30,7 +28,7 @@ Item {
                 const x = (c.startMs - from) / strip.spanMs * width
                 const w = Math.max(3, (c.endMs - c.startMs) / strip.spanMs * width - 2)
                 ctx.fillStyle = c.index === strip.session.activeIndex ? Theme.cyan : "#3b4b60"
-                ctx.fillRect(x, 5, w, height - 10)
+                ctx.fillRect(x, 4, w, height - 8)
             }
             ctx.fillStyle = Theme.amber
             ctx.fillRect(strip.beforeMs / strip.spanMs * width - 1, 0, 2, height)
