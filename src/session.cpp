@@ -828,11 +828,12 @@ QString Session::subtitleStatus() const
     QString status = subtitleLabel();
     if (m_subSource == u"bitmap")
         return status + tr(" • image subtitles, drawn by mpv");
-    status += u" • " + tr("%n cue(s)", "", int(m_cues.size()));
+    const QString separator = QStringLiteral(" • ");
+    status += separator + tr("%n cue(s)", "", int(m_cues.size()));
     if (m_subSource == u"live")
-        status += u" • " + tr("collected as they play");
+        status += separator + tr("collected as they play");
     else if (m_subSource == u"tap" && !m_scanStatus.isEmpty())
-        status += u" • " + m_scanStatus;
+        status += separator + m_scanStatus;
     return status;
 }
 

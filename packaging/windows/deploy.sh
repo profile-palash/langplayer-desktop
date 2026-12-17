@@ -26,7 +26,7 @@ windeployqt6 --release --qmldir "$root/qml" --no-translations --no-system-d3d-co
 # prefix: libmpv and its FFmpeg, libass, … dependencies, the MinGW runtime, ICU, zlib.
 prefix="$(cygpath -u "${MINGW_PREFIX:-/ucrt64}")/bin"
 copy_deps() {
-  ldd "$1" | awk '{print $3}' | grep -i "^$prefix/" | while read -r dll; do
+  ldd "$1" | awk '{print $3}' | { grep -i "^$prefix/" || true; } | while read -r dll; do
     local name
     name="$(basename "$dll")"
     if [ ! -f "$dist/$name" ]; then
