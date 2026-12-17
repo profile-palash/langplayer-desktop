@@ -48,7 +48,7 @@ Download the latest build from the [releases page](https://github.com/profile-pa
 | System | File | Notes |
 |---|---|---|
 | Windows 10 and 11 (64-bit) | `LangPlayer-<version>-windows-x64.zip` | Unzip anywhere and run `langplayer.exe`. |
-| macOS (recent versions) | `LangPlayer-<version>-macos-arm64.dmg` (Apple silicon; on Intel Macs, [build it](docs/BUILDING.md)) | Not notarised yet: right-click the app and choose **Open** the first time. |
+| macOS 12 or newer | `LangPlayer-<version>-macos-universal.dmg` (Apple silicon and Intel) | Not notarised yet: right-click the app and choose **Open** the first time. |
 | Linux | `LangPlayer-<version>-x86_64.AppImage` | `chmod +x` it and run it. |
 | Arch Linux | [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) | `makepkg -si` in that folder. |
 

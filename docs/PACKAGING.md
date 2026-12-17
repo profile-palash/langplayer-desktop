@@ -25,8 +25,8 @@ runs all of them when a version tag is pushed.
    git push origin main v0.2.0
    ```
 
-4. The **Release** workflow builds the AppImage, a macOS disk image for Apple silicon and
-   the Windows zip, and attaches them to a **draft** release. Check the files, edit the notes, and
+4. The **Release** workflow builds the AppImage, a universal macOS disk image (Apple silicon
+   and Intel) and the Windows zip, and attaches them to a **draft** release. Check the files, edit the notes, and
    publish it.
 
 ## Linux: AppImage
@@ -101,18 +101,37 @@ Code signing (with `signtool`) stops SmartScreen from warning about an unknown p
 
 ## macOS
 
+The script makes `packaging/macos/langplayer.icns` from the PNG icon if it isn't there yet, builds
+`LangPlayer.app`, runs `macdeployqt` to copy Qt, the QML modules, libmpv and their dependencies into
+the bundle, signs it ad hoc, and wraps it in a disk image in `build-macos/`.
+
+**Universal (Apple silicon and Intel), as releases are built.** This needs the official Qt (from the
+[Qt online installer](https://www.qt.io/download-qt-installer-oss) or
+[aqtinstall](https://github.com/miurahr/aqtinstall)), whose libraries contain both architectures, and
+a universal libmpv. `fetch-libmpv.sh` downloads a pinned, checksummed LGPL build from
+[libmpv-darwin-build](https://github.com/media-kit/libmpv-darwin-build) (mpv 0.36, FFmpeg 6,
+VideoToolbox hardware decoding) with mpv's API headers:
+
+```sh
+brew install cmake ninja
+packaging/macos/fetch-libmpv.sh
+QT_ROOT_DIR=~/Qt/6.8.3/macos MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
+```
+
+Output: `build-macos/LangPlayer-<version>-macos-universal.dmg`, for macOS 12 and newer.
+
+**With Homebrew, for your own Mac.** Simpler, but Homebrew builds only for the Mac it runs on (and
+no longer ships Intel packages), so the app runs only on Macs with the same CPU and the same or a
+newer macOS:
+
 ```sh
 brew install qt mpv cmake ninja pkg-config
 packaging/macos/deploy.sh
 ```
 
-The script makes `packaging/macos/langplayer.icns` from the PNG icon if it isn't there yet, builds
-`LangPlayer.app`, runs `macdeployqt` to copy Qt, the QML modules, libmpv and their dependencies into
-the bundle, signs it ad hoc, and wraps it in a disk image:
-`build-macos/LangPlayer-<version>-macos-<arm64|x86_64>.dmg`.
-
-The app runs on the macOS version it was built on and newer, on the same CPU architecture (Homebrew
-libraries aren't universal). Build on the oldest macOS you support.
+Output: `build-macos/LangPlayer-<version>-macos-<arm64|x86_64>.dmg`. `macdeployqt` prints
+"Cannot resolve rpath" errors for Qt modules LangPlayer doesn't use (Qt 3D, PDF, Virtual Keyboard,
+State Machine) because Homebrew's `qt` installs all of them; they are harmless.
 
 **Signing and notarising.** Without them, macOS says the app "can't be checked for malicious
 software" and people have to right-click → **Open** the first time. With an Apple Developer ID:
@@ -130,8 +149,9 @@ xcrun stapler staple LangPlayer.dmg
 LangPlayer is GPL-3.0-or-later. The packages bundle:
 
 - **Qt** (LGPL-3.0): dynamically linked, so it can be replaced.
-- **mpv** (GPL-2.0-or-later in the MSYS2 and Homebrew builds, which enable GPL parts) and
-  **FFmpeg**, **libass** and the other libraries mpv uses, under GPL or LGPL.
+- **mpv** (GPL-2.0-or-later in the MSYS2, Ubuntu and Homebrew builds, which enable GPL parts;
+  LGPL-2.1-or-later in the universal macOS build) and **FFmpeg**, **libass** and the other
+  libraries mpv uses, under GPL or LGPL.
 - **zlib** (zlib licence).
 
 All are compatible with distributing LangPlayer under the GPL. When you publish binaries, the GPL

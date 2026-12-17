@@ -31,24 +31,34 @@ jobs:
           name: appimage
           path: build-appimage/LangPlayer-*.AppImage
 
+  # One universal disk image for Apple silicon and Intel Macs. Homebrew builds only for the Mac it
+  # runs on (and has no Intel packages any more), so this uses the official Qt, which is universal,
+  # and a prebuilt universal libmpv.
   macos:
-    name: macOS ${{ matrix.arch }}
-    strategy:
-      matrix:
-        include:
-          # Apple silicon only: Homebrew has no prebuilt Qt or mpv for Intel Macs any more.
-          - runner: macos-latest
-            arch: arm64
-    runs-on: ${{ matrix.runner }}
+    name: macOS universal
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Install dependencies
-        run: brew install qt mpv ninja pkg-config
+      - name: Install build tools
+        run: brew install ninja
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          cache: true
+      - name: Fetch libmpv
+        run: packaging/macos/fetch-libmpv.sh
       - name: Build app and disk image
-        run: packaging/macos/deploy.sh
+        run: MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
+      - name: Check both architectures are in the app
+        run: |
+          for bin in build-macos/LangPlayer.app/Contents/MacOS/LangPlayer \
+                     build-macos/LangPlayer.app/Contents/Frameworks/libmpv.dylib \
+                     build-macos/LangPlayer.app/Contents/Frameworks/QtQuick.framework/Versions/A/QtQuick; do
+            lipo "$bin" -verify_arch arm64 x86_64
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-${{ matrix.arch }}
+          name: macos
           path: build-macos/LangPlayer-*.dmg
 
   windows:
