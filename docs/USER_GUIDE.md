@@ -1,0 +1,207 @@
+# User guide
+
+- [Opening videos](#opening-videos)
+- [The screen](#the-screen)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Subtitles](#subtitles)
+- [Words and translation](#words-and-translation)
+- [Settings](#settings)
+- [Where LangPlayer keeps its files](#where-langplayer-keeps-its-files)
+- [Command line](#command-line)
+
+## Opening videos
+
+![The home screen](images/home.png)
+
+There are four ways to open a video:
+
+- Drag a file onto the window.
+- Press <kbd>Ctrl</kbd>+<kbd>O</kbd> (or the folder button at the top).
+- Paste a path or a link into the box on the home screen and press **Play**. Links can be
+  `http://` or `https://`, for example a file served by Jellyfin, Plex, a NAS, or
+  `python -m http.server` on another computer.
+- Start LangPlayer with the file: `langplayer movie.mkv`, or **Open with → LangPlayer** in your
+  file manager.
+
+The home screen lists the last videos you opened. <kbd>Ctrl</kbd>+<kbd>W</kbd> closes the current
+video and goes back there.
+
+LangPlayer plays everything mpv plays: MKV, MP4, WebM, AVI, MOV, TS, and most codecs. It is best with
+**MKV files that contain text subtitles**, because then it can show the whole transcript (see
+[Subtitles](#subtitles)).
+
+## The screen
+
+**The top bar** has the languages (**Study** is the one you are learning, **Native** is yours), the
+**Translate** switch, the layout button, and buttons for opening files, the shortcut list and
+settings.
+
+**Layouts** (<kbd>L</kbd> or the layout button cycles through them):
+
+| Layout | Shows |
+|---|---|
+| Clean | The video, a strip of nearby subtitles, and the current subtitle below the video |
+| Study | Everything in Clean, plus the transcript on the right |
+| Cinema | The video filling the window, with subtitles drawn on the picture |
+
+Fullscreen (<kbd>F</kbd>, or double-click the video) always uses the Cinema layout.
+
+**Under the video**, in Clean and Study:
+
+- **The cue strip** shows the subtitles from 10 seconds ago to 20 seconds ahead as bars. The
+  yellow line is now. Click a bar to jump to that subtitle.
+- **The subtitle panel** shows the current line in large text, with its translation underneath
+  when **Translate** is on. The buttons on its sides are previous, repeat and next, and **Auto**
+  (pause after each line).
+- **The status row** says which subtitle track is shown and how many lines it has, whether
+  hardware decoding is in use, and how many seconds of video are buffered ahead.
+
+**The transcript** (Study layout) lists every subtitle line. The current one is highlighted and
+kept in view; scroll away and it stops following you for a few seconds. Click a line to jump
+there, or click a word in it.
+
+**The controls** on the video appear when you move the mouse and hide again while playing. The
+timeline shows what is buffered in a lighter colour. Click or drag it to seek.
+
+## Keyboard shortcuts
+
+Press <kbd>?</kbd> or <kbd>F1</kbd> in the app to see this list.
+
+### Playback
+
+| Key | Action |
+|---|---|
+| <kbd>Space</kbd> or <kbd>K</kbd> | Play / pause |
+| <kbd>←</kbd> / <kbd>→</kbd> | Back / forward 5 seconds |
+| <kbd>↓</kbd> / <kbd>↑</kbd> | Back / forward 1 minute |
+| <kbd>,</kbd> / <kbd>.</kbd> | One frame back / forward |
+| <kbd>[</kbd> / <kbd>]</kbd> | Slower / faster (0.5× to 2×) |
+| <kbd>Backspace</kbd> | Normal speed |
+| <kbd>9</kbd> / <kbd>0</kbd> | Volume down / up |
+| <kbd>M</kbd> | Mute |
+| <kbd>F</kbd> | Fullscreen (<kbd>Esc</kbd> leaves it) |
+| <kbd>#</kbd> or <kbd>Shift</kbd>+<kbd>J</kbd> | Next audio track |
+
+### Studying
+
+| Key | Action |
+|---|---|
+| <kbd>A</kbd> | Previous subtitle |
+| <kbd>S</kbd> | Repeat the current subtitle |
+| <kbd>D</kbd> | Next subtitle |
+| <kbd>Q</kbd> | Auto-pause: stop at the end of every subtitle |
+| <kbd>T</kbd> | Show the translation of each line |
+| <kbd>J</kbd> | Next subtitle track |
+| <kbd>V</kbd> | Hide / show subtitles (test yourself, then peek) |
+| <kbd>Z</kbd> / <kbd>X</kbd> | Subtitles 0.1 s earlier / later |
+| <kbd>L</kbd> | Next layout |
+| Click a word | Translation and dictionary |
+
+### App
+
+| Key | Action |
+|---|---|
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open a file |
+| <kbd>Ctrl</kbd>+<kbd>W</kbd> | Close the video |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
+| <kbd>?</kbd> or <kbd>F1</kbd> | Shortcut list |
+| <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Quit |
+
+Shortcuts don't fire while you are typing in a text box.
+
+## Subtitles
+
+Pick a track with <kbd>J</kbd> or the subtitle button on the controls. When a video opens,
+LangPlayer picks a track in your **Study** language if there is one.
+
+Where the subtitles come from decides what you get:
+
+| Subtitles | Transcript | Clickable words |
+|---|---|---|
+| Text tracks inside an MKV file (SRT, ASS/SSA, WebVTT) | Complete, as soon as the file opens | Yes |
+| Text tracks in other containers (MP4 `mov_text`, …) | Grows as the video plays | Yes |
+| A file you load (`.srt`, `.vtt`, `.ass`, `.ssa`) | Complete | Yes |
+| Image subtitles (Blu-ray PGS, DVD VobSub) | None | No: mpv draws them on the video |
+
+**Loading a subtitle file.** Drag it onto the window, or use **Load subtitle file…** at the bottom
+of the subtitle menu. It becomes a track like the others. Files in UTF-8, UTF-16 and your system's
+legacy encoding all work.
+
+**How the full transcript works.** For an MKV file, LangPlayer reads the subtitles from the same
+bytes mpv downloads for the video, so streaming a film over HTTP doesn't download it twice. To show
+the whole transcript right away, it also reads the file's index and fetches just the subtitle
+blocks, a few kilobytes each. If a file has no index, the transcript fills in as you watch (or, for
+local files, after a quick read through the file). Both can be switched off in
+[Settings](#settings).
+
+**Subtitles out of sync.** Press <kbd>X</kbd> if subtitles come too early and <kbd>Z</kbd> if they
+come too late. Each press moves them by 0.1 s. Settings shows the current delay and can reset it.
+
+## Words and translation
+
+**Click a word** in the subtitle panel, the transcript or the on-video subtitles. The video pauses
+and a card shows:
+
+- the translation into your Native language;
+- definitions from Wiktionary in your Study language's entry (for English, from the Free
+  Dictionary API, with pronunciation);
+- buttons to copy the word and to open its full Wiktionary page.
+
+**Translate lines** with <kbd>T</kbd>. Each subtitle line is translated once and remembered, so
+going back with <kbd>A</kbd> or watching again costs nothing. Translations also appear under lines
+in the transcript.
+
+**Translation services** (Settings → Translation):
+
+| Service | Account | Notes |
+|---|---|---|
+| Google Translate | None | The default. Unofficial free endpoint; may be rate-limited. |
+| MyMemory | None | Free with a daily limit. |
+| DeepL | API key | Free keys (ending in `:fx`) and Pro keys both work. |
+| Google Gemini | API key | From Google AI Studio. Uses Gemini 2.5 Flash. |
+| OpenAI-compatible | API key | OpenAI, or any service with the same API (OpenRouter, a local Ollama or LM Studio server, …). Set the base URL and model. |
+
+If you change the service or the languages, **Translate this video again** in Settings clears the
+translations already made.
+
+## Settings
+
+Open them with <kbd>Ctrl</kbd>+<kbd>,</kbd> or the gear button.
+
+| Setting | What it does |
+|---|---|
+| Provider, API key, Base URL, Model | The translation service, see above |
+| Text size | Size of the subtitle text in every layout |
+| Delay | The current subtitle delay (<kbd>Z</kbd>/<kbd>X</kbd>), with a reset button |
+| Hardware decoding | *Automatic (safe)* uses the GPU when it is known to work well; *Automatic (any)* tries harder; *Off* decodes on the CPU |
+| Read-ahead cache | How much video mpv keeps in memory ahead of the playhead. Raise it for slow or unreliable networks. |
+| Stream engine | Reads MKV subtitles from the bytes mpv plays (needed for the full transcript of MKV files). Turn off to let mpv open files directly. |
+| Full transcript | Fetches every subtitle when an MKV file opens |
+
+The languages, the layout, the volume and the last 10 videos are remembered too.
+
+## Where LangPlayer keeps its files
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Settings | `~/.config/LangPlayer/LangPlayer.conf` | Registry: `HKEY_CURRENT_USER\Software\LangPlayer\LangPlayer` | `~/Library/Preferences/com.langplayer.LangPlayer.plist` |
+| Translation cache | `~/.local/share/LangPlayer/LangPlayer/translations.json` | `%APPDATA%\LangPlayer\LangPlayer\translations.json` | `~/Library/Application Support/LangPlayer/LangPlayer/translations.json` |
+
+Delete them to start from scratch.
+
+## Command line
+
+```text
+langplayer [options] [media]
+
+  media          A file path or an http(s) link to open
+  -h, --help     Show help
+  -v, --version  Show the version
+```
+
+Environment variables:
+
+| Variable | Effect |
+|---|---|
+| `LANGPLAYER_MPV_LOG=1` | Print mpv's log to the terminal (useful for bug reports) |
+| `QT_QUICK_CONTROLS_MATERIAL_THEME`, `QT_SCALE_FACTOR` | Standard Qt variables work as usual |

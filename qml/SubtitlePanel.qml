@@ -1,0 +1,71 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import LangPlayer
+
+Rectangle {
+    id: panel
+
+    property Session session
+    property bool subtitlesVisible: true
+
+    signal wordClicked(string word, point scenePos)
+
+    implicitHeight: Math.max(84, content.implicitHeight + 24)
+    radius: Theme.radius
+    color: Theme.panel
+    border.color: Theme.border
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.margins: 8
+        spacing: 8
+
+        IconButton { iconName: "previous"; tip: qsTr("Previous subtitle (A)"); onClicked: panel.session.stepSubtitle(-1) }
+        IconButton { iconName: "replay"; tip: qsTr("Repeat subtitle (S)"); onClicked: panel.session.repeatSubtitle() }
+
+        ColumnLayout {
+            id: content
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            spacing: 6
+
+            WordText {
+                Layout.fillWidth: true
+                visible: panel.subtitlesVisible
+                session: panel.session
+                source: panel.session.activeText
+                color: Theme.text
+                font.pixelSize: Math.round(24 * Settings.subtitleScale)
+                horizontalAlignment: Text.AlignHCenter
+                onWordClicked: (word, pos) => panel.wordClicked(word, pos)
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: panel.subtitlesVisible && panel.session.activeText.length === 0
+                text: panel.session.subtitleKey === "off" ? qsTr("Subtitles are off — press J to pick a track")
+                                                          : qsTr("…")
+                color: Theme.muted
+                horizontalAlignment: Text.AlignHCenter
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: panel.subtitlesVisible && panel.session.activeTranslation.length > 0
+                text: panel.session.activeTranslation
+                color: Theme.amber
+                font.pixelSize: Math.round(17 * Settings.subtitleScale)
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+            }
+        }
+
+        IconButton { iconName: "next"; tip: qsTr("Next subtitle (D)"); onClicked: panel.session.stepSubtitle(1) }
+        IconButton {
+            iconName: "autoPause"
+            text: qsTr("Auto")
+            active: panel.session.autoPause
+            tip: qsTr("Pause after each subtitle (Q)")
+            onClicked: panel.session.autoPause = !panel.session.autoPause
+        }
+    }
+}

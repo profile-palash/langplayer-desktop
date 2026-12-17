@@ -1,0 +1,97 @@
+#pragma once
+
+#include <QHash>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QStringList>
+#include <QTimer>
+#include <QtQml/qqmlregistration.h>
+#include <QVariantList>
+
+#include <functional>
+
+// Sentence translation (free providers or your own API key) and dictionary lookups, with an
+// on-disk cache so a repeated line never costs a second request.
+class TranslationService : public QObject
+{
+    Q_OBJECT
+
+public:
+    struct DictEntry {
+        QString partOfSpeech;
+        QStringList definitions;
+    };
+    struct DictResult {
+        QString phonetic;
+        QVector<DictEntry> entries;
+    };
+    using TranslateCallback = std::function<void(const QString &translation, const QString &error)>;
+    using LookupCallback = std::function<void(const DictResult &result)>;
+
+    explicit TranslationService(QObject *parent = nullptr);
+    ~TranslationService() override;
+
+    // The callback runs on this object's thread, unless context is destroyed first.
+    void translate(const QString &text, const QString &from, const QString &to, QObject *context,
+                   TranslateCallback callback);
+    void lookup(const QString &word, const QString &lang, QObject *context, LookupCallback callback);
+
+    // For tests: requests go here instead of the real services.
+    void setBaseUrlOverride(const QString &url) { m_baseOverride = url; }
+
+    static QString deeplLanguage(const QString &code, bool target);
+
+private:
+    QUrl endpoint(const QString &real) const;
+    void finishTranslation(const QString &key, const QString &result);
+    void loadCache();
+    void saveCache();
+    void wiktionary(const QString &word, const QString &lang, QObject *context, LookupCallback callback);
+
+    QNetworkAccessManager m_nam;
+    QHash<QString, QString> m_cache;
+    QStringList m_cacheOrder;
+    QTimer m_saveTimer;
+    QString m_baseOverride;
+};
+
+// What the dictionary popup shows: a word, its translation and its definitions.
+class WordLookup : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Owned by Session")
+    Q_PROPERTY(QString word READ word NOTIFY changed)
+    Q_PROPERTY(QString phonetic READ phonetic NOTIFY changed)
+    Q_PROPERTY(QString translation READ translation NOTIFY changed)
+    Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
+    Q_PROPERTY(bool translating READ translating NOTIFY changed)
+    Q_PROPERTY(bool lookingUp READ lookingUp NOTIFY changed)
+
+public:
+    WordLookup(TranslationService *service, QObject *parent = nullptr);
+
+    QString word() const { return m_word; }
+    QString phonetic() const { return m_phonetic; }
+    QString translation() const { return m_translation; }
+    QVariantList entries() const { return m_entries; }
+    bool translating() const { return m_translating; }
+    bool lookingUp() const { return m_lookingUp; }
+
+    Q_INVOKABLE void lookup(const QString &word, const QString &studyLang, const QString &nativeLang);
+    Q_INVOKABLE QString wiktionaryUrl() const;
+
+signals:
+    void changed();
+
+private:
+    TranslationService *m_service;
+    QString m_word;
+    QString m_lang;
+    QString m_phonetic;
+    QString m_translation;
+    QVariantList m_entries;
+    bool m_translating = false;
+    bool m_lookingUp = false;
+    int m_serial = 0;
+};

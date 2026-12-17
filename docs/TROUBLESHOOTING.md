@@ -1,0 +1,92 @@
+# Troubleshooting
+
+If something here doesn't help, [open an issue](https://github.com/profile-palash/langplayer-desktop/issues/new/choose)
+with the log from `LANGPLAYER_MPV_LOG=1 langplayer` (on Windows, run
+`set LANGPLAYER_MPV_LOG=1` first in a Command Prompt, then `langplayer.exe`).
+
+## The video is black, but there is sound
+
+The video is drawn through OpenGL.
+
+- **Switch hardware decoding off** in Settings. If that fixes it, the GPU driver's video decoder
+  doesn't cooperate with mpv; *Automatic (safe)* usually avoids this, *Automatic (any)* doesn't.
+- **Linux:** make sure Mesa or your GPU vendor's OpenGL driver is installed. If you set
+  `QT_XCB_GL_INTEGRATION` yourself, unset it: LangPlayer needs `xcb_egl` on X11.
+- **Linux in a VM or over remote desktop:** try `LIBGL_ALWAYS_SOFTWARE=1 langplayer`.
+- **Windows:** update the graphics driver. Remote Desktop sessions often lack OpenGL; use the
+  computer directly.
+
+## The window doesn't open, or closes at once
+
+Run LangPlayer from a terminal to see the error.
+
+- `Could not initialize GLX` or `Failed to create OpenGL context`: see the previous section.
+- `module "QtQuick.Controls" is not installed` (or Shapes, Dialogs, Layouts): your distribution
+  splits Qt's QML modules into separate packages. Install them; [Building](BUILDING.md#linux) lists
+  them for Debian and Ubuntu.
+- `libmpv.so.2: cannot open shared object file`: install mpv's library (`mpv`, `libmpv2`,
+  `mpv-libs`, depending on the distribution).
+
+## There are no subtitles
+
+- Press <kbd>J</kbd> to cycle through the tracks, or open the subtitle menu on the controls to see
+  what the file has.
+- The status row under the video says what the file contains. *No subtitles in this file* means
+  there are none: drop an `.srt` file on the window.
+- Press <kbd>V</kbd> if you hid them.
+
+## Subtitles show up, but words can't be clicked and there is no transcript
+
+The track holds **images** (Blu-ray PGS or DVD VobSub), which mpv draws on the video. They can't be
+read as text. The status row says *image subtitles, drawn by mpv*. Look for a text track, or an
+`.srt` file for the same release.
+
+## The transcript only fills in as I watch
+
+LangPlayer shows the whole transcript at once for **MKV files with text subtitles** that have an
+index (almost all do). For other containers (MP4, WebM, AVI), subtitles are collected as they play.
+
+For MKV files, check that **Stream engine** and **Full transcript** are on in Settings. The status
+row shows *full transcript* when the scan has finished. If it says *transcript fills in as the video
+buffers*, the file has no index (Cues) for its subtitles; remuxing it with
+`mkvmerge -o fixed.mkv original.mkv` adds one.
+
+## Subtitles are early or late
+
+<kbd>X</kbd> delays subtitles by 0.1 s, <kbd>Z</kbd> brings them 0.1 s earlier. Settings shows the
+total and has a reset button. For a file that is off by a lot, a subtitle editor such as Subtitle
+Edit or Aegisub can shift it permanently.
+
+## Words in the subtitles look wrong (Ã©, â€™, boxes)
+
+An external file in an unusual encoding. LangPlayer reads UTF-8, UTF-16 and your system's legacy
+encoding. Re-save the file as UTF-8 in a text editor.
+
+## Streaming over HTTP stutters or stops
+
+- Raise **Read-ahead cache** in Settings, for example to 256 MiB.
+- The server must support HTTP `Range` requests to seek. Most do (Apache, nginx, Caddy, Jellyfin,
+  Plex, `python -m http.server`). Without them, the video plays from the start and can't seek.
+- If the error says *The server ignored a Range request*, the server or a proxy in between strips
+  range support.
+- For servers that need special headers or cookies, turn **Stream engine** off; mpv then reads the
+  link itself.
+
+## Translation says *Translating…* forever, or shows an error
+
+- The free Google endpoint sometimes rate-limits. Switch to MyMemory, or use an API key with DeepL,
+  Gemini or an OpenAI-compatible service.
+- With an API key, the error message from the service is shown in place of the translation.
+  *401* or *403* means the key is wrong or lacks access.
+- Check that **Study** is the language of the subtitles: translating "from Spanish" text that is
+  actually English gives odd results.
+
+## Keyboard shortcuts don't work
+
+Shortcuts are off while a text box has the keyboard focus (the link box on the home screen, the
+settings). Click the video, then try again.
+
+## Settings got into a bad state
+
+Delete the settings file (see [where LangPlayer keeps its files](USER_GUIDE.md#where-langplayer-keeps-its-files))
+and start again.

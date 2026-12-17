@@ -1,0 +1,96 @@
+<p align="center">
+  <img src="resources/langplayer.svg" width="96" alt="LangPlayer icon">
+</p>
+
+<h1 align="center">LangPlayer</h1>
+
+<p align="center">
+  A desktop video player for learning languages from films and series.<br>
+  Built on <a href="https://mpv.io">mpv</a> and Qt Quick. Linux, Windows and macOS.
+</p>
+
+<p align="center">
+  <a href="https://github.com/profile-palash/langplayer-desktop/actions/workflows/ci.yml"><img src="https://github.com/profile-palash/langplayer-desktop/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
+</p>
+
+![Study layout: the video, the current subtitle with its translation, and the full transcript](docs/images/study.png)
+
+## What it does
+
+- **Every word is clickable.** Click a word in a subtitle for its translation and dictionary
+  definitions, without leaving the video.
+- **Move by sentence, not by seconds.** <kbd>A</kbd> goes to the previous subtitle, <kbd>S</kbd>
+  repeats the current one, <kbd>D</kbd> goes to the next. <kbd>Q</kbd> pauses after every line so
+  you can read it.
+- **The whole transcript, right away.** Subtitles embedded in MKV files appear as a scrolling
+  transcript next to the video, all of them, as soon as the file opens. This works for files on
+  your disk and for files streamed over HTTP from a home server.
+- **Translation line by line.** Press <kbd>T</kbd> to show each line in your language. Google
+  Translate and MyMemory work without an account; DeepL, Gemini or any OpenAI-compatible API work
+  with your own key.
+- **Your subtitle files too.** Drop an `.srt`, `.vtt` or `.ass` file on the window. Fix subtitles
+  that are early or late with <kbd>Z</kbd> and <kbd>X</kbd>.
+- **A real player underneath.** mpv plays almost any format, with hardware decoding, and the
+  keyboard works like mpv's: <kbd>Space</kbd>, arrows, <kbd>[</kbd> <kbd>]</kbd> for speed,
+  <kbd>,</kbd> <kbd>.</kbd> for frame steps, <kbd>F</kbd> for fullscreen.
+- **Three layouts.** *Clean* (video and subtitle), *Study* (plus the transcript) and *Cinema* (the
+  video edge to edge, subtitles on the picture). <kbd>L</kbd> switches between them.
+
+| Click a word | Cinema layout |
+|---|---|
+| ![Dictionary popup for the word "pescador"](docs/images/dictionary.png) | ![Cinema layout with subtitle and translation over the video](docs/images/cinema.png) |
+
+## Install
+
+Download the latest build from the [releases page](https://github.com/profile-palash/langplayer-desktop/releases):
+
+| System | File | Notes |
+|---|---|---|
+| Windows 10 and 11 (64-bit) | `LangPlayer-<version>-windows-x64.zip` | Unzip anywhere and run `langplayer.exe`. |
+| macOS 12 or newer | `LangPlayer-<version>-macos-arm64.dmg` (Apple silicon) or `-x86_64.dmg` (Intel) | Not notarised yet: right-click the app and choose **Open** the first time. |
+| Linux | `LangPlayer-<version>-x86_64.AppImage` | `chmod +x` it and run it. |
+| Arch Linux | [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) | `makepkg -si` in that folder. |
+
+Or [build it yourself](docs/BUILDING.md): it takes a C++ compiler, CMake, Qt 6.5+ and libmpv.
+
+## Quick start
+
+1. Open a video: drag it onto the window, press <kbd>Ctrl</kbd>+<kbd>O</kbd>, or paste a link
+   (`http://…/movie.mkv`) on the home screen.
+2. Pick the language you are learning (**Study**) and your own (**Native**) at the top.
+3. Press <kbd>J</kbd> until the subtitles in the language you are learning show up.
+4. Click any word you don't know. Press <kbd>T</kbd> for the translation of the whole line.
+
+Press <kbd>?</kbd> in the app for every shortcut. The [user guide](docs/USER_GUIDE.md) explains
+everything else.
+
+## Documentation
+
+| | |
+|---|---|
+| [User guide](docs/USER_GUIDE.md) | Layouts, shortcuts, subtitles, translation, settings |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Black video, missing subtitles, streaming problems |
+| [Building from source](docs/BUILDING.md) | Linux, Windows (MSYS2) and macOS (Homebrew) |
+| [Packaging](docs/PACKAGING.md) | AppImage, Windows zip, macOS app and dmg, Arch package, releases |
+| [Architecture](docs/ARCHITECTURE.md) | How the pieces fit: rendering, the stream tap, the transcript scanner |
+| [Contributing](CONTRIBUTING.md) | Setting up, code style, tests, screenshots |
+
+## Privacy
+
+LangPlayer has no accounts, analytics or telemetry. It only talks to the internet when you ask it
+to: to play a link, to translate (the text of the subtitle line goes to the translation service you
+picked) and to look up a word (the word goes to Wiktionary or dictionaryapi.dev). Translations are
+cached on your computer. API keys are stored in the app's settings file, in plain text, on your
+computer only.
+
+## Credits
+
+LangPlayer stands on [mpv](https://mpv.io) and [Qt](https://www.qt.io). Definitions come from
+[Wiktionary](https://www.wiktionary.org) (CC BY-SA) and the
+[Free Dictionary API](https://dictionaryapi.dev). Icons are [Material Symbols](https://fonts.google.com/icons)
+(Apache 2.0).
+
+## License
+
+LangPlayer is free software under the [GNU General Public License v3.0 or later](LICENSE).

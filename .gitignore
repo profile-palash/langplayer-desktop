@@ -1,0 +1,18 @@
+# Build output
+/build/
+/build-*/
+/cmake-build-*/
+CMakeLists.txt.user*
+CMakeUserPresets.json
+
+# Generated at packaging time
+/packaging/macos/langplayer.icns
+
+# Editors and systems
+.vscode/
+.idea/
+.cache/
+compile_commands.json
+*.swp
+.DS_Store
+Thumbs.db

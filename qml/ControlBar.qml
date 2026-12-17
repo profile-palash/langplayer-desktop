@@ -1,0 +1,183 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+import LangPlayer
+
+Item {
+    id: bar
+
+    property Session session
+    property MpvItem player
+    property bool fullscreen: false
+    readonly property bool menuOpen: subMenu.opened || audioMenu.opened
+    readonly property bool hovered: hover.hovered
+
+    signal toggleFullscreenRequested()
+    signal loadSubtitleRequested()
+    signal osd(string message)
+    signal interacted()
+
+    implicitHeight: 84
+
+    HoverHandler {
+        id: hover
+        onHoveredChanged: bar.interacted()
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "transparent" }
+            GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.55) }
+            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.8) }
+        }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
+        anchors.topMargin: 18
+        anchors.bottomMargin: 4
+        spacing: 0
+
+        SeekBar {
+            Layout.fillWidth: true
+            player: bar.player
+            session: bar.session
+            onSeeked: bar.interacted()
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 2
+
+            IconButton {
+                iconName: bar.player.paused ? "play" : "pause"
+                iconSize: 26
+                tip: qsTr("Play / pause (Space)")
+                onClicked: bar.player.togglePause()
+            }
+            IconButton {
+                iconName: "previous"
+                tip: qsTr("Previous subtitle (A)")
+                onClicked: bar.session.stepSubtitle(-1)
+            }
+            IconButton {
+                iconName: "replay"
+                tip: qsTr("Repeat subtitle (S)")
+                onClicked: bar.session.repeatSubtitle()
+            }
+            IconButton {
+                iconName: "next"
+                tip: qsTr("Next subtitle (D)")
+                onClicked: bar.session.stepSubtitle(1)
+            }
+            Label {
+                Layout.leftMargin: 6
+                text: bar.session.formatTime(bar.player.position) + " / " + bar.session.formatTime(bar.player.duration)
+                color: "#dddddd"
+                font.family: Theme.mono
+                font.pixelSize: 13
+            }
+
+            Item { Layout.fillWidth: true }
+
+            IconButton {
+                iconName: "subtitles"
+                text: bar.session.subtitleKey === "off" ? qsTr("Off") : ""
+                active: bar.session.subtitleKey !== "off"
+                tip: qsTr("Subtitles (J cycles, V hides)")
+                onClicked: subMenu.popup(this, 0, -subMenu.implicitHeight - 4)
+            }
+            IconButton {
+                iconName: "audio"
+                text: bar.session.audioOptions.length > 1 ? String(bar.session.audioOptions.length) : ""
+                tip: qsTr("Audio track (#)")
+                onClicked: audioMenu.popup(this, 0, -audioMenu.implicitHeight - 4)
+            }
+            IconButton {
+                text: bar.player.speed + "×"
+                tip: qsTr("Speed ([ and ], Backspace resets)")
+                onClicked: {
+                    const speeds = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
+                    const i = speeds.indexOf(bar.player.speed)
+                    bar.player.speed = speeds[(i + 1) % speeds.length]
+                    bar.osd(qsTr("Speed %1×").arg(bar.player.speed))
+                }
+            }
+            IconButton {
+                iconName: bar.player.muted || bar.player.volume === 0 ? "mute" : "volume"
+                tip: qsTr("Mute (M)")
+                onClicked: bar.player.muted = !bar.player.muted
+            }
+            Slider {
+                Layout.preferredWidth: 110
+                focusPolicy: Qt.NoFocus
+                from: 0
+                to: 130
+                stepSize: 1
+                value: bar.player.volume
+                onMoved: {
+                    bar.player.volume = value
+                    bar.player.muted = false
+                    bar.interacted()
+                }
+                ToolTip.visible: pressed || hovered
+                ToolTip.text: qsTr("Volume %1% (9 and 0)").arg(Math.round(value))
+            }
+            IconButton {
+                iconName: bar.fullscreen ? "fullscreenExit" : "fullscreen"
+                tip: qsTr("Fullscreen (F)")
+                onClicked: bar.toggleFullscreenRequested()
+            }
+        }
+    }
+
+    Menu {
+        id: subMenu
+        width: 460
+        Instantiator {
+            model: bar.session.subtitleOptions
+            delegate: MenuItem {
+                required property var modelData
+                text: modelData.label
+                checkable: true
+                checked: modelData.active
+                onTriggered: bar.session.selectSubtitle(modelData.key)
+            }
+            onObjectAdded: (index, object) => subMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => subMenu.removeItem(object)
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Load subtitle file…")
+            onTriggered: bar.loadSubtitleRequested()
+        }
+    }
+
+    Menu {
+        id: audioMenu
+        width: 460
+        Instantiator {
+            model: bar.session.audioOptions
+            delegate: MenuItem {
+                required property var modelData
+                text: modelData.label
+                checkable: true
+                checked: modelData.active
+                onTriggered: bar.session.selectAudio(modelData.id)
+            }
+            onObjectAdded: (index, object) => audioMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => audioMenu.removeItem(object)
+        }
+        MenuItem {
+            enabled: false
+            visible: bar.session.audioOptions.length === 0
+            height: visible ? implicitHeight : 0
+            text: qsTr("No audio tracks yet")
+        }
+    }
+}

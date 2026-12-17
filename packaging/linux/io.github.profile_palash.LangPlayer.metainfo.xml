@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.profile_palash.LangPlayer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>LangPlayer</name>
+  <developer id="io.github.profile_palash">
+    <name>LangPlayer contributors</name>
+  </developer>
+  <summary>Learn languages from films and series</summary>
+  <description>
+    <p>
+      LangPlayer is a video player built on mpv for learning languages. Every word in a subtitle can be
+      clicked for its meaning, the whole transcript sits next to the video, and single keys move between
+      subtitle lines.
+    </p>
+    <ul>
+      <li>Previous, repeat and next subtitle with A, S and D; pause after each line with Q</li>
+      <li>Click any word for a translation and dictionary definitions</li>
+      <li>Full transcript of embedded MKV subtitles, even while streaming over HTTP</li>
+      <li>Line-by-line translation with free or API-key providers</li>
+      <li>External .srt, .vtt and .ass files, and subtitle delay with Z and X</li>
+      <li>Clean, Study and Cinema layouts, mpv-style keyboard shortcuts</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">langplayer.desktop</launchable>
+  <url type="homepage">https://github.com/profile-palash/langplayer-desktop</url>
+  <url type="bugtracker">https://github.com/profile-palash/langplayer-desktop/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Study layout with the transcript</caption>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/main/docs/images/study.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-17"/>
+  </releases>
+</component>

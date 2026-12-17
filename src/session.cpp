@@ -1,0 +1,848 @@
+#include "session.h"
+
+#include "appsettings.h"
+#include "languages.h"
+#include "mkvtap.h"
+#include "mpvitem.h"
+#include "randomreader.h"
+#include "streamregistry.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTimer>
+
+#include <algorithm>
+
+namespace {
+
+constexpr qint64 kExternalIdBase = 1000000000;
+// Cues become active this much early, so a frame-accurate seek to a cue's start always lands in it.
+constexpr qint64 kLeadMs = 40;
+
+bool isBitmapCodec(const QString &codec)
+{
+    static const QStringList bitmap = {QStringLiteral("hdmv_pgs_subtitle"), QStringLiteral("dvd_subtitle"),
+                                       QStringLiteral("dvb_subtitle"),      QStringLiteral("xsub"),
+                                       QStringLiteral("dvb_teletext"),      QStringLiteral("pgssub")};
+    return bitmap.contains(codec.toLower());
+}
+
+QString scanResultText(MkvTap::ScanResult r)
+{
+    switch (r) {
+    case MkvTap::ScanResult::IndexComplete:
+    case MkvTap::ScanResult::WalkComplete:
+        return Session::tr("full transcript");
+    case MkvTap::ScanResult::NoIndex:
+        return Session::tr("transcript fills in as the video buffers");
+    case MkvTap::ScanResult::Failed:
+        return Session::tr("subtitle index unavailable");
+    default:
+        return {};
+    }
+}
+
+} // namespace
+
+Session::Session(QObject *parent)
+    : QObject(parent)
+    , m_lookup(&m_translation)
+{
+    AppSettings *settings = AppSettings::instance();
+    auto resetTranslations = [this] {
+        m_translations.clear();
+        m_cueModel.clearTranslations();
+        m_activeTranslation.clear();
+        translateActive();
+    };
+    connect(settings, &AppSettings::studyLangChanged, this, resetTranslations);
+    connect(settings, &AppSettings::nativeLangChanged, this, resetTranslations);
+    connect(settings, &AppSettings::translationProviderChanged, this, resetTranslations);
+}
+
+Session::~Session()
+{
+    if (m_scanCancel)
+        *m_scanCancel = true;
+    if (m_scanThread) {
+        m_scanThread->wait(5000);
+        delete m_scanThread;
+        m_scanThread = nullptr;
+    }
+    if (!m_streamUri.isEmpty())
+        StreamRegistry::remove(m_streamUri);
+}
+
+void Session::setPlayer(MpvItem *player)
+{
+    if (m_player == player)
+        return;
+    if (m_player)
+        disconnect(m_player, nullptr, this, nullptr);
+    m_player = player;
+    if (player) {
+        connect(player, &MpvItem::positionChanged, this, [this] { updateTime(m_player->position()); });
+        connect(player, &MpvItem::tracksChanged, this, &Session::onTracks);
+        connect(player, &MpvItem::audioIdChanged, this, &Session::tracksChanged);
+        connect(player, &MpvItem::subTextChanged, this, &Session::onPlayerSubText);
+        connect(player, &MpvItem::loadFailed, this, &Session::onLoadFailed);
+        connect(player, &MpvItem::fileLoaded, this, [this] {
+            m_loaded = true;
+            emit mediaChanged();
+        });
+        connect(player, &MpvItem::volumeChanged, this, [this] {
+            if (m_loaded)
+                AppSettings::instance()->setVolume(m_player->volume());
+        });
+    }
+    emit playerChanged();
+}
+
+// ── Opening and closing ─────────────────────────────────────────────────────
+
+void Session::openUrl(const QUrl &url)
+{
+    open(url.isLocalFile() ? url.toLocalFile() : url.toString());
+}
+
+void Session::open(const QString &input)
+{
+    const QString text = input.trimmed();
+    if (text.isEmpty())
+        return;
+    close();
+    setError(QString());
+
+    const QUrl url = QUrl::fromUserInput(text, QDir::currentPath(), QUrl::AssumeLocalFile);
+    if (!url.isValid()) {
+        setError(tr("That doesn't look like a file or a link."));
+        return;
+    }
+    const bool local = url.isLocalFile();
+    const bool http = url.scheme() == u"http" || url.scheme() == u"https";
+    const QString path = local ? url.toLocalFile() : QString();
+    if (local && !QFileInfo::exists(path)) {
+        setError(tr("File not found: %1").arg(path));
+        return;
+    }
+
+    m_location = local ? path : url.toString();
+    if (local)
+        m_mediaName = QFileInfo(path).fileName();
+    else
+        m_mediaName = url.fileName().isEmpty() ? url.host() : url.fileName(QUrl::FullyDecoded);
+
+    static const QStringList matroskaSuffixes = {QStringLiteral("mkv"), QStringLiteral("mka"), QStringLiteral("mk3d"),
+                                                 QStringLiteral("mks"), QStringLiteral("webm")};
+    bool matroska = matroskaSuffixes.contains(QFileInfo(local ? path : url.path()).suffix().toLower());
+    if (local && !matroska) {
+        QFile f(path);
+        matroska = f.open(QIODevice::ReadOnly) && f.read(4) == QByteArray("\x1a\x45\xdf\xa3", 4);
+    }
+
+    AppSettings *settings = AppSettings::instance();
+    QString uri;
+    if (settings->streamEngine() && matroska && (local || http)) {
+        m_tap = MkvTap::create();
+        connect(m_tap.get(), &MkvTap::cuesChanged, this, &Session::onTapCues);
+        connect(m_tap.get(), &MkvTap::tracksParsed, this, [this] {
+            refreshCues();
+            emit tracksChanged();
+        });
+        m_streamUri = StreamRegistry::add(m_location, !local, m_tap);
+        uri = m_streamUri;
+        if (settings->prefetchTranscript())
+            startScan(m_location, !local);
+    } else {
+        uri = local ? path : url.toString(QUrl::FullyEncoded);
+    }
+
+    m_hasMedia = true;
+    m_loaded = false;
+    settings->addRecent(m_location);
+    emit mediaChanged();
+    emit tracksChanged();
+    emit subtitleStatusChanged();
+    if (m_player)
+        m_player->loadFile(uri);
+}
+
+void Session::close()
+{
+    if (m_player && m_hasMedia)
+        m_player->stop();
+    stopScan();
+    if (!m_streamUri.isEmpty())
+        StreamRegistry::remove(m_streamUri);
+    m_streamUri.clear();
+    if (m_tap)
+        disconnect(m_tap.get(), nullptr, this, nullptr);
+    m_tap.reset();
+
+    m_subTracks.clear();
+    m_audioTracks.clear();
+    m_external.clear();
+    m_liveCues.clear();
+    m_subKey = QStringLiteral("off");
+    m_subSource.clear();
+    m_userPicked = false;
+    m_cues.clear();
+    m_cueModel.setCues({});
+    m_cueModel.clearTranslations();
+    m_translations.clear();
+    m_activeIndex = -1;
+    m_activeId = -1;
+    m_lastPausedId = -1;
+    m_timeSeconds = 0;
+    m_seekTarget = -1;
+    m_activeTranslation.clear();
+    m_scanStatus.clear();
+
+    const bool had = m_hasMedia;
+    m_hasMedia = false;
+    m_loaded = false;
+    m_mediaName.clear();
+    m_location.clear();
+    if (had) {
+        emit mediaChanged();
+        emit tracksChanged();
+        emit activeCueChanged();
+        emit activeTranslationChanged();
+        emit subtitleStatusChanged();
+    }
+}
+
+void Session::onLoadFailed(const QString &message)
+{
+    const QString detail = m_streamUri.isEmpty() ? QString() : StreamRegistry::lastError(m_streamUri);
+    const QString reason = detail.isEmpty() ? message : detail;
+    if (!m_loaded) {
+        const QString name = m_mediaName;
+        close();
+        setError(tr("Couldn't open %1: %2").arg(name, reason));
+    } else {
+        setError(reason);
+        emit osd(reason);
+    }
+}
+
+void Session::setError(const QString &text)
+{
+    if (m_errorText == text)
+        return;
+    m_errorText = text;
+    emit errorTextChanged();
+}
+
+// ── Background transcript scan ──────────────────────────────────────────────
+
+void Session::startScan(const QString &location, bool isUrl)
+{
+    auto cancel = std::make_shared<std::atomic_bool>(false);
+    auto result = std::make_shared<std::atomic_int>(int(MkvTap::ScanResult::Failed));
+    std::shared_ptr<MkvTap> tap = m_tap;
+    m_scanCancel = cancel;
+    m_scanThread = QThread::create([tap, cancel, result, location, isUrl] {
+        if (isUrl) {
+            HttpRandomReader reader{QUrl(location), cancel.get()};
+            *result = int(tap->scan(reader, *cancel, false));
+        } else {
+            FileRandomReader reader(location);
+            if (reader.open())
+                *result = int(tap->scan(reader, *cancel, true));
+        }
+    });
+    m_scanThread->setObjectName(QStringLiteral("langplayer-scan"));
+    QThread *thread = m_scanThread;
+    connect(thread, &QThread::finished, this, [this, thread, result] {
+        if (thread == m_scanThread) {
+            m_scanThread = nullptr;
+            setScanStatus(scanResultText(MkvTap::ScanResult(result->load())));
+        }
+        thread->deleteLater();
+    });
+    setScanStatus(tr("reading the subtitle index…"));
+    thread->start(QThread::LowPriority);
+}
+
+void Session::stopScan()
+{
+    if (m_scanCancel)
+        *m_scanCancel = true;
+    m_scanCancel.reset();
+    // The thread notices the cancel flag within a moment and deletes itself when it finishes.
+    m_scanThread = nullptr;
+}
+
+void Session::setScanStatus(const QString &text)
+{
+    m_scanStatus = text;
+    emit subtitleStatusChanged();
+}
+
+// ── Tracks ──────────────────────────────────────────────────────────────────
+
+void Session::onTracks()
+{
+    if (!m_player)
+        return;
+    m_subTracks.clear();
+    m_audioTracks.clear();
+    for (const QVariant &v : m_player->tracks()) {
+        const QVariantMap m = v.toMap();
+        Track t;
+        t.id = m.value(QStringLiteral("id")).toInt();
+        t.type = m.value(QStringLiteral("type")).toString();
+        t.srcId = m.value(QStringLiteral("src-id")).toInt();
+        t.title = m.value(QStringLiteral("title")).toString();
+        t.lang = m.value(QStringLiteral("lang")).toString();
+        t.codec = m.value(QStringLiteral("codec")).toString();
+        t.isDefault = m.value(QStringLiteral("default")).toBool();
+        t.forced = m.value(QStringLiteral("forced")).toBool();
+        t.external = m.value(QStringLiteral("external")).toBool();
+        t.isText = !isBitmapCodec(t.codec);
+        if (t.type == u"sub")
+            m_subTracks << t;
+        else if (t.type == u"audio")
+            m_audioTracks << t;
+    }
+    autoPickSubtitle();
+    refreshCues();
+    emit tracksChanged();
+}
+
+const Session::Track *Session::findTrack(int id) const
+{
+    for (const Track &t : m_subTracks) {
+        if (t.id == id)
+            return &t;
+    }
+    return nullptr;
+}
+
+void Session::autoPickSubtitle()
+{
+    if (m_userPicked || m_subKey != u"off" || m_subTracks.isEmpty())
+        return;
+    const QString study = AppSettings::instance()->studyLang();
+    auto first = [this](auto pred) -> const Track * {
+        for (const Track &t : m_subTracks) {
+            if (pred(t))
+                return &t;
+        }
+        return nullptr;
+    };
+    const Track *pick =
+        first([&](const Track &t) { return t.isText && !t.forced && Languages::sameLanguage(t.lang, study); });
+    if (!pick)
+        pick = first([](const Track &t) { return t.isText && t.isDefault && !t.forced; });
+    if (!pick)
+        pick = first([](const Track &t) { return t.isText && !t.forced; });
+    if (!pick)
+        pick = first([](const Track &t) { return t.isText; });
+    if (!pick)
+        pick =
+            first([&](const Track &t) { return !t.forced && (t.isDefault || Languages::sameLanguage(t.lang, study)); });
+    if (pick)
+        applySubtitle(QStringLiteral("mpv:%1").arg(pick->id), false);
+}
+
+QString Session::trackLabel(const Track &t, int ordinal) const
+{
+    QString label =
+        QStringLiteral("%1: %2").arg(ordinal).arg(t.lang.isEmpty() ? tr("Unknown") : Languages::displayName(t.lang));
+    if (!t.title.isEmpty())
+        label += QStringLiteral(" — ") + t.title;
+    if (!t.codec.isEmpty())
+        label += QStringLiteral(" (%1)").arg(t.codec);
+    if (t.forced)
+        label += tr(" [forced]");
+    if (t.external)
+        label += tr(" [external]");
+    return label;
+}
+
+QVariantList Session::subtitleOptions() const
+{
+    QVariantList out;
+    out << QVariantMap{{"key", "off"}, {"label", tr("Off")}, {"isText", true}, {"active", m_subKey == u"off"}};
+    for (int i = 0; i < m_subTracks.size(); ++i) {
+        const Track &t = m_subTracks[i];
+        const QString key = QStringLiteral("mpv:%1").arg(t.id);
+        QString label = trackLabel(t, i + 1);
+        if (!t.isText)
+            label += tr(" — image, drawn by mpv");
+        out << QVariantMap{{"key", key}, {"label", label}, {"isText", t.isText}, {"active", m_subKey == key}};
+    }
+    for (int i = 0; i < m_external.size(); ++i) {
+        const QString key = QStringLiteral("file:%1").arg(i);
+        out << QVariantMap{{"key", key},
+                           {"label", tr("File: %1").arg(m_external[i].name)},
+                           {"isText", true},
+                           {"active", m_subKey == key}};
+    }
+    return out;
+}
+
+QVariantList Session::audioOptions() const
+{
+    QVariantList out;
+    const int current = m_player ? m_player->audioId() : 0;
+    for (int i = 0; i < m_audioTracks.size(); ++i) {
+        const Track &t = m_audioTracks[i];
+        out << QVariantMap{{"id", t.id}, {"label", trackLabel(t, i + 1)}, {"active", t.id == current}};
+    }
+    return out;
+}
+
+QString Session::subtitleLabel() const
+{
+    if (m_subKey.startsWith(u"file:")) {
+        const int idx = m_subKey.mid(5).toInt();
+        return idx < m_external.size() ? m_external[idx].name : tr("File");
+    }
+    if (m_subKey.startsWith(u"mpv:")) {
+        const int id = m_subKey.mid(4).toInt();
+        for (int i = 0; i < m_subTracks.size(); ++i) {
+            if (m_subTracks[i].id == id)
+                return trackLabel(m_subTracks[i], i + 1);
+        }
+    }
+    return tr("Off");
+}
+
+void Session::selectSubtitle(const QString &key)
+{
+    m_userPicked = true;
+    applySubtitle(key, true);
+}
+
+void Session::cycleSubtitle()
+{
+    const QVariantList options = subtitleOptions();
+    int current = 0;
+    for (int i = 0; i < options.size(); ++i) {
+        if (options[i].toMap().value("key").toString() == m_subKey)
+            current = i;
+    }
+    selectSubtitle(options[(current + 1) % options.size()].toMap().value("key").toString());
+}
+
+void Session::applySubtitle(const QString &key, bool announce)
+{
+    m_subKey = key;
+    m_translations.clear();
+    m_cueModel.clearTranslations();
+    m_activeId = -1;
+    m_activeIndex = -1;
+
+    const Track *track = key.startsWith(u"mpv:") ? findTrack(key.mid(4).toInt()) : nullptr;
+    if (m_player) {
+        if (track)
+            m_player->setSubtitleTrack(track->id, !track->isText);
+        else
+            m_player->setSubtitleTrack(0, false);
+        m_player->setSubtitleDelay(track && !track->isText ? m_syncOffsetMs / 1000.0 : 0.0);
+    }
+    refreshCues();
+    emit tracksChanged();
+    if (announce)
+        emit osd(tr("Subtitles: %1").arg(subtitleLabel()));
+}
+
+void Session::selectAudio(int trackId)
+{
+    if (!m_player)
+        return;
+    m_player->setAudioTrack(trackId);
+    for (int i = 0; i < m_audioTracks.size(); ++i) {
+        if (m_audioTracks[i].id == trackId)
+            emit osd(tr("Audio: %1").arg(trackLabel(m_audioTracks[i], i + 1)));
+    }
+}
+
+void Session::cycleAudio()
+{
+    const int n = int(m_audioTracks.size());
+    if (n <= 1) {
+        emit osd(n ? tr("Only one audio track") : tr("No audio tracks"));
+        return;
+    }
+    const int current = m_player ? m_player->audioId() : 0;
+    int idx = 0;
+    for (int i = 0; i < n; ++i) {
+        if (m_audioTracks[i].id == current)
+            idx = i;
+    }
+    selectAudio(m_audioTracks[(idx + 1) % n].id);
+}
+
+bool Session::loadSubtitleFile(const QUrl &url)
+{
+    const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        emit osd(tr("Couldn't read %1").arg(QFileInfo(path).fileName()));
+        return false;
+    }
+    const QString name = QFileInfo(path).fileName();
+    CueList cues = Subtitles::parse(Subtitles::decode(file.readAll()), name);
+    if (cues.isEmpty()) {
+        emit osd(tr("No subtitles found in %1").arg(name));
+        return false;
+    }
+    const qint64 base = kExternalIdBase + qint64(m_external.size()) * 1000000;
+    for (int i = 0; i < cues.size(); ++i)
+        cues[i].id = base + i;
+    m_external << ExternalSub{name, cues};
+    selectSubtitle(QStringLiteral("file:%1").arg(m_external.size() - 1));
+    return true;
+}
+
+// ── Cues ────────────────────────────────────────────────────────────────────
+
+void Session::refreshCues()
+{
+    CueList list;
+    QString source;
+    if (m_subKey.startsWith(u"file:")) {
+        const int idx = m_subKey.mid(5).toInt();
+        if (idx < m_external.size())
+            list = m_external[idx].cues;
+        source = QStringLiteral("file");
+    } else if (m_subKey.startsWith(u"mpv:")) {
+        const int id = m_subKey.mid(4).toInt();
+        if (const Track *t = findTrack(id)) {
+            if (!t->isText) {
+                source = QStringLiteral("bitmap");
+            } else if (m_tap && t->srcId > 0 && !t->external && m_tap->hasTextTrack(t->srcId)) {
+                list = m_tap->cues(t->srcId);
+                source = QStringLiteral("tap");
+            } else {
+                list = m_liveCues.value(id);
+                source = QStringLiteral("live");
+            }
+        }
+    }
+    const bool sourceChanged = source != m_subSource;
+    m_cues = list;
+    m_subSource = source;
+    m_cueModel.setCues(list);
+
+    const int idx = Subtitles::findCueAt(m_cues, qint64(nowMs()) + kLeadMs - m_syncOffsetMs);
+    const qint64 id = idx >= 0 ? m_cues[idx].id : -1;
+    m_activeIndex = idx;
+    if (id != m_activeId) {
+        m_activeId = id;
+        translateActive();
+    }
+    emit activeCueChanged();
+    emit subtitleStatusChanged();
+    if (sourceChanged)
+        emit tracksChanged();
+}
+
+void Session::onTapCues(const QList<int> &tracks)
+{
+    if (!m_subKey.startsWith(u"mpv:"))
+        return;
+    const Track *t = findTrack(m_subKey.mid(4).toInt());
+    if (t && tracks.contains(t->srcId))
+        refreshCues();
+}
+
+void Session::onPlayerSubText()
+{
+    if (!m_player || m_subSource != u"live")
+        return;
+    // sub-text, sub-start and sub-end arrive as separate events; read them once all have landed.
+    QTimer::singleShot(0, this, [this] {
+        if (!m_player || m_subSource != u"live" || !m_subKey.startsWith(u"mpv:"))
+            return;
+        const int id = m_subKey.mid(4).toInt();
+        if (m_player->subId() != id)
+            return;
+        const QString text = Subtitles::cleanText(m_player->subText(), false);
+        if (text.isEmpty())
+            return;
+        Cue cue;
+        cue.startMs = qRound64(m_player->subStart() * 1000);
+        cue.endMs = std::max(cue.startMs + 400, qRound64(m_player->subEnd() * 1000));
+        cue.text = text;
+        CueList &list = m_liveCues[id];
+        for (const Cue &c : std::as_const(list)) {
+            if (c.text == text && std::abs(c.startMs - cue.startMs) < 100)
+                return;
+        }
+        cue.id = 2 * kExternalIdBase + id * 1000000LL + list.size();
+        const auto at = std::upper_bound(list.begin(), list.end(), cue,
+                                         [](const Cue &a, const Cue &b) { return a.startMs < b.startMs; });
+        list.insert(at, cue);
+        refreshCues();
+    });
+}
+
+void Session::updateTime(double seconds)
+{
+    if (m_seekTarget >= 0) {
+        if (std::abs(seconds - m_seekTarget) > 0.5 && m_seekClock.elapsed() < 2000)
+            return;
+        m_seekTarget = -1;
+    }
+    m_timeSeconds = seconds;
+    updateActive(Subtitles::findCueAt(m_cues, qRound64(seconds * 1000) + kLeadMs - m_syncOffsetMs));
+}
+
+void Session::updateActive(int index)
+{
+    const qint64 id = index >= 0 && index < m_cues.size() ? m_cues[index].id : -1;
+    if (id == m_activeId) {
+        if (index != m_activeIndex) {
+            m_activeIndex = index;
+            emit activeCueChanged();
+        }
+        return;
+    }
+    // Auto-pause when the cue that was on screen ends, once per cue.
+    if (m_autoPause && m_player && !m_player->paused() && m_activeIndex >= 0 && m_activeIndex < m_cues.size()) {
+        const qint64 previous = m_cues[m_activeIndex].id;
+        if (m_lastPausedId != previous && previous == m_activeId) {
+            m_lastPausedId = previous;
+            m_player->setPaused(true);
+        }
+    }
+    m_activeIndex = index;
+    m_activeId = id;
+    emit activeCueChanged();
+    translateActive();
+}
+
+QString Session::activeText() const
+{
+    return m_activeIndex >= 0 && m_activeIndex < m_cues.size() ? m_cues[m_activeIndex].text : QString();
+}
+
+void Session::translateActive()
+{
+    if (!m_translateEnabled || m_activeIndex < 0 || m_activeIndex >= m_cues.size()) {
+        if (!m_activeTranslation.isEmpty()) {
+            m_activeTranslation.clear();
+            emit activeTranslationChanged();
+        }
+        return;
+    }
+    const Cue cue = m_cues[m_activeIndex];
+    if (const auto it = m_translations.constFind(cue.id); it != m_translations.cend()) {
+        m_activeTranslation = *it;
+        emit activeTranslationChanged();
+        return;
+    }
+    m_activeTranslation = QStringLiteral("…");
+    emit activeTranslationChanged();
+    AppSettings *s = AppSettings::instance();
+    const qint64 id = cue.id;
+    m_translation.translate(cue.text, s->studyLang(), s->nativeLang(), this,
+                            [this, id](const QString &result, const QString &error) {
+                                if (!result.isEmpty()) {
+                                    m_translations.insert(id, result);
+                                    m_cueModel.setTranslation(id, result);
+                                }
+                                if (m_activeId == id && m_translateEnabled) {
+                                    m_activeTranslation = result.isEmpty() ? error : result;
+                                    emit activeTranslationChanged();
+                                }
+                            });
+}
+
+void Session::retranslate()
+{
+    m_translations.clear();
+    m_cueModel.clearTranslations();
+    translateActive();
+}
+
+void Session::setTranslateEnabled(bool on)
+{
+    if (m_translateEnabled == on)
+        return;
+    m_translateEnabled = on;
+    emit translateEnabledChanged();
+    translateActive();
+}
+
+void Session::setAutoPause(bool on)
+{
+    if (m_autoPause == on)
+        return;
+    m_autoPause = on;
+    m_lastPausedId = -1;
+    emit autoPauseChanged();
+}
+
+void Session::setSyncOffsetMs(int ms)
+{
+    if (m_syncOffsetMs == ms)
+        return;
+    m_syncOffsetMs = ms;
+    const Track *track = m_subKey.startsWith(u"mpv:") ? findTrack(m_subKey.mid(4).toInt()) : nullptr;
+    if (m_player && track && !track->isText)
+        m_player->setSubtitleDelay(ms / 1000.0);
+    emit syncOffsetMsChanged();
+    updateTime(m_timeSeconds);
+}
+
+void Session::adjustSync(int deltaMs)
+{
+    setSyncOffsetMs(m_syncOffsetMs + deltaMs);
+    emit osd(tr("Subtitle delay %1 s").arg(QString::number(m_syncOffsetMs / 1000.0, 'f', 1)));
+}
+
+// ── Navigation ──────────────────────────────────────────────────────────────
+
+double Session::nowMs() const
+{
+    return m_timeSeconds * 1000.0;
+}
+
+void Session::seekMedia(double seconds, bool play)
+{
+    if (m_player) {
+        m_player->seekTo(seconds, true);
+        if (play)
+            m_player->setPaused(false);
+    }
+    emit seekRequested(seconds);
+}
+
+void Session::seekToCue(int index)
+{
+    if (index < 0 || index >= m_cues.size())
+        return;
+    const Cue &cue = m_cues[index];
+    m_lastPausedId = -1;
+    // Jumping elsewhere must not count as the current cue ending.
+    if (cue.id != m_activeId) {
+        m_activeIndex = index;
+        m_activeId = cue.id;
+        emit activeCueChanged();
+        translateActive();
+    }
+    m_timeSeconds = (cue.startMs + m_syncOffsetMs) / 1000.0;
+    if (m_player) {
+        m_seekTarget = m_timeSeconds;
+        m_seekClock.start();
+    }
+    seekMedia(m_timeSeconds, true);
+}
+
+void Session::stepSubtitle(int delta)
+{
+    if (m_cues.isEmpty()) {
+        emit osd(tr("No subtitles"));
+        return;
+    }
+    const int last = int(m_cues.size()) - 1;
+    if (m_activeIndex >= 0) {
+        seekToCue(std::clamp(m_activeIndex + delta, 0, last));
+        return;
+    }
+    const double t = nowMs() - m_syncOffsetMs;
+    int next = -1;
+    for (int i = 0; i <= last; ++i) {
+        if (m_cues[i].startMs > t) {
+            next = i;
+            break;
+        }
+    }
+    if (delta > 0)
+        seekToCue(next >= 0 ? next : last);
+    else
+        seekToCue(next > 0 ? next - 1 : (next < 0 ? last : 0));
+}
+
+void Session::repeatSubtitle()
+{
+    if (m_activeIndex >= 0)
+        seekToCue(m_activeIndex);
+    else
+        stepSubtitle(-1);
+}
+
+QVariantList Session::cuesBetween(double fromMs, double toMs) const
+{
+    QVariantList out;
+    const double from = fromMs - m_syncOffsetMs;
+    const double to = toMs - m_syncOffsetMs;
+    const auto begin = std::lower_bound(m_cues.cbegin(), m_cues.cend(), from - 60000,
+                                        [](const Cue &c, double t) { return c.startMs < t; });
+    for (auto it = begin; it != m_cues.cend() && it->startMs <= to; ++it) {
+        if (it->endMs < from)
+            continue;
+        out << QVariantMap{{"index", int(it - m_cues.cbegin())},
+                           {"startMs", double(it->startMs + m_syncOffsetMs)},
+                           {"endMs", double(it->endMs + m_syncOffsetMs)}};
+    }
+    return out;
+}
+
+int Session::cueIndexAt(double mediaMs) const
+{
+    return Subtitles::findCueAt(m_cues, qRound64(mediaMs) - m_syncOffsetMs);
+}
+
+QString Session::wordHtml(const QString &text, int hoveredIndex, const QColor &color) const
+{
+    return Subtitles::wordHtml(text, hoveredIndex, QStringLiteral("rgba(0,191,255,0.35)"), color.name(QColor::HexRgb));
+}
+
+QString Session::wordAt(const QString &text, int index) const
+{
+    return Subtitles::wordAt(text, index);
+}
+
+void Session::lookupWord(const QString &word)
+{
+    if (word.trimmed().isEmpty())
+        return;
+    if (m_player && !m_player->paused())
+        m_player->setPaused(true);
+    AppSettings *s = AppSettings::instance();
+    m_lookup.lookup(word, s->studyLang(), s->nativeLang());
+}
+
+QString Session::formatTime(double seconds) const
+{
+    return Subtitles::formatMs(qint64(seconds * 1000));
+}
+
+QString Session::subtitleStatus() const
+{
+    if (!m_hasMedia)
+        return {};
+    if (m_subKey == u"off") {
+        if (m_subTracks.isEmpty() && m_external.isEmpty())
+            return m_loaded ? tr("No subtitles in this file — load one from the subtitle menu (J cycles)") : QString();
+        return tr("Subtitles off");
+    }
+    QString status = subtitleLabel();
+    if (m_subSource == u"bitmap")
+        return status + tr(" • image subtitles, drawn by mpv");
+    status += u" • " + tr("%n cue(s)", "", int(m_cues.size()));
+    if (m_subSource == u"live")
+        status += u" • " + tr("collected as they play");
+    else if (m_subSource == u"tap" && !m_scanStatus.isEmpty())
+        status += u" • " + m_scanStatus;
+    return status;
+}
+
+void Session::setCuesForTesting(const CueList &cues)
+{
+    m_hasMedia = true;
+    m_external = {ExternalSub{QStringLiteral("test.srt"), cues}};
+    m_subKey = QStringLiteral("file:0");
+    refreshCues();
+    emit mediaChanged();
+    emit tracksChanged();
+    emit subtitleStatusChanged();
+}

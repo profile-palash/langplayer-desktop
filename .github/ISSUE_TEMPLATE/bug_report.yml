@@ -1,0 +1,44 @@
+name: Bug report
+description: Something doesn't work the way it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open an MKV file over http://…
+        2. Press J to pick the second subtitle track
+        3. …
+  - type: input
+    id: version
+    attributes:
+      label: LangPlayer version
+      description: Shown at the bottom of the home screen, or `langplayer --version`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      placeholder: Windows 11, macOS 15 (Apple silicon), Arch Linux (Wayland, Hyprland), …
+    validations:
+      required: true
+  - type: input
+    id: mpv
+    attributes:
+      label: mpv and hardware decoding
+      description: The footer of the home screen shows the mpv version; the player status row shows the decoder.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Start LangPlayer from a terminal with `LANGPLAYER_MPV_LOG=1` set and paste what it prints.
+      render: text

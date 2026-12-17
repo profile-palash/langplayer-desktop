@@ -1,0 +1,205 @@
+#pragma once
+
+#include "cuemodel.h"
+#include "mpvitem.h"
+#include "subtitles.h"
+#include "translation.h"
+
+#include <QColor>
+#include <QElapsedTimer>
+#include <QHash>
+#include <QObject>
+#include <QPointer>
+#include <QThread>
+#include <QtQml/qqmlregistration.h>
+#include <QUrl>
+#include <QVariantList>
+
+#include <atomic>
+#include <memory>
+
+class MkvTap;
+
+// One playback session: what is open, which subtitles are shown, the active cue, translation,
+// and the study tools (previous / repeat / next subtitle, auto-pause, subtitle delay).
+//
+// Subtitle text comes from one of three places:
+//  - "tap": embedded Matroska text tracks, demuxed from the same bytes mpv plays (plus a background
+//    scan of the Cues index, so the whole transcript is there early);
+//  - "live": any other text track mpv can decode, collected cue by cue as it plays;
+//  - "file": an external .srt / .vtt / .ass file.
+// Bitmap subtitles (PGS, VobSub) can't be read as text, so mpv draws them itself.
+class Session : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+
+    Q_PROPERTY(MpvItem *player READ player WRITE setPlayer NOTIFY playerChanged)
+    Q_PROPERTY(CueModel *cues READ cues CONSTANT)
+    Q_PROPERTY(WordLookup *lookup READ lookup CONSTANT)
+    Q_PROPERTY(bool hasMedia READ hasMedia NOTIFY mediaChanged)
+    Q_PROPERTY(bool loaded READ loaded NOTIFY mediaChanged)
+    Q_PROPERTY(QString mediaName READ mediaName NOTIFY mediaChanged)
+    Q_PROPERTY(QString location READ location NOTIFY mediaChanged)
+    Q_PROPERTY(bool streamEngine READ streamEngine NOTIFY mediaChanged)
+    Q_PROPERTY(QString errorText READ errorText NOTIFY errorTextChanged)
+    Q_PROPERTY(int activeIndex READ activeIndex NOTIFY activeCueChanged)
+    Q_PROPERTY(QString activeText READ activeText NOTIFY activeCueChanged)
+    Q_PROPERTY(QString activeTranslation READ activeTranslation NOTIFY activeTranslationChanged)
+    Q_PROPERTY(bool translateEnabled READ translateEnabled WRITE setTranslateEnabled NOTIFY translateEnabledChanged)
+    Q_PROPERTY(bool autoPause READ autoPause WRITE setAutoPause NOTIFY autoPauseChanged)
+    Q_PROPERTY(int syncOffsetMs READ syncOffsetMs WRITE setSyncOffsetMs NOTIFY syncOffsetMsChanged)
+    Q_PROPERTY(QVariantList subtitleOptions READ subtitleOptions NOTIFY tracksChanged)
+    Q_PROPERTY(QVariantList audioOptions READ audioOptions NOTIFY tracksChanged)
+    Q_PROPERTY(QString subtitleKey READ subtitleKey NOTIFY tracksChanged)
+    Q_PROPERTY(QString subtitleLabel READ subtitleLabel NOTIFY tracksChanged)
+    Q_PROPERTY(QString subtitleSource READ subtitleSource NOTIFY tracksChanged)
+    Q_PROPERTY(QString subtitleStatus READ subtitleStatus NOTIFY subtitleStatusChanged)
+
+public:
+    explicit Session(QObject *parent = nullptr);
+    ~Session() override;
+
+    MpvItem *player() const { return m_player; }
+    void setPlayer(MpvItem *player);
+    CueModel *cues() { return &m_cueModel; }
+    WordLookup *lookup() { return &m_lookup; }
+    bool hasMedia() const { return m_hasMedia; }
+    bool loaded() const { return m_loaded; }
+    QString mediaName() const { return m_mediaName; }
+    QString location() const { return m_location; }
+    bool streamEngine() const { return bool(m_tap); }
+    QString errorText() const { return m_errorText; }
+    int activeIndex() const { return m_activeIndex; }
+    QString activeText() const;
+    QString activeTranslation() const { return m_activeTranslation; }
+    bool translateEnabled() const { return m_translateEnabled; }
+    void setTranslateEnabled(bool on);
+    bool autoPause() const { return m_autoPause; }
+    void setAutoPause(bool on);
+    int syncOffsetMs() const { return m_syncOffsetMs; }
+    void setSyncOffsetMs(int ms);
+    QVariantList subtitleOptions() const;
+    QVariantList audioOptions() const;
+    QString subtitleKey() const { return m_subKey; }
+    QString subtitleLabel() const;
+    QString subtitleSource() const { return m_subSource; }
+    QString subtitleStatus() const;
+
+    // A path, a file:// URL or an http(s) URL.
+    Q_INVOKABLE void open(const QString &input);
+    Q_INVOKABLE void openUrl(const QUrl &url);
+    Q_INVOKABLE void close();
+    Q_INVOKABLE bool loadSubtitleFile(const QUrl &url);
+    // "off", "mpv:<track id>" or "file:<index>".
+    Q_INVOKABLE void selectSubtitle(const QString &key);
+    Q_INVOKABLE void cycleSubtitle();
+    Q_INVOKABLE void selectAudio(int trackId);
+    Q_INVOKABLE void cycleAudio();
+    Q_INVOKABLE void stepSubtitle(int delta);
+    Q_INVOKABLE void repeatSubtitle();
+    Q_INVOKABLE void seekToCue(int index);
+    Q_INVOKABLE void adjustSync(int deltaMs);
+    Q_INVOKABLE void retranslate();
+    // Cues overlapping [fromMs, toMs] in media time: [{ index, startMs, endMs }].
+    Q_INVOKABLE QVariantList cuesBetween(double fromMs, double toMs) const;
+    Q_INVOKABLE int cueIndexAt(double mediaMs) const;
+    Q_INVOKABLE QString wordHtml(const QString &text, int hoveredIndex, const QColor &color) const;
+    Q_INVOKABLE QString wordAt(const QString &text, int index) const;
+    Q_INVOKABLE void lookupWord(const QString &word);
+    Q_INVOKABLE QString formatTime(double seconds) const;
+
+    // For tests: drive the clock and the subtitle source without mpv.
+    void setCuesForTesting(const CueList &cues);
+    void updateTime(double seconds);
+
+signals:
+    void playerChanged();
+    void mediaChanged();
+    void errorTextChanged();
+    void activeCueChanged();
+    void activeTranslationChanged();
+    void translateEnabledChanged();
+    void autoPauseChanged();
+    void syncOffsetMsChanged();
+    void tracksChanged();
+    void subtitleStatusChanged();
+    // A short message for the on-screen display.
+    void osd(const QString &message);
+    // Media time to seek to, for tests and anything without a player.
+    void seekRequested(double seconds);
+
+private:
+    struct Track {
+        int id = 0;
+        int srcId = 0;
+        QString type;
+        QString title;
+        QString lang;
+        QString codec;
+        bool isDefault = false;
+        bool forced = false;
+        bool external = false;
+        bool isText = true;
+    };
+    struct ExternalSub {
+        QString name;
+        CueList cues;
+    };
+
+    void onTracks();
+    void onPlayerSubText();
+    void onTapCues(const QList<int> &tracks);
+    void onLoadFailed(const QString &message);
+    void autoPickSubtitle();
+    void applySubtitle(const QString &key, bool announce);
+    void refreshCues();
+    void updateActive(int index);
+    void translateActive();
+    void startScan(const QString &location, bool isUrl);
+    void stopScan();
+    void seekMedia(double seconds, bool play);
+    void setError(const QString &text);
+    void setScanStatus(const QString &text);
+    QString trackLabel(const Track &t, int ordinal) const;
+    const Track *findTrack(int id) const;
+    double nowMs() const;
+
+    QPointer<MpvItem> m_player;
+    CueModel m_cueModel;
+    TranslationService m_translation;
+    WordLookup m_lookup;
+
+    bool m_hasMedia = false;
+    bool m_loaded = false;
+    QString m_mediaName;
+    QString m_location;
+    QString m_streamUri;
+    QString m_errorText;
+    std::shared_ptr<MkvTap> m_tap;
+    QThread *m_scanThread = nullptr;
+    std::shared_ptr<std::atomic_bool> m_scanCancel;
+    QString m_scanStatus;
+
+    QVector<Track> m_subTracks;
+    QVector<Track> m_audioTracks;
+    QVector<ExternalSub> m_external;
+    QHash<int, CueList> m_liveCues;
+    QString m_subKey = QStringLiteral("off");
+    QString m_subSource;
+    bool m_userPicked = false;
+
+    CueList m_cues;
+    int m_activeIndex = -1;
+    qint64 m_activeId = -1;
+    qint64 m_lastPausedId = -1;
+    double m_timeSeconds = 0;
+    // While a cue seek is in flight, positions from before it are ignored.
+    double m_seekTarget = -1;
+    QElapsedTimer m_seekClock;
+    QString m_activeTranslation;
+    QHash<qint64, QString> m_translations;
+    bool m_translateEnabled = false;
+    bool m_autoPause = false;
+    int m_syncOffsetMs = 0;
+};

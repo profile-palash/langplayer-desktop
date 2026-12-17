@@ -1,0 +1,139 @@
+# Packaging
+
+Each platform has a script in `packaging/` that turns a build into something people can download
+and run without installing Qt or mpv. The [release workflow](../.github/workflows/release.yml)
+runs all of them when a version tag is pushed.
+
+- [Making a release](#making-a-release)
+- [Linux: AppImage](#linux-appimage)
+- [Linux: Arch package](#linux-arch-package)
+- [Linux: other distributions](#linux-other-distributions)
+- [Windows](#windows)
+- [macOS](#macos)
+- [Licences of bundled libraries](#licences-of-bundled-libraries)
+
+## Making a release
+
+1. Update the version in `CMakeLists.txt` (`project(langplayer VERSION x.y.z …)`),
+   `packaging/windows/langplayer.rc`, `packaging/arch/PKGBUILD` and the `<releases>` list in
+   `packaging/linux/io.github.profile_palash.LangPlayer.metainfo.xml`.
+2. Move the **Unreleased** section of `CHANGELOG.md` under the new version.
+3. Commit, then tag and push:
+
+   ```sh
+   git tag -a v0.2.0 -m "LangPlayer 0.2.0"
+   git push origin main v0.2.0
+   ```
+
+4. The **Release** workflow builds the AppImage, two macOS disk images (Apple silicon and Intel) and
+   the Windows zip, and attaches them to a **draft** release. Check the files, edit the notes, and
+   publish it.
+
+## Linux: AppImage
+
+```sh
+packaging/linux/appimage.sh
+# or, with a Qt from the online installer or aqtinstall:
+QMAKE=$HOME/Qt/6.8.3/gcc_64/bin/qmake packaging/linux/appimage.sh
+```
+
+The script downloads [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) and its Qt plugin
+into `build-appimage/tools/`, builds LangPlayer, installs it into an AppDir, and bundles Qt, the QML
+modules, libmpv and their dependencies. Output: `build-appimage/LangPlayer-<version>-x86_64.AppImage`.
+
+An AppImage runs on distributions with the same or a newer glibc than the one it was built on. The
+release workflow builds on Ubuntu 24.04. Build on an older system with a newer Qt and libmpv for
+wider reach.
+
+The AppImage bundles only Qt's X11 platform plugin; on Wayland desktops it runs through XWayland.
+
+## Linux: Arch package
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+The PKGBUILD builds the tagged release from GitHub and runs the tests in `check()`. For an AUR
+package, copy it, set `sha256sums` (`updpkgsums`), and generate `.SRCINFO`
+(`makepkg --printsrcinfo > .SRCINFO`).
+
+## Linux: other distributions
+
+`cmake --install` puts everything a distribution package needs in place:
+
+```text
+/usr/bin/langplayer
+/usr/share/applications/langplayer.desktop
+/usr/share/metainfo/io.github.profile_palash.LangPlayer.metainfo.xml
+/usr/share/icons/hicolor/scalable/apps/langplayer.svg
+/usr/share/licenses/langplayer/LICENSE
+```
+
+Runtime dependencies: Qt 6 Base, Qt 6 Declarative (the QtQuick, Controls, Layouts, Shapes and
+Dialogs QML modules), libmpv, zlib. Recommend the Qt Wayland plugin.
+
+A Flatpak would be welcome. It needs the KDE runtime (6.8+) and an mpv module; the app ID is
+`io.github.profile_palash.LangPlayer`.
+
+## Windows
+
+From an MSYS2 UCRT64 shell (see [Building](BUILDING.md#windows)):
+
+```sh
+packaging/windows/deploy.sh
+```
+
+It builds a release, runs `windeployqt6` to copy Qt and the QML modules next to `langplayer.exe`,
+then copies every other DLL the program needs from the MSYS2 prefix (libmpv, FFmpeg, libass, the
+MinGW runtime, …) by following `ldd`. Output:
+
+```text
+build-windows/LangPlayer/                         # the portable folder
+build-windows/LangPlayer-<version>-windows-x64.zip
+```
+
+Test the folder on a Windows computer that has never had MSYS2 installed; a missing DLL shows up as
+an error dialog naming it.
+
+To make an installer, point [Inno Setup](https://jrsoftware.org/isinfo.php) or WiX at the folder.
+Code signing (with `signtool`) stops SmartScreen from warning about an unknown publisher.
+
+## macOS
+
+```sh
+brew install qt mpv cmake ninja pkg-config
+packaging/macos/deploy.sh
+```
+
+The script makes `packaging/macos/langplayer.icns` from the PNG icon if it isn't there yet, builds
+`LangPlayer.app`, runs `macdeployqt` to copy Qt, the QML modules, libmpv and their dependencies into
+the bundle, signs it ad hoc, and wraps it in a disk image:
+`build-macos/LangPlayer-<version>-macos-<arm64|x86_64>.dmg`.
+
+The app runs on the macOS version it was built on and newer, on the same CPU architecture (Homebrew
+libraries aren't universal). Build on the oldest macOS you support.
+
+**Signing and notarising.** Without them, macOS says the app "can't be checked for malicious
+software" and people have to right-click → **Open** the first time. With an Apple Developer ID:
+
+```sh
+codesign --force --deep --options runtime --timestamp \
+  --sign "Developer ID Application: Your Name (TEAMID)" build-macos/LangPlayer.app
+hdiutil create -volname LangPlayer -srcfolder build-macos/LangPlayer.app -ov -format UDZO LangPlayer.dmg
+xcrun notarytool submit LangPlayer.dmg --apple-id you@example.com --team-id TEAMID --wait
+xcrun stapler staple LangPlayer.dmg
+```
+
+## Licences of bundled libraries
+
+LangPlayer is GPL-3.0-or-later. The packages bundle:
+
+- **Qt** (LGPL-3.0): dynamically linked, so it can be replaced.
+- **mpv** (GPL-2.0-or-later in the MSYS2 and Homebrew builds, which enable GPL parts) and
+  **FFmpeg**, **libass** and the other libraries mpv uses, under GPL or LGPL.
+- **zlib** (zlib licence).
+
+All are compatible with distributing LangPlayer under the GPL. When you publish binaries, the GPL
+asks you to offer the corresponding source: link to the tagged source on GitHub and to the upstream
+projects' sources in the release notes.

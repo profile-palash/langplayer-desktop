@@ -1,0 +1,134 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(langplayer
+  VERSION 0.1.0
+  DESCRIPTION "Language-learning video player built on Qt Quick and libmpv"
+  HOMEPAGE_URL "https://github.com/profile-palash/langplayer-desktop"
+  LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+
+option(LANGPLAYER_BUILD_TESTS "Build the test suite" ON)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network OpenGL Qml Quick QuickControls2)
+find_package(Mpv 2.0 REQUIRED)
+find_package(ZLIB REQUIRED)
+
+qt_standard_project_setup(REQUIRES 6.5)
+
+# ── Core library: every C++ class and every QML file, shared by the app and the tests ──
+qt_add_library(langplayer_core STATIC)
+
+set(langplayer_qml
+  qml/Main.qml
+  qml/Theme.qml
+  qml/Icon.qml
+  qml/IconButton.qml
+  qml/TopBar.qml
+  qml/HomeView.qml
+  qml/PlayerView.qml
+  qml/VideoStage.qml
+  qml/ControlBar.qml
+  qml/SeekBar.qml
+  qml/WordText.qml
+  qml/SubtitlePanel.qml
+  qml/CueStrip.qml
+  qml/TranscriptPanel.qml
+  qml/DictionaryPopup.qml
+  qml/SettingsDialog.qml
+  qml/ShortcutsOverlay.qml)
+# QML files sit at the module root (next to its qmldir), so they see each other and the singleton.
+foreach(file IN LISTS langplayer_qml)
+  get_filename_component(name "${file}" NAME)
+  set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
+endforeach()
+set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+qt_add_qml_module(langplayer_core
+  URI LangPlayer
+  VERSION 1.0
+  OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/LangPlayer"
+  SOURCES
+    src/appsettings.cpp src/appsettings.h
+    src/bytesource.cpp src/bytesource.h
+    src/cuemodel.cpp src/cuemodel.h
+    src/languages.cpp src/languages.h
+    src/mkvtap.cpp src/mkvtap.h
+    src/mpvitem.cpp src/mpvitem.h
+    src/mpvnode.cpp src/mpvnode.h
+    src/randomreader.cpp src/randomreader.h
+    src/session.cpp src/session.h
+    src/streamregistry.cpp src/streamregistry.h
+    src/subtitles.cpp src/subtitles.h
+    src/translation.cpp src/translation.h
+  QML_FILES ${langplayer_qml}
+  RESOURCES
+    resources/langplayer.svg
+    resources/langplayer.png
+)
+
+target_include_directories(langplayer_core PUBLIC src)
+target_link_libraries(langplayer_core PUBLIC
+  Qt6::Core Qt6::Gui Qt6::Network Qt6::OpenGL Qt6::Qml Qt6::Quick Qt6::QuickControls2
+  Mpv::Mpv ZLIB::ZLIB)
+target_compile_definitions(langplayer_core PUBLIC LANGPLAYER_VERSION="${PROJECT_VERSION}")
+if(MSVC)
+  target_compile_options(langplayer_core PUBLIC /W4 /utf-8)
+else()
+  target_compile_options(langplayer_core PUBLIC -Wall -Wextra)
+endif()
+
+# ── The application ──
+qt_add_executable(langplayer WIN32 MACOSX_BUNDLE src/main.cpp)
+target_link_libraries(langplayer PRIVATE langplayer_core langplayer_coreplugin)
+
+if(WIN32)
+  target_sources(langplayer PRIVATE packaging/windows/langplayer.rc)
+endif()
+if(APPLE)
+  set(MACOSX_BUNDLE_ICON_FILE langplayer.icns)
+  set(_icns "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/langplayer.icns")
+  if(EXISTS "${_icns}")
+    target_sources(langplayer PRIVATE "${_icns}")
+    set_source_files_properties("${_icns}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  endif()
+  set_target_properties(langplayer PROPERTIES
+    OUTPUT_NAME LangPlayer
+    MACOSX_BUNDLE_GUI_IDENTIFIER io.github.profile_palash.LangPlayer
+    MACOSX_BUNDLE_BUNDLE_NAME LangPlayer
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in")
+endif()
+
+# ── Tests ──
+if(LANGPLAYER_BUILD_TESTS)
+  enable_testing()
+  find_package(Qt6 REQUIRED COMPONENTS Test)
+  foreach(name subtitles mkvtap httpsource session ui)
+    qt_add_executable(tst_${name} tests/tst_${name}.cpp tests/mkvbuilder.h)
+    target_include_directories(tst_${name} PRIVATE src tests)
+    target_link_libraries(tst_${name} PRIVATE langplayer_core langplayer_coreplugin Qt6::Test)
+    add_test(NAME ${name} COMMAND tst_${name})
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
+  endforeach()
+  target_sources(tst_httpsource PRIVATE tests/rangeserver.h)
+endif()
+
+# ── Install (Linux / BSD packages; Windows and macOS use the scripts in packaging/) ──
+include(GNUInstallDirs)
+install(TARGETS langplayer
+  BUNDLE DESTINATION .
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(UNIX AND NOT APPLE)
+  install(FILES packaging/linux/langplayer.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES packaging/linux/io.github.profile_palash.LangPlayer.metainfo.xml
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+  install(FILES resources/langplayer.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+  install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/langplayer)
+endif()
