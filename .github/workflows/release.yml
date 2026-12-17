@@ -36,15 +36,10 @@ jobs:
     strategy:
       matrix:
         include:
+          # Apple silicon only: Homebrew has no prebuilt Qt or mpv for Intel Macs any more.
           - runner: macos-latest
             arch: arm64
-            optional: false
-          # GitHub's last Intel image; when it is retired the release goes out without the Intel build.
-          - runner: macos-15-intel
-            arch: x86_64
-            optional: true
     runs-on: ${{ matrix.runner }}
-    continue-on-error: ${{ matrix.optional }}
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies

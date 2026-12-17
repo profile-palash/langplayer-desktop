@@ -25,7 +25,7 @@ runs all of them when a version tag is pushed.
    git push origin main v0.2.0
    ```
 
-4. The **Release** workflow builds the AppImage, two macOS disk images (Apple silicon, and Intel while GitHub still offers an Intel runner) and
+4. The **Release** workflow builds the AppImage, a macOS disk image for Apple silicon and
    the Windows zip, and attaches them to a **draft** release. Check the files, edit the notes, and
    publish it.
 
