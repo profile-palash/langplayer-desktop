@@ -57,6 +57,15 @@ jobs:
                      build-macos/LangPlayer.app/Contents/Frameworks/QtQuick.framework/Versions/A/QtQuick; do
             lipo "$bin" -verify_arch arm64 x86_64
           done
+      - name: Start the app as Apple silicon and as Intel (Rosetta)
+        run: |
+          sudo softwareupdate --install-rosetta --agree-to-license || true
+          app=build-macos/LangPlayer.app/Contents/MacOS/LangPlayer
+          for cpu in arm64 x86_64; do
+            LANGPLAYER_SCREENSHOT="$RUNNER_TEMP/$cpu.png" perl -e 'alarm 60; exec @ARGV' arch -$cpu "$app"
+            test -s "$RUNNER_TEMP/$cpu.png"
+            echo "$cpu: started, loaded the interface and drew it"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: macos

@@ -46,6 +46,9 @@ cp -R "$work/build/LangPlayer.app" "$app"
 
 # Copies Qt, the QML modules the app imports, libmpv and everything they link to into the bundle.
 "$qt/bin/macdeployqt" "$app" -qmldir="$root/qml" -always-overwrite -verbose=1 ${deploy_args[@]+"${deploy_args[@]}"}
+# Database drivers come along with Qt SQL but need client libraries (ODBC, PostgreSQL) that aren't
+# there; LangPlayer has no database.
+rm -rf "$app/Contents/PlugIns/sqldrivers"
 
 codesign --force --deep --sign - "$app"
 
