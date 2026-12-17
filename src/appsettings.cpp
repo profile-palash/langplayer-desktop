@@ -82,6 +82,9 @@ void AppSettings::setOpenaiModel(const QString &v) { store("translation/openaiMo
 double AppSettings::subtitleScale() const { return m_settings.value("subtitles/scale", 1.0).toDouble(); }
 void AppSettings::setSubtitleScale(double v) { store("subtitles/scale", v, &AppSettings::subtitleScaleChanged); }
 
+bool AppSettings::autoPlayWordAudio() const { return m_settings.value("dictionary/autoPlayAudio", true).toBool(); }
+void AppSettings::setAutoPlayWordAudio(bool v) { store("dictionary/autoPlayAudio", v, &AppSettings::autoPlayWordAudioChanged); }
+
 QString AppSettings::hwdec() const { return m_settings.value("playback/hwdec", "auto-safe").toString(); }
 void AppSettings::setHwdec(const QString &v) { store("playback/hwdec", v, &AppSettings::hwdecChanged); }
 

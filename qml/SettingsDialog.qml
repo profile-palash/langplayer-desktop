@@ -85,6 +85,15 @@ Dialog {
                 onClicked: dialog.session.retranslate()
             }
 
+            Label { Layout.columnSpan: 2; Layout.topMargin: 8; text: qsTr("Dictionary"); font.bold: true; color: Theme.cyan }
+
+            Label { text: qsTr("Pronunciation") }
+            CheckBox {
+                text: qsTr("Play a word’s sound when it is clicked")
+                checked: Settings.autoPlayWordAudio
+                onToggled: Settings.autoPlayWordAudio = checked
+            }
+
             Label { Layout.columnSpan: 2; Layout.topMargin: 8; text: qsTr("Subtitles"); font.bold: true; color: Theme.cyan }
 
             Label { text: qsTr("Text size") }

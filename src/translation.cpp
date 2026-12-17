@@ -8,11 +8,18 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMetaObject>
 #include <QNetworkReply>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QUrl>
+#include <QVariant>
+
+#include <mpv/client.h>
+
+#include <memory>
 
 namespace {
 
@@ -289,12 +296,14 @@ void TranslationService::lookup(const QString &input, const QString &lang, QObje
         if (reply->error() == QNetworkReply::NoError) {
             const QJsonObject entry = QJsonDocument::fromJson(reply->readAll()).array().at(0).toObject();
             result.phonetic = entry.value("phonetic").toString();
-            if (result.phonetic.isEmpty()) {
-                for (const QJsonValue &p : entry.value("phonetics").toArray()) {
-                    result.phonetic = p.toObject().value("text").toString();
-                    if (!result.phonetic.isEmpty())
-                        break;
-                }
+            for (const QJsonValue &p : entry.value("phonetics").toArray()) {
+                const QJsonObject o = p.toObject();
+                if (result.phonetic.isEmpty())
+                    result.phonetic = o.value("text").toString();
+                // Prefer a US recording when several are offered; any non-empty URL is fine.
+                const QString audio = o.value("audio").toString();
+                if (!audio.isEmpty() && (result.audioUrl.isEmpty() || audio.contains(u"-us.")))
+                    result.audioUrl = audio;
             }
             for (const QJsonValue &m : entry.value("meanings").toArray()) {
                 if (result.entries.size() >= 3)
@@ -324,7 +333,7 @@ void TranslationService::wiktionary(const QString &word, const QString &lang, QO
     req.setHeader(QNetworkRequest::UserAgentHeader,
                   QStringLiteral("LangPlayer (https://github.com/profile-palash/langplayer-desktop)"));
     QNetworkReply *reply = m_nam.get(req);
-    connect(reply, &QNetworkReply::finished, this, [reply, lang, guard, callback] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, word, lang, guard, callback] {
         reply->deleteLater();
         if (!guard)
             return;
@@ -351,9 +360,106 @@ void TranslationService::wiktionary(const QString &word, const QString &lang, QO
             if (!e.definitions.isEmpty())
                 result.entries << e;
         }
-        callback(result);
+        // Wiktionary's definition API has no audio; the media-list endpoint may still list a free recording.
+        QNetworkRequest mediaReq(endpoint(QStringLiteral("https://en.wiktionary.org/api/rest_v1/page/media-list/") +
+                                          QString::fromLatin1(QUrl::toPercentEncoding(word))));
+        mediaReq.setHeader(QNetworkRequest::UserAgentHeader,
+                           QStringLiteral("LangPlayer (https://github.com/profile-palash/langplayer-desktop)"));
+        QNetworkReply *media = m_nam.get(mediaReq);
+        connect(media, &QNetworkReply::finished, this, [media, result, guard, callback]() mutable {
+            media->deleteLater();
+            if (!guard)
+                return;
+            if (media->error() == QNetworkReply::NoError) {
+                for (const QJsonValue &item :
+                     QJsonDocument::fromJson(media->readAll()).object().value("items").toArray()) {
+                    const QJsonObject o = item.toObject();
+                    if (o.value("type").toString() != u"audio")
+                        continue;
+                    QString url = o.value("srcset").toArray().at(0).toObject().value("src").toString();
+                    if (url.isEmpty())
+                        url = o.value("url").toString();
+                    if (url.isEmpty())
+                        continue;
+                    if (url.startsWith(u"//"))
+                        url.prepend(u"https:");
+                    else if (url.startsWith(u"/"))
+                        url.prepend(u"https://en.wiktionary.org");
+                    result.audioUrl = url;
+                    break;
+                }
+            }
+            callback(result);
+        });
     });
 }
+
+// ── Pronunciation (audio-only libmpv; no Qt Multimedia dependency) ───────────
+
+namespace {
+
+class Pronouncer : public QObject
+{
+public:
+    static Pronouncer *instance()
+    {
+        static Pronouncer p;
+        return &p;
+    }
+
+    void play(const QString &url)
+    {
+        if (url.isEmpty())
+            return;
+        if (!m_mpv) {
+            mpv_handle *handle = mpv_create();
+            if (!handle)
+                return;
+            mpv_set_option_string(handle, "vo", "null");
+            mpv_set_option_string(handle, "vid", "no");
+            mpv_set_option_string(handle, "terminal", "no");
+            mpv_set_option_string(handle, "audio-display", "no");
+            mpv_set_option_string(handle, "idle", "yes");
+            mpv_set_option_string(handle, "keep-open", "no");
+            mpv_set_option_string(handle, "audio-client-name", "LangPlayer");
+            if (mpv_initialize(handle) < 0) {
+                mpv_destroy(handle);
+                return;
+            }
+            m_mpv.reset(handle, [](mpv_handle *h) {
+                mpv_set_wakeup_callback(h, nullptr, nullptr);
+                mpv_terminate_destroy(h);
+            });
+            mpv_set_wakeup_callback(handle, &Pronouncer::wakeup, this);
+        }
+        const QByteArray uri = url.toUtf8();
+        const char *cmd[] = {"loadfile", uri.constData(), "replace", nullptr};
+        mpv_command(m_mpv.get(), cmd);
+    }
+
+private:
+    Pronouncer() = default;
+
+    static void wakeup(void *self)
+    {
+        QMetaObject::invokeMethod(static_cast<Pronouncer *>(self), &Pronouncer::drain, Qt::QueuedConnection);
+    }
+
+    void drain()
+    {
+        if (!m_mpv)
+            return;
+        for (;;) {
+            mpv_event *event = mpv_wait_event(m_mpv.get(), 0);
+            if (event->event_id == MPV_EVENT_NONE)
+                break;
+        }
+    }
+
+    std::shared_ptr<mpv_handle> m_mpv;
+};
+
+} // namespace
 
 // ── WordLookup ──────────────────────────────────────────────────────────────
 
@@ -368,6 +474,7 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
     m_word = word;
     m_lang = studyLang;
     m_phonetic.clear();
+    m_audioUrl.clear();
     m_translation.clear();
     m_entries.clear();
     m_translating = m_lookingUp = true;
@@ -385,10 +492,13 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
         if (serial != m_serial)
             return;
         m_phonetic = r.phonetic;
+        m_audioUrl = r.audioUrl;
         for (const auto &e : r.entries)
             m_entries << QVariantMap{{"pos", e.partOfSpeech}, {"defs", e.definitions}};
         m_lookingUp = false;
         emit changed();
+        if (!m_audioUrl.isEmpty())
+            emit pronunciationReady();
     });
 }
 
@@ -397,4 +507,9 @@ QString WordLookup::wiktionaryUrl() const
     const QString name = Languages::displayName(m_lang);
     return QStringLiteral("https://en.wiktionary.org/wiki/%1#%2")
         .arg(QString::fromLatin1(QUrl::toPercentEncoding(m_word.toLower())), name);
+}
+
+void WordLookup::playAudio()
+{
+    Pronouncer::instance()->play(m_audioUrl);
 }

@@ -9,7 +9,10 @@ Popup {
     id: popup
 
     property Session session
+    property var player
     readonly property WordLookup lookup: session ? session.lookup : null
+
+    signal studyKey(int key)
 
     function openAt(word, scenePos) {
         session.lookupWord(word)
@@ -20,6 +23,11 @@ Popup {
         open()
     }
 
+    function playAudio() {
+        if (popup.lookup && popup.lookup.audioUrl.length > 0)
+            popup.lookup.playAudio()
+    }
+
     parent: Overlay.overlay
     width: 360
     height: Math.min(implicitHeight, 420)
@@ -28,10 +36,26 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
+    // While this popup holds focus, the window shortcuts don't fire. Close and hand the key back
+    // so playback can continue without reaching for the mouse.
+    Shortcut { sequence: "Space"; enabled: popup.opened; onActivated: { popup.close(); popup.studyKey(Qt.Key_Space) } }
+    Shortcut { sequence: "K"; enabled: popup.opened; onActivated: { popup.close(); popup.studyKey(Qt.Key_K) } }
+    Shortcut { sequence: "A"; enabled: popup.opened; onActivated: { popup.close(); popup.studyKey(Qt.Key_A) } }
+    Shortcut { sequence: "S"; enabled: popup.opened; onActivated: { popup.close(); popup.studyKey(Qt.Key_S) } }
+    Shortcut { sequence: "D"; enabled: popup.opened; onActivated: { popup.close(); popup.studyKey(Qt.Key_D) } }
+
     background: Rectangle {
         radius: Theme.radius
         color: Theme.panel2
         border.color: Theme.border
+    }
+
+    Connections {
+        target: popup.lookup
+        function onPronunciationReady() {
+            if (popup.opened && Settings.autoPlayWordAudio)
+                popup.playAudio()
+        }
     }
 
     contentItem: ColumnLayout {
@@ -57,6 +81,13 @@ Popup {
                     color: Theme.muted
                     font.family: Theme.mono
                 }
+            }
+            IconButton {
+                iconName: "volume"
+                iconSize: 18
+                enabled: popup.lookup && popup.lookup.audioUrl.length > 0
+                tip: enabled ? qsTr("Play pronunciation") : qsTr("No pronunciation available")
+                onClicked: popup.playAudio()
             }
             IconButton {
                 iconName: "copy"

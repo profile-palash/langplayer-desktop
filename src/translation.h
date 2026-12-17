@@ -23,6 +23,7 @@ public:
     };
     struct DictResult {
         QString phonetic;
+        QString audioUrl; // Pronunciation from the free dictionary API, when it provides one.
         QVector<DictEntry> entries;
     };
     using TranslateCallback = std::function<void(const QString &translation, const QString &error)>;
@@ -63,6 +64,7 @@ class WordLookup : public QObject
     QML_UNCREATABLE("Owned by Session")
     Q_PROPERTY(QString word READ word NOTIFY changed)
     Q_PROPERTY(QString phonetic READ phonetic NOTIFY changed)
+    Q_PROPERTY(QString audioUrl READ audioUrl NOTIFY changed)
     Q_PROPERTY(QString translation READ translation NOTIFY changed)
     Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
     Q_PROPERTY(bool translating READ translating NOTIFY changed)
@@ -73,6 +75,7 @@ public:
 
     QString word() const { return m_word; }
     QString phonetic() const { return m_phonetic; }
+    QString audioUrl() const { return m_audioUrl; }
     QString translation() const { return m_translation; }
     QVariantList entries() const { return m_entries; }
     bool translating() const { return m_translating; }
@@ -80,15 +83,20 @@ public:
 
     Q_INVOKABLE void lookup(const QString &word, const QString &studyLang, const QString &nativeLang);
     Q_INVOKABLE QString wiktionaryUrl() const;
+    // Plays the free pronunciation URL through a small audio-only libmpv instance.
+    Q_INVOKABLE void playAudio();
 
 signals:
     void changed();
+    // Fired once after a lookup finishes, when a free pronunciation URL is available.
+    void pronunciationReady();
 
 private:
     TranslationService *m_service;
     QString m_word;
     QString m_lang;
     QString m_phonetic;
+    QString m_audioUrl;
     QString m_translation;
     QVariantList m_entries;
     bool m_translating = false;

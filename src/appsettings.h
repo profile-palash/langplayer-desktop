@@ -26,6 +26,8 @@ class AppSettings : public QObject
     Q_PROPERTY(QString openaiBaseUrl READ openaiBaseUrl WRITE setOpenaiBaseUrl NOTIFY openaiBaseUrlChanged)
     Q_PROPERTY(QString openaiModel READ openaiModel WRITE setOpenaiModel NOTIFY openaiModelChanged)
     Q_PROPERTY(double subtitleScale READ subtitleScale WRITE setSubtitleScale NOTIFY subtitleScaleChanged)
+    // Play the free dictionary pronunciation when a word is clicked.
+    Q_PROPERTY(bool autoPlayWordAudio READ autoPlayWordAudio WRITE setAutoPlayWordAudio NOTIFY autoPlayWordAudioChanged)
     Q_PROPERTY(QString hwdec READ hwdec WRITE setHwdec NOTIFY hwdecChanged)
     Q_PROPERTY(bool streamEngine READ streamEngine WRITE setStreamEngine NOTIFY streamEngineChanged)
     Q_PROPERTY(
@@ -60,6 +62,8 @@ public:
     void setOpenaiModel(const QString &v);
     double subtitleScale() const;
     void setSubtitleScale(double v);
+    bool autoPlayWordAudio() const;
+    void setAutoPlayWordAudio(bool v);
     QString hwdec() const;
     void setHwdec(const QString &v);
     bool streamEngine() const;
@@ -86,6 +90,7 @@ signals:
     void openaiBaseUrlChanged();
     void openaiModelChanged();
     void subtitleScaleChanged();
+    void autoPlayWordAudioChanged();
     void hwdecChanged();
     void streamEngineChanged();
     void prefetchTranscriptChanged();

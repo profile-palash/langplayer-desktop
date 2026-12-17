@@ -144,8 +144,25 @@ private slots:
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
+    void studyKeysCloseDictionary()
+    {
+        CueList cues;
+        cues << Cue{1, 1000, 2500, "Hello there"} << Cue{2, 4000, 6000, "How are you?"};
+        m_session->setCuesForTesting(cues);
+        m_session->updateTime(1.2);
+        QMetaObject::invokeMethod(m_window, "openWord", Q_ARG(QVariant, QStringLiteral("Hello")),
+                                  Q_ARG(QVariant, QPointF(400, 400)));
+        QTRY_VERIFY(openPopups().size() >= 1);
+        QMetaObject::invokeMethod(m_window, "dismissStudyPopups");
+        QTRY_VERIFY(openPopups().isEmpty());
+        key(Qt::Key_D);
+        QCOMPARE(m_session->activeIndex(), 1);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
     void closeReturnsHome()
     {
+        QMetaObject::invokeMethod(m_window, "dismissStudyPopups");
         key(Qt::Key_W, Qt::ControlModifier);
         QTRY_VERIFY(!m_session->hasMedia());
         QVERIFY(!m_window->grabWindow().isNull());
@@ -154,6 +171,10 @@ private slots:
 
     void openingFromLinkFieldKeepsShortcuts()
     {
+        QMetaObject::invokeMethod(m_window, "dismissStudyPopups");
+        if (m_session->hasMedia())
+            key(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(!m_session->hasMedia());
         QTRY_VERIFY(m_window->property("typing").toBool());
         CueList cues;
         cues << Cue{1, 1000, 2500, "Hello there"};

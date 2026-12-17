@@ -5,6 +5,24 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Pronunciation in the dictionary popup: a speaker button, and optional auto-play when a word is
+  clicked (Settings → Dictionary), using free audio from the dictionary API when it provides one.
+
+### Changed
+
+- Top bar language controls and buttons are quieter while a video is open: smaller type, no boxes
+  around the language menus, muted colour.
+- The dictionary and shortcuts popups close when you resume playback or press
+  <kbd>Space</kbd> / <kbd>A</kbd> / <kbd>S</kbd> / <kbd>D</kbd>, so you can keep studying from the
+  keyboard.
+
+### Fixed
+
+- macOS packaging no longer prints ERROR lines about missing SQL client libraries (ODBC,
+  PostgreSQL, Mimer) that LangPlayer does not use.
+
 ## [0.1.0] - 2026-12-17
 
 First release: the language-learning features of the LangPlayer web app, as a desktop application

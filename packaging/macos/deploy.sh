@@ -44,11 +44,27 @@ app="$work/LangPlayer.app"
 rm -rf "$app"
 cp -R "$work/build/LangPlayer.app" "$app"
 
+# Database drivers ship with Qt SQL and need client libraries (ODBC, PostgreSQL, Mimer) that aren't
+# on the machine. LangPlayer has no database; hide them so macdeployqt doesn't print ERROR lines.
+sql_drivers="$qt/plugins/sqldrivers"
+sql_stash=
+if [ -d "$sql_drivers" ]; then
+  sql_stash="$(mktemp -d)/sqldrivers"
+  mv "$sql_drivers" "$sql_stash"
+fi
+restore_sql() {
+  if [ -n "$sql_stash" ] && [ -d "$sql_stash" ]; then
+    mv "$sql_stash" "$sql_drivers"
+    sql_stash=
+  fi
+}
+trap restore_sql EXIT
+
 # Copies Qt, the QML modules the app imports, libmpv and everything they link to into the bundle.
 "$qt/bin/macdeployqt" "$app" -qmldir="$root/qml" -always-overwrite -verbose=1 ${deploy_args[@]+"${deploy_args[@]}"}
-# Database drivers come along with Qt SQL but need client libraries (ODBC, PostgreSQL) that aren't
-# there; LangPlayer has no database.
 rm -rf "$app/Contents/PlugIns/sqldrivers"
+restore_sql
+trap - EXIT
 
 codesign --force --deep --sign - "$app"
 

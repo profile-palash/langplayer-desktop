@@ -129,9 +129,10 @@ brew install qt mpv cmake ninja pkg-config
 packaging/macos/deploy.sh
 ```
 
-Output: `build-macos/LangPlayer-<version>-macos-<arm64|x86_64>.dmg`. `macdeployqt` prints
-"Cannot resolve rpath" errors for Qt modules LangPlayer doesn't use (Qt 3D, PDF, Virtual Keyboard,
-State Machine) because Homebrew's `qt` installs all of them; they are harmless.
+Output: `build-macos/LangPlayer-<version>-macos-<arm64|x86_64>.dmg`. With Homebrew's full `qt`
+package, `macdeployqt` may print "Cannot resolve rpath" for modules LangPlayer doesn't use
+(Qt 3D, PDF, Virtual Keyboard, State Machine); they are harmless. The release build uses the
+official Qt and hides SQL plugins so those ERROR lines do not appear.
 
 **Signing and notarising.** Without them, macOS says the app "can't be checked for malicious
 software" and people have to right-click → **Open** the first time. With an Apple Developer ID:

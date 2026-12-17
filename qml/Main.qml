@@ -97,6 +97,21 @@ ApplicationWindow {
             dictionary.openAt(word, scenePos)
     }
 
+    // Popups opened while studying close when playback continues, so Space / A / S / D stay on the
+    // keyboard — no need to reach for the mouse.
+    function dismissStudyPopups() {
+        dictionary.close()
+        shortcuts.close()
+    }
+
+    Connections {
+        target: window.player
+        function onPausedChanged() {
+            if (!window.player.paused)
+                window.dismissStudyPopups()
+        }
+    }
+
     header: TopBar {
         visible: !window.fullscreen
         session: appSession
@@ -145,6 +160,17 @@ ApplicationWindow {
     DictionaryPopup {
         id: dictionary
         session: appSession
+        player: window.player
+        onStudyKey: key => {
+            if (key === Qt.Key_Space || key === Qt.Key_K)
+                window.player.togglePause()
+            else if (key === Qt.Key_A)
+                appSession.stepSubtitle(-1)
+            else if (key === Qt.Key_S)
+                appSession.repeatSubtitle()
+            else if (key === Qt.Key_D)
+                appSession.stepSubtitle(1)
+        }
     }
 
     SettingsDialog {
@@ -173,16 +199,49 @@ ApplicationWindow {
     }
 
     // ── Keyboard (mpv-like) ──
-    Shortcut { sequences: ["Space", "K"]; enabled: window.playerKeys; onActivated: window.player.togglePause() }
+    // ApplicationShortcut: these still work while the dictionary popup has keyboard focus.
+    Shortcut {
+        sequences: ["Space", "K"]
+        context: Qt.ApplicationShortcut
+        enabled: window.playerKeys
+        onActivated: {
+            window.dismissStudyPopups()
+            window.player.togglePause()
+        }
+    }
     Shortcut { sequence: "Left"; enabled: window.playerKeys; onActivated: window.seekBy(-5) }
     Shortcut { sequence: "Right"; enabled: window.playerKeys; onActivated: window.seekBy(5) }
     Shortcut { sequence: "Up"; enabled: window.playerKeys; onActivated: window.seekBy(60) }
     Shortcut { sequence: "Down"; enabled: window.playerKeys; onActivated: window.seekBy(-60) }
     Shortcut { sequence: ","; enabled: window.playerKeys; onActivated: window.player.frameStep(true) }
     Shortcut { sequence: "."; enabled: window.playerKeys; onActivated: window.player.frameStep(false) }
-    Shortcut { sequence: "A"; enabled: window.playerKeys; onActivated: appSession.stepSubtitle(-1) }
-    Shortcut { sequence: "S"; enabled: window.playerKeys; onActivated: appSession.repeatSubtitle() }
-    Shortcut { sequence: "D"; enabled: window.playerKeys; onActivated: appSession.stepSubtitle(1) }
+    Shortcut {
+        sequence: "A"
+        context: Qt.ApplicationShortcut
+        enabled: window.playerKeys
+        onActivated: {
+            window.dismissStudyPopups()
+            appSession.stepSubtitle(-1)
+        }
+    }
+    Shortcut {
+        sequence: "S"
+        context: Qt.ApplicationShortcut
+        enabled: window.playerKeys
+        onActivated: {
+            window.dismissStudyPopups()
+            appSession.repeatSubtitle()
+        }
+    }
+    Shortcut {
+        sequence: "D"
+        context: Qt.ApplicationShortcut
+        enabled: window.playerKeys
+        onActivated: {
+            window.dismissStudyPopups()
+            appSession.stepSubtitle(1)
+        }
+    }
     Shortcut {
         sequence: "Q"
         enabled: window.playerKeys
@@ -231,9 +290,18 @@ ApplicationWindow {
         enabled: window.fullscreen && !dictionary.opened && !settingsDialog.opened && !shortcuts.opened
         onActivated: window.showNormal()
     }
-    Shortcut { sequence: "Ctrl+O"; onActivated: videoDialog.open() }
-    Shortcut { sequence: "Ctrl+W"; enabled: appSession.hasMedia; onActivated: appSession.close() }
-    Shortcut { sequence: "Ctrl+,"; onActivated: settingsDialog.open() }
+    Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; onActivated: videoDialog.open() }
+    Shortcut {
+        sequence: "Ctrl+W"
+        context: Qt.ApplicationShortcut
+        enabled: appSession.hasMedia
+        onActivated: {
+            window.dismissStudyPopups()
+            appSession.close()
+        }
+    }
+    Shortcut { sequence: "Ctrl+,"; context: Qt.ApplicationShortcut; onActivated: settingsDialog.open() }
     Shortcut { sequences: ["?", "F1"]; enabled: !window.typing; onActivated: shortcuts.open() }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
 }
+
