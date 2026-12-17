@@ -67,6 +67,15 @@ void AppSettings::setTranslationProvider(const QString &v)
 QString AppSettings::apiKey() const { return m_settings.value("translation/apiKey").toString(); }
 void AppSettings::setApiKey(const QString &v) { store("translation/apiKey", v, &AppSettings::apiKeyChanged); }
 
+QString AppSettings::openSubtitlesApiKey() const
+{
+    return m_settings.value("subtitles/openSubtitlesApiKey").toString();
+}
+void AppSettings::setOpenSubtitlesApiKey(const QString &v)
+{
+    store("subtitles/openSubtitlesApiKey", v, &AppSettings::openSubtitlesApiKeyChanged);
+}
+
 QString AppSettings::openaiBaseUrl() const
 {
     return m_settings.value("translation/openaiBaseUrl", "https://api.openai.com/v1").toString();

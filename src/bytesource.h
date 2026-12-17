@@ -77,6 +77,8 @@ private:
 
     qint64 availableLocked() const { return m_buf.size() - m_head; }
     void restartLocked(qint64 pos);
+    // Unpause and either pump the open reply or open a new Range after a stale drop.
+    void resumePumpLocked();
 
     QUrl m_url;
     QThread m_thread;
@@ -94,6 +96,7 @@ private:
     bool m_rangeOk = false;
     bool m_eof = false;
     bool m_paused = false;
+    bool m_stale = false; // reply died while paused; restart on the next drain
     bool m_cancelled = false;
     QString m_error;
 };

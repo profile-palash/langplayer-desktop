@@ -11,11 +11,13 @@ Item {
     property Session session
     property MpvItem player
     property bool fullscreen: false
-    readonly property bool menuOpen: subMenu.opened || audioMenu.opened
+    readonly property bool menuOpen: subMenu.opened || audioMenu.opened || speedMenu.opened
     readonly property bool hovered: hover.hovered
+    readonly property var speeds: [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
 
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
+    signal openSubtitlesRequested()
     signal osd(string message)
     signal interacted()
 
@@ -101,12 +103,7 @@ Item {
             IconButton {
                 text: bar.player.speed + "×"
                 tip: qsTr("Speed ([ and ], Backspace resets)")
-                onClicked: {
-                    const speeds = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
-                    const i = speeds.indexOf(bar.player.speed)
-                    bar.player.speed = speeds[(i + 1) % speeds.length]
-                    bar.osd(qsTr("Speed %1×").arg(bar.player.speed))
-                }
+                onClicked: speedMenu.popup(this, 0, -speedMenu.implicitHeight - 4)
             }
             IconButton {
                 iconName: bar.player.muted || bar.player.volume === 0 ? "mute" : "volume"
@@ -156,6 +153,10 @@ Item {
             text: qsTr("Load subtitle file…")
             onTriggered: bar.loadSubtitleRequested()
         }
+        MenuItem {
+            text: qsTr("Find on OpenSubtitles…")
+            onTriggered: bar.openSubtitlesRequested()
+        }
     }
 
     Menu {
@@ -178,6 +179,26 @@ Item {
             visible: bar.session.audioOptions.length === 0
             height: visible ? implicitHeight : 0
             text: qsTr("No audio tracks yet")
+        }
+    }
+
+    Menu {
+        id: speedMenu
+        width: 200
+        Instantiator {
+            model: bar.speeds
+            delegate: MenuItem {
+                required property var modelData
+                text: modelData + "×"
+                checkable: true
+                checked: Math.abs(bar.player.speed - modelData) < 0.001
+                onTriggered: {
+                    bar.player.speed = modelData
+                    bar.osd(qsTr("Speed %1×").arg(modelData))
+                }
+            }
+            onObjectAdded: (index, object) => speedMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => speedMenu.removeItem(object)
         }
     }
 }

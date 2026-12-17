@@ -19,6 +19,7 @@ Item {
     signal wordClicked(string word, point scenePos)
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
+    signal openSubtitlesRequested()
 
     function showOsd(message) {
         osdLabel.text = message
@@ -166,6 +167,7 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 180 } }
         onToggleFullscreenRequested: stage.toggleFullscreenRequested()
         onLoadSubtitleRequested: stage.loadSubtitleRequested()
+        onOpenSubtitlesRequested: stage.openSubtitlesRequested()
         onOsd: message => stage.showOsd(message)
         onInteracted: stage.poke()
     }

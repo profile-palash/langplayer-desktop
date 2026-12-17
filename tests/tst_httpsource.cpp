@@ -63,6 +63,7 @@ private slots:
         const QNetworkRequest req = HttpByteSource::makeRequest(QUrl("http://x/y"), 10, 19);
         QCOMPARE(req.rawHeader("Range"), QByteArray("bytes=10-19"));
         QCOMPARE(req.rawHeader("Accept-Encoding"), QByteArray("identity"));
+        QCOMPARE(req.transferTimeout(), 0);
         QCOMPARE(HttpByteSource::makeRequest(QUrl("http://x/y"), 5).rawHeader("Range"), QByteArray("bytes=5-"));
     }
 
