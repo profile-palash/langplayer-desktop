@@ -26,7 +26,7 @@ jobs:
           cache: true
       - name: Build AppImage
         run: QMAKE="$QT_ROOT_DIR/bin/qmake" packaging/linux/appimage.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: appimage
           path: build-appimage/LangPlayer-*.AppImage
@@ -66,7 +66,7 @@ jobs:
             test -s "$RUNNER_TEMP/$cpu.png"
             echo "$cpu: started, loaded the interface and drew it"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           path: build-macos/LangPlayer-*.dmg
@@ -91,7 +91,7 @@ jobs:
         run: choco install innosetup --no-progress -y
       - name: Build portable zip and installer
         run: packaging/windows/deploy.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: |
