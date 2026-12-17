@@ -18,8 +18,11 @@ Item {
     }
 
     function play() {
-        if (urlField.text.trim().length > 0)
-            home.session.open(urlField.text)
+        const text = urlField.text.trim()
+        if (text.length === 0)
+            return
+        urlField.clear()
+        home.session.open(text)
     }
 
     Rectangle {
@@ -57,7 +60,6 @@ Item {
                     id: urlField
                     Layout.fillWidth: true
                     placeholderText: qsTr("http://server/movie.mkv or a file path")
-                    text: Settings.recent.length > 0 && Settings.recent[0].indexOf("://") > 0 ? Settings.recent[0] : ""
                     selectByMouse: true
                     onAccepted: home.play()
                     Component.onCompleted: forceActiveFocus()
@@ -125,7 +127,7 @@ Item {
                         focusPolicy: Qt.NoFocus
                         implicitHeight: 34
                         contentItem: Label {
-                            text: recentItem.modelData
+                            text: Settings.recentLabel(recentItem.modelData)
                             elide: Text.ElideMiddle
                             color: Theme.text
                             verticalAlignment: Text.AlignVCenter

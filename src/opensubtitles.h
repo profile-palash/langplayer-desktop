@@ -17,7 +17,6 @@ class OpenSubtitlesClient : public QObject
     Q_PROPERTY(bool searching READ searching NOTIFY searchingChanged)
     Q_PROPERTY(bool downloading READ downloading NOTIFY downloadingChanged)
     Q_PROPERTY(QString errorText READ errorText NOTIFY errorTextChanged)
-    Q_PROPERTY(bool hasApiKey READ hasApiKey NOTIFY apiKeyChanged)
 
 public:
     explicit OpenSubtitlesClient(QObject *parent = nullptr);
@@ -26,7 +25,6 @@ public:
     bool searching() const { return m_searching; }
     bool downloading() const { return m_downloading; }
     QString errorText() const { return m_error; }
-    bool hasApiKey() const;
 
     // query: movie / show title (or release name). language: ISO 639-1 (e.g. "en").
     Q_INVOKABLE void search(const QString &query, const QString &language);
@@ -42,7 +40,6 @@ signals:
     void searchingChanged();
     void downloadingChanged();
     void errorTextChanged();
-    void apiKeyChanged();
     // Emitted after a successful download; Session loads the cues from `text`.
     void subtitleReady(const QString &name, const QString &text);
 

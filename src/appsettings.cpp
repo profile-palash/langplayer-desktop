@@ -3,8 +3,10 @@
 #include "languages.h"
 
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QLocale>
 #include <QQmlEngine>
+#include <QUrl>
 
 namespace {
 AppSettings *g_instance = nullptr;
@@ -67,15 +69,6 @@ void AppSettings::setTranslationProvider(const QString &v)
 QString AppSettings::apiKey() const { return m_settings.value("translation/apiKey").toString(); }
 void AppSettings::setApiKey(const QString &v) { store("translation/apiKey", v, &AppSettings::apiKeyChanged); }
 
-QString AppSettings::openSubtitlesApiKey() const
-{
-    return m_settings.value("subtitles/openSubtitlesApiKey").toString();
-}
-void AppSettings::setOpenSubtitlesApiKey(const QString &v)
-{
-    store("subtitles/openSubtitlesApiKey", v, &AppSettings::openSubtitlesApiKeyChanged);
-}
-
 QString AppSettings::openaiBaseUrl() const
 {
     return m_settings.value("translation/openaiBaseUrl", "https://api.openai.com/v1").toString();
@@ -109,15 +102,18 @@ void AppSettings::setCacheForwardMiB(int v) { store("playback/cacheForwardMiB", 
 int AppSettings::cacheBackMiB() const { return m_settings.value("playback/cacheBackMiB", 32).toInt(); }
 void AppSettings::setCacheBackMiB(int v) { store("playback/cacheBackMiB", v, &AppSettings::cacheBackMiBChanged); }
 
-QStringList AppSettings::recent() const { return m_settings.value("recent").toStringList(); }
+QStringList AppSettings::recent() const
+{
+    return m_settings.value("recent").toStringList().mid(0, 5);
+}
 // clang-format on
 
 void AppSettings::addRecent(const QString &location)
 {
-    QStringList list = recent();
+    QStringList list = m_settings.value("recent").toStringList();
     list.removeAll(location);
     list.prepend(location);
-    while (list.size() > 10)
+    while (list.size() > 5)
         list.removeLast();
     m_settings.setValue("recent", list);
     emit recentChanged();
@@ -127,6 +123,21 @@ void AppSettings::clearRecent()
 {
     m_settings.remove("recent");
     emit recentChanged();
+}
+
+QString AppSettings::recentLabel(const QString &location) const
+{
+    const QUrl url = QUrl::fromUserInput(location);
+    if (url.isLocalFile()) {
+        const QString name = QFileInfo(url.toLocalFile()).fileName();
+        return name.isEmpty() ? location : name;
+    }
+    if (url.isValid() && !url.scheme().isEmpty()) {
+        const QString name = url.fileName(QUrl::FullyDecoded);
+        return name.isEmpty() ? url.host() : name;
+    }
+    const QString name = QFileInfo(location).fileName();
+    return name.isEmpty() ? location : name;
 }
 
 QVariantList AppSettings::languages() const

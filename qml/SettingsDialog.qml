@@ -96,15 +96,6 @@ Dialog {
 
             Label { Layout.columnSpan: 2; Layout.topMargin: 8; text: qsTr("Subtitles"); font.bold: true; color: Theme.cyan }
 
-            Label { text: qsTr("OpenSubtitles key") }
-            TextField {
-                Layout.fillWidth: true
-                echoMode: TextInput.Password
-                text: Settings.openSubtitlesApiKey
-                placeholderText: qsTr("API key from opensubtitles.com (or env)")
-                onEditingFinished: Settings.openSubtitlesApiKey = text
-            }
-
             Label { text: qsTr("Text size") }
             RowLayout {
                 Slider {

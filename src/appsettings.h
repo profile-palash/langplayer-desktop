@@ -23,8 +23,6 @@ class AppSettings : public QObject
     Q_PROPERTY(QString translationProvider READ translationProvider WRITE setTranslationProvider NOTIFY
                    translationProviderChanged)
     Q_PROPERTY(QString apiKey READ apiKey WRITE setApiKey NOTIFY apiKeyChanged)
-    Q_PROPERTY(QString openSubtitlesApiKey READ openSubtitlesApiKey WRITE setOpenSubtitlesApiKey NOTIFY
-                   openSubtitlesApiKeyChanged)
     Q_PROPERTY(QString openaiBaseUrl READ openaiBaseUrl WRITE setOpenaiBaseUrl NOTIFY openaiBaseUrlChanged)
     Q_PROPERTY(QString openaiModel READ openaiModel WRITE setOpenaiModel NOTIFY openaiModelChanged)
     Q_PROPERTY(double subtitleScale READ subtitleScale WRITE setSubtitleScale NOTIFY subtitleScaleChanged)
@@ -58,8 +56,6 @@ public:
     void setTranslationProvider(const QString &v);
     QString apiKey() const;
     void setApiKey(const QString &v);
-    QString openSubtitlesApiKey() const;
-    void setOpenSubtitlesApiKey(const QString &v);
     QString openaiBaseUrl() const;
     void setOpenaiBaseUrl(const QString &v);
     QString openaiModel() const;
@@ -83,6 +79,8 @@ public:
 
     Q_INVOKABLE void addRecent(const QString &location);
     Q_INVOKABLE void clearRecent();
+    // Basename of a recent path or URL, for the home-screen history list.
+    Q_INVOKABLE QString recentLabel(const QString &location) const;
 
 signals:
     void studyLangChanged();
@@ -91,7 +89,6 @@ signals:
     void volumeChanged();
     void translationProviderChanged();
     void apiKeyChanged();
-    void openSubtitlesApiKeyChanged();
     void openaiBaseUrlChanged();
     void openaiModelChanged();
     void subtitleScaleChanged();

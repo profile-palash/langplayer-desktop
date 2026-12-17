@@ -22,12 +22,14 @@ Dialog {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     onOpened: {
-        queryField.text = suggestQuery()
         languageBox.currentIndex = Math.max(0, Settings.languages.findIndex(l => l.code === Settings.studyLang))
-        queryField.forceActiveFocus()
-        queryField.selectAll()
+        queryField.text = suggestQuery()
         if (dialog.client)
             dialog.client.clear()
+        if (queryField.text.trim().length > 0)
+            Qt.callLater(dialog.runSearch)
+        queryField.forceActiveFocus()
+        queryField.selectAll()
     }
 
     onClosed: {
@@ -38,10 +40,13 @@ Dialog {
     function suggestQuery() {
         if (!session || !session.hasMedia)
             return ""
+        // Clean release filename: "Movie.Name.2020.1080p.WEBRip.x264-FUM.mkv" → "Movie Name 2020"
         let name = session.mediaName
         name = name.replace(/\.[^.]+$/, "")
         name = name.replace(/[._]+/g, " ")
-        return name.trim()
+        name = name.replace(/\b(2160p|1080p|720p|480p|bluray|blu ray|webrip|web dl|web-dl|hdtv|hdrip|bdrip|dvdrip|x264|x265|h 264|h 265|hevc|avc|aac|dts|truehd|atmos|proper|repack|extended|unrated|remux|multi|subs|dubbed)\b/gi, " ")
+        name = name.replace(/\s+/g, " ").trim()
+        return name
     }
 
     function runSearch() {
@@ -59,14 +64,6 @@ Dialog {
 
     contentItem: ColumnLayout {
         spacing: 12
-
-        Label {
-            Layout.fillWidth: true
-            visible: dialog.client && !dialog.client.hasApiKey
-            wrapMode: Text.Wrap
-            color: Theme.amber
-            text: qsTr("Add an OpenSubtitles API key in Settings, or set the OPENSUBTITLES_API_KEY environment variable.")
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -93,7 +90,7 @@ Dialog {
                 text: qsTr("Search")
                 Material.background: Theme.accent
                 Material.foreground: "white"
-                enabled: dialog.client && dialog.client.hasApiKey && queryField.text.trim().length > 0
+                enabled: dialog.client && queryField.text.trim().length > 0
                          && !dialog.client.searching && !dialog.client.downloading
                 onClicked: dialog.runSearch()
             }

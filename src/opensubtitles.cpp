@@ -1,6 +1,5 @@
 #include "opensubtitles.h"
 
-#include "appsettings.h"
 #include "subtitles.h"
 
 #include <QCoreApplication>
@@ -55,20 +54,14 @@ OpenSubtitlesClient::OpenSubtitlesClient(QObject *parent)
     : QObject(parent)
 {
     m_nam.setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
-    if (AppSettings *s = AppSettings::instance())
-        connect(s, &AppSettings::openSubtitlesApiKeyChanged, this, &OpenSubtitlesClient::apiKeyChanged);
-}
-
-bool OpenSubtitlesClient::hasApiKey() const
-{
-    return !apiKey().isEmpty();
 }
 
 QString OpenSubtitlesClient::apiKey() const
 {
+    // App consumer key (OpenSubtitles: one key per application, not per user).
     if (const QString env = qEnvironmentVariable("OPENSUBTITLES_API_KEY"); !env.isEmpty())
         return env;
-    return AppSettings::instance()->openSubtitlesApiKey();
+    return QStringLiteral("eEGp9oF6tgzZRG4pi8Bw748WHWXvSltO");
 }
 
 QUrl OpenSubtitlesClient::endpoint(const QString &path, const QList<QPair<QString, QString>> &query) const
@@ -149,11 +142,6 @@ void OpenSubtitlesClient::search(const QString &query, const QString &language)
         setError(tr("Enter a movie or TV show title."));
         return;
     }
-    if (!hasApiKey()) {
-        setError(tr("Add an OpenSubtitles API key in Settings (or set OPENSUBTITLES_API_KEY)."));
-        return;
-    }
-
     const int serial = ++m_serial;
     setSearching(true);
     setError({});
@@ -226,10 +214,6 @@ void OpenSubtitlesClient::download(int fileId, const QString &fileName)
 {
     if (fileId <= 0)
         return;
-    if (!hasApiKey()) {
-        setError(tr("Add an OpenSubtitles API key in Settings (or set OPENSUBTITLES_API_KEY)."));
-        return;
-    }
 
     const int serial = ++m_serial;
     setDownloading(true);
