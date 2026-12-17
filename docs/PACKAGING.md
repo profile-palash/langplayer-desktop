@@ -26,8 +26,8 @@ runs all of them when a version tag is pushed.
    ```
 
 4. The **Release** workflow builds the AppImage, a universal macOS disk image (Apple silicon
-   and Intel) and the Windows zip, and attaches them to a **draft** release. Check the files, edit the notes, and
-   publish it.
+   and Intel) and the Windows zip plus installer, and attaches them to a **draft** release. Check the
+   files, edit the notes, and publish it.
 
 ## Linux: AppImage
 
@@ -86,17 +86,23 @@ packaging/windows/deploy.sh
 
 It builds a release, runs `windeployqt6` to copy Qt and the QML modules next to `langplayer.exe`,
 then copies every other DLL the program needs from the MSYS2 prefix (libmpv, FFmpeg, libass, the
-MinGW runtime, …) by following `ldd`. Output:
+MinGW runtime, …) by following `ldd`. If [Inno Setup](https://jrsoftware.org/isinfo.php) 6 is
+installed, it also compiles `packaging/windows/langplayer.iss` into a one-click installer. Output:
 
 ```text
-build-windows/LangPlayer/                         # the portable folder
+build-windows/LangPlayer/                                    # the portable folder
 build-windows/LangPlayer-<version>-windows-x64.zip
+build-windows/LangPlayer-<version>-windows-x64-setup.exe     # when iscc is available
 ```
 
-Test the folder on a Windows computer that has never had MSYS2 installed; a missing DLL shows up as
-an error dialog naming it.
+The installer copies LangPlayer under Program Files (or the user’s chosen folder), adds a Start
+Menu shortcut, optional desktop icon, and an uninstaller. It runs without admin rights by default
+(`PrivilegesRequired=lowest`); Windows prompts to elevate only if the user picks a protected
+folder.
 
-To make an installer, point [Inno Setup](https://jrsoftware.org/isinfo.php) or WiX at the folder.
+Test the folder or the installed app on a Windows computer that has never had MSYS2 installed; a
+missing DLL shows up as an error dialog naming it.
+
 Code signing (with `signtool`) stops SmartScreen from warning about an unknown publisher.
 
 ## macOS

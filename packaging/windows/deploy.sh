@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Builds a portable Windows folder and zip from an MSYS2 UCRT64 shell:
+# Builds a portable Windows folder, zip, and (when Inno Setup is installed) a
+# one-click installer from an MSYS2 UCRT64 shell:
 #
 #   pacman -S --needed mingw-w64-ucrt-x86_64-{toolchain,cmake,ninja,qt6-base,qt6-declarative,qt6-tools,mpv,zlib} zip
 #   packaging/windows/deploy.sh
 #
-# Output: build-windows/LangPlayer/ and build-windows/LangPlayer-<version>-windows-x64.zip
+# Output:
+#   build-windows/LangPlayer/
+#   build-windows/LangPlayer-<version>-windows-x64.zip
+#   build-windows/LangPlayer-<version>-windows-x64-setup.exe   (if iscc is on PATH)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -51,3 +55,28 @@ EOF
 
 (cd "$work" && rm -f "LangPlayer-$version-windows-x64.zip" && zip -qr "LangPlayer-$version-windows-x64.zip" LangPlayer)
 echo "Built: $work/LangPlayer-$version-windows-x64.zip"
+
+find_iscc() {
+  if command -v iscc >/dev/null 2>&1; then
+    command -v iscc
+    return
+  fi
+  local candidate
+  for candidate in \
+    "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
+    "/c/Program Files/Inno Setup 6/ISCC.exe"; do
+    if [ -x "$candidate" ]; then
+      echo "$candidate"
+      return
+    fi
+  done
+  return 1
+}
+
+if iscc="$(find_iscc)"; then
+  rm -f "$work/LangPlayer-$version-windows-x64-setup.exe"
+  "$iscc" "/DMyAppVersion=$version" "$root/packaging/windows/langplayer.iss"
+  echo "Built: $work/LangPlayer-$version-windows-x64-setup.exe"
+else
+  echo "Inno Setup (iscc) not found; skipping installer. Install from https://jrsoftware.org/isinfo.php"
+fi

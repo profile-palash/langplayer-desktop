@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Windows one-click installer (`LangPlayer-<version>-windows-x64-setup.exe`) built with Inno Setup,
+  alongside the portable zip.
 - Pronunciation in the dictionary popup: a speaker button, and optional auto-play when a word is
   clicked (Settings → Dictionary), using free audio from the dictionary API when it provides one.
 

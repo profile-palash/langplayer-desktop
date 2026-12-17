@@ -47,7 +47,7 @@ Download the latest build from the [releases page](https://github.com/profile-pa
 
 | System | File | Notes |
 |---|---|---|
-| Windows 10 and 11 (64-bit) | `LangPlayer-<version>-windows-x64.zip` | Unzip anywhere and run `langplayer.exe`. |
+| Windows 10 and 11 (64-bit) | `LangPlayer-<version>-windows-x64-setup.exe` | Run the installer; Start Menu shortcut is created. Portable zip also available. |
 | macOS 12 or newer | `LangPlayer-<version>-macos-universal.dmg` (Apple silicon and Intel) | Not notarised yet: right-click the app and choose **Open** the first time. |
 | Linux | `LangPlayer-<version>-x86_64.AppImage` | `chmod +x` it and run it. |
 | Arch Linux | [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) | `makepkg -si` in that folder. |
@@ -72,7 +72,7 @@ everything else.
 | [User guide](docs/USER_GUIDE.md) | Layouts, shortcuts, subtitles, translation, settings |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Black video, missing subtitles, streaming problems |
 | [Building from source](docs/BUILDING.md) | Linux, Windows (MSYS2) and macOS (Homebrew) |
-| [Packaging](docs/PACKAGING.md) | AppImage, Windows zip, macOS app and dmg, Arch package, releases |
+| [Packaging](docs/PACKAGING.md) | AppImage, Windows zip and installer, macOS app and dmg, Arch package, releases |
 | [Architecture](docs/ARCHITECTURE.md) | How the pieces fit: rendering, the stream tap, the transcript scanner |
 | [Contributing](CONTRIBUTING.md) | Setting up, code style, tests, screenshots |
 
