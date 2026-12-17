@@ -10,7 +10,7 @@
 # or aqtinstall, which is universal, and libmpv from fetch-libmpv.sh.
 #
 #   packaging/macos/fetch-libmpv.sh
-#   QT_ROOT_DIR=~/Qt/6.8.3/macos MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
+#   QT_ROOT_DIR=~/Qt/6.9.3/macos MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
 #
 # It is ad-hoc signed; see docs/PACKAGING.md for signing and notarising with a Developer ID.
 set -euo pipefail

@@ -115,7 +115,7 @@ VideoToolbox hardware decoding) with mpv's API headers:
 ```sh
 brew install cmake ninja
 packaging/macos/fetch-libmpv.sh
-QT_ROOT_DIR=~/Qt/6.8.3/macos MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
+QT_ROOT_DIR=~/Qt/6.9.3/macos MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
 ```
 
 Output: `build-macos/LangPlayer-<version>-macos-universal.dmg`, for macOS 12 and newer.
