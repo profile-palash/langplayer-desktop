@@ -2,6 +2,7 @@
 
 #include "cuemodel.h"
 #include "mpvitem.h"
+#include "opensubtitles.h"
 #include "subtitles.h"
 #include "translation.h"
 
@@ -37,6 +38,7 @@ class Session : public QObject
     Q_PROPERTY(MpvItem *player READ player WRITE setPlayer NOTIFY playerChanged)
     Q_PROPERTY(CueModel *cues READ cues CONSTANT)
     Q_PROPERTY(WordLookup *lookup READ lookup CONSTANT)
+    Q_PROPERTY(OpenSubtitlesClient *openSubtitles READ openSubtitles CONSTANT)
     Q_PROPERTY(bool hasMedia READ hasMedia NOTIFY mediaChanged)
     Q_PROPERTY(bool loaded READ loaded NOTIFY mediaChanged)
     Q_PROPERTY(QString mediaName READ mediaName NOTIFY mediaChanged)
@@ -64,6 +66,7 @@ public:
     void setPlayer(MpvItem *player);
     CueModel *cues() { return &m_cueModel; }
     WordLookup *lookup() { return &m_lookup; }
+    OpenSubtitlesClient *openSubtitles() { return &m_openSubtitles; }
     bool hasMedia() const { return m_hasMedia; }
     bool loaded() const { return m_loaded; }
     QString mediaName() const { return m_mediaName; }
@@ -91,6 +94,8 @@ public:
     Q_INVOKABLE void openUrl(const QUrl &url);
     Q_INVOKABLE void close();
     Q_INVOKABLE bool loadSubtitleFile(const QUrl &url);
+    // Load already-fetched subtitle text (e.g. from OpenSubtitles).
+    Q_INVOKABLE bool loadSubtitleData(const QString &name, const QString &text);
     // "off", "mpv:<track id>" or "file:<index>".
     Q_INVOKABLE void selectSubtitle(const QString &key);
     Q_INVOKABLE void cycleSubtitle();
@@ -169,6 +174,7 @@ private:
     CueModel m_cueModel;
     TranslationService m_translation;
     WordLookup m_lookup;
+    OpenSubtitlesClient m_openSubtitles;
 
     bool m_hasMedia = false;
     bool m_loaded = false;

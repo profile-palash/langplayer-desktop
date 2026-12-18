@@ -59,6 +59,8 @@ Session::Session(QObject *parent)
     connect(settings, &AppSettings::studyLangChanged, this, resetTranslations);
     connect(settings, &AppSettings::nativeLangChanged, this, resetTranslations);
     connect(settings, &AppSettings::translationProviderChanged, this, resetTranslations);
+    connect(&m_openSubtitles, &OpenSubtitlesClient::subtitleReady, this,
+            [this](const QString &name, const QString &text) { loadSubtitleData(name, text); });
 }
 
 Session::~Session()
@@ -487,7 +489,12 @@ bool Session::loadSubtitleFile(const QUrl &url)
         return false;
     }
     const QString name = QFileInfo(path).fileName();
-    CueList cues = Subtitles::parse(Subtitles::decode(file.readAll()), name);
+    return loadSubtitleData(name, Subtitles::decode(file.readAll()));
+}
+
+bool Session::loadSubtitleData(const QString &name, const QString &text)
+{
+    CueList cues = Subtitles::parse(text, name);
     if (cues.isEmpty()) {
         emit osd(tr("No subtitles found in %1").arg(name));
         return false;

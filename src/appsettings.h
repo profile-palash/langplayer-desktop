@@ -79,6 +79,8 @@ public:
 
     Q_INVOKABLE void addRecent(const QString &location);
     Q_INVOKABLE void clearRecent();
+    // Basename of a recent path or URL, for the home-screen history list.
+    Q_INVOKABLE QString recentLabel(const QString &location) const;
 
 signals:
     void studyLangChanged();

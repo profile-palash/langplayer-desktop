@@ -25,6 +25,7 @@ ApplicationWindow {
     readonly property bool fullscreen: visibility === Window.FullScreen
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     readonly property bool playerKeys: appSession.hasMedia && !typing && !settingsDialog.opened
+                                       && !openSubtitlesDialog.opened
     property bool subtitlesVisible: true
     property bool hadMedia: false
     readonly property var layouts: ["clean", "study", "cinema"]
@@ -102,6 +103,7 @@ ApplicationWindow {
     function dismissStudyPopups() {
         dictionary.close()
         shortcuts.close()
+        openSubtitlesDialog.close()
     }
 
     Connections {
@@ -141,6 +143,7 @@ ApplicationWindow {
         onWordClicked: (word, pos) => window.openWord(word, pos)
         onToggleFullscreenRequested: window.toggleFullscreen()
         onLoadSubtitleRequested: subtitleDialog.open()
+        onOpenSubtitlesRequested: openSubtitlesDialog.open()
     }
 
     DropArea {
@@ -196,6 +199,11 @@ ApplicationWindow {
         title: qsTr("Load subtitles")
         nameFilters: [qsTr("Subtitles (*.srt *.vtt *.ass *.ssa)"), qsTr("All files (*)")]
         onAccepted: appSession.loadSubtitleFile(selectedFile)
+    }
+
+    OpenSubtitlesDialog {
+        id: openSubtitlesDialog
+        session: appSession
     }
 
     // ── Keyboard (mpv-like) ──
@@ -288,6 +296,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         enabled: window.fullscreen && !dictionary.opened && !settingsDialog.opened && !shortcuts.opened
+                 && !openSubtitlesDialog.opened
         onActivated: window.showNormal()
     }
     Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; onActivated: videoDialog.open() }

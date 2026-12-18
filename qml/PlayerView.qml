@@ -18,6 +18,7 @@ Item {
     signal wordClicked(string word, point scenePos)
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
+    signal openSubtitlesRequested()
 
     function showOsd(message) {
         stage.showOsd(message)
@@ -57,6 +58,7 @@ Item {
                     onWordClicked: (word, pos) => view.wordClicked(word, pos)
                     onToggleFullscreenRequested: view.toggleFullscreenRequested()
                     onLoadSubtitleRequested: view.loadSubtitleRequested()
+                    onOpenSubtitlesRequested: view.openSubtitlesRequested()
                 }
 
                 CueStrip {

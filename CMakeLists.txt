@@ -40,6 +40,7 @@ set(langplayer_qml
   qml/CueStrip.qml
   qml/TranscriptPanel.qml
   qml/DictionaryPopup.qml
+  qml/OpenSubtitlesDialog.qml
   qml/SettingsDialog.qml
   qml/ShortcutsOverlay.qml)
 # QML files sit at the module root (next to its qmldir), so they see each other and the singleton.
@@ -61,6 +62,7 @@ qt_add_qml_module(langplayer_core
     src/mkvtap.cpp src/mkvtap.h
     src/mpvitem.cpp src/mpvitem.h
     src/mpvnode.cpp src/mpvnode.h
+    src/opensubtitles.cpp src/opensubtitles.h
     src/randomreader.cpp src/randomreader.h
     src/session.cpp src/session.h
     src/streamregistry.cpp src/streamregistry.h

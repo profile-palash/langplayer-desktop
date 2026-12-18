@@ -93,6 +93,7 @@ public:
             if (chunk.isEmpty())
                 break;
             m_received += chunk.size();
+            m_retries = 0; // Progress clears the drop budget for the next failure.
             qsizetype from = 0;
             if (m_src->m_skip > 0) {
                 from = qsizetype(std::min<qint64>(m_src->m_skip, chunk.size()));
@@ -103,6 +104,15 @@ public:
             m_src->m_cond.wakeAll();
         }
         if (m_finishedPending && m_reply->bytesAvailable() == 0) {
+            const qint64 next = m_requestPos + m_received;
+            if (m_src->m_rangeOk && m_src->m_size >= 0 && next < m_src->m_size) {
+                // A clean close before the end of the file — resume with a new Range request.
+                const int generation = m_generation;
+                lock.unlock();
+                dropReply();
+                start(next, generation);
+                return;
+            }
             m_src->m_eof = true;
             m_src->m_cond.wakeAll();
             lock.unlock();
@@ -168,14 +178,26 @@ private:
         }
         if (err == QNetworkReply::OperationCanceledError)
             return;
-        // A dropped connection resumes where it stopped, a few times.
-        if (m_src->m_rangeOk && m_retries < 3 && m_src->m_headers && m_src->m_error.isEmpty()) {
-            ++m_retries;
-            const qint64 resume = m_requestPos + m_received;
-            const int generation = m_generation;
+        const qint64 resume = m_requestPos + m_received;
+        const bool canResume = m_src->m_rangeOk && m_src->m_headers && m_src->m_error.isEmpty() &&
+                               (m_src->m_size < 0 || resume < m_src->m_size);
+        // While the buffer is full we stop reading the socket. Servers (and Qt transfer
+        // timeouts) often close that idle connection; don't treat it as fatal — wait until
+        // the consumer drains the buffer and pump() runs again.
+        if (canResume && m_src->m_paused) {
+            m_src->m_stale = true;
             lock.unlock();
             dropReply();
-            QTimer::singleShot(500 * m_retries, this, [this, resume, generation] {
+            return;
+        }
+        // A dropped connection resumes where it stopped, a few times.
+        if (canResume && m_retries < 3) {
+            ++m_retries;
+            const int generation = m_generation;
+            const int delayMs = 500 * m_retries;
+            lock.unlock();
+            dropReply();
+            QTimer::singleShot(delayMs, this, [this, resume, generation] {
                 QMutexLocker check(&m_src->m_mutex);
                 if (generation != m_src->m_generation)
                     return;
@@ -238,7 +260,9 @@ QNetworkRequest HttpByteSource::makeRequest(const QUrl &url, qint64 from, qint64
     req.setHeader(QNetworkRequest::UserAgentHeader,
                   QStringLiteral("LangPlayer/%1 (libmpv)").arg(QCoreApplication::applicationVersion()));
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
-    req.setTransferTimeout(30000);
+    // No idle transfer timeout: when the read-ahead buffer is full we stop reading the socket,
+    // so the reply can sit quiet for minutes. read() still has its own 60 s wait for data.
+    req.setTransferTimeout(0);
     return req;
 }
 
@@ -294,15 +318,37 @@ qint64 HttpByteSource::read(char *buf, qint64 maxLen)
             m_buf.remove(0, m_head);
             m_head = 0;
         }
-        if (m_paused && availableLocked() < kLowWater) {
-            m_paused = false;
-            QMetaObject::invokeMethod(m_worker, &HttpWorker::pump, Qt::QueuedConnection);
-        }
+        if (m_paused && availableLocked() < kLowWater)
+            resumePumpLocked();
         return n;
     }
     if (!m_error.isEmpty())
         return -1;
     return 0;
+}
+
+void HttpByteSource::resumePumpLocked()
+{
+    m_paused = false;
+    if (m_stale) {
+        // Keep what we already buffered; only refetch from the next network byte.
+        m_stale = false;
+        m_skip = 0;
+        m_eof = false;
+        m_error.clear();
+        const qint64 pos = m_pos + availableLocked();
+        if (m_size >= 0 && pos >= m_size) {
+            m_eof = true;
+            m_cond.wakeAll();
+            return;
+        }
+        ++m_generation;
+        const int generation = m_generation;
+        QMetaObject::invokeMethod(
+            m_worker, [w = m_worker, pos, generation] { w->start(pos, generation); }, Qt::QueuedConnection);
+        return;
+    }
+    QMetaObject::invokeMethod(m_worker, &HttpWorker::pump, Qt::QueuedConnection);
 }
 
 void HttpByteSource::restartLocked(qint64 pos)
@@ -314,6 +360,7 @@ void HttpByteSource::restartLocked(qint64 pos)
     m_skip = 0;
     m_eof = false;
     m_paused = false;
+    m_stale = false;
     m_error.clear();
     if (m_size >= 0 && pos >= m_size) {
         m_eof = true;
@@ -337,20 +384,20 @@ bool HttpByteSource::seek(qint64 pos)
     if (pos > m_pos && pos <= m_pos + avail) {
         m_head += pos - m_pos;
         m_pos = pos;
+        if (m_paused && availableLocked() < kLowWater)
+            resumePumpLocked();
         return true;
     }
     // The next byte the response delivers: m_skip is only non-zero while the buffer is empty.
     const qint64 network = m_pos + avail - m_skip;
     const qint64 gap = pos - network;
-    if (pos > m_pos && gap <= kSkipLimit && !m_eof && m_error.isEmpty()) {
+    if (pos > m_pos && gap <= kSkipLimit && !m_eof && m_error.isEmpty() && !m_stale) {
         m_buf.clear();
         m_head = 0;
         m_skip = gap;
         m_pos = pos;
-        if (m_paused) {
-            m_paused = false;
-            QMetaObject::invokeMethod(m_worker, &HttpWorker::pump, Qt::QueuedConnection);
-        }
+        if (m_paused)
+            resumePumpLocked();
         return true;
     }
     restartLocked(pos);
