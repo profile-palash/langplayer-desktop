@@ -9,8 +9,9 @@
 #include <QNetworkReply>
 #include <QUrlQuery>
 
-#include <algorithm>
 #include <zlib.h>
+
+#include <algorithm>
 
 namespace {
 

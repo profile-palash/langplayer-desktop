@@ -179,8 +179,8 @@ private:
         if (err == QNetworkReply::OperationCanceledError)
             return;
         const qint64 resume = m_requestPos + m_received;
-        const bool canResume = m_src->m_rangeOk && m_src->m_headers && m_src->m_error.isEmpty()
-                               && (m_src->m_size < 0 || resume < m_src->m_size);
+        const bool canResume = m_src->m_rangeOk && m_src->m_headers && m_src->m_error.isEmpty() &&
+                               (m_src->m_size < 0 || resume < m_src->m_size);
         // While the buffer is full we stop reading the socket. Servers (and Qt transfer
         // timeouts) often close that idle connection; don't treat it as fatal — wait until
         // the consumer drains the buffer and pump() runs again.

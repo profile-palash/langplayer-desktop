@@ -3,8 +3,8 @@
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QString>
-#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
+#include <QVariantList>
 
 // Search and download text subtitles from the OpenSubtitles.com REST API.
 class OpenSubtitlesClient : public QObject
