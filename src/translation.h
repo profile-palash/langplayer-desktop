@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QNetworkAccessManager>
 #include <QObject>
+#include <QPointer>
 #include <QStringList>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
@@ -27,6 +28,8 @@ public:
         QVector<DictEntry> entries;
     };
     using TranslateCallback = std::function<void(const QString &translation, const QString &error)>;
+    // Parallel results for each input text (empty string on failure for that slot).
+    using TranslateManyCallback = std::function<void(const QStringList &translations, const QString &error)>;
     using LookupCallback = std::function<void(const DictResult &result)>;
 
     explicit TranslationService(QObject *parent = nullptr);
@@ -35,6 +38,9 @@ public:
     // The callback runs on this object's thread, unless context is destroyed first.
     void translate(const QString &text, const QString &from, const QString &to, QObject *context,
                    TranslateCallback callback);
+    // Translates several lines in as few HTTP requests as the provider allows (lookahead batches).
+    void translateMany(const QStringList &texts, const QString &from, const QString &to, QObject *context,
+                       TranslateManyCallback callback);
     void lookup(const QString &word, const QString &lang, QObject *context, LookupCallback callback);
 
     // For tests: requests go here instead of the real services.
@@ -43,17 +49,39 @@ public:
     static QString deeplLanguage(const QString &code, bool target);
 
 private:
+    struct Job {
+        QStringList texts;
+        QString from;
+        QString to;
+        QPointer<QObject> context;
+        TranslateManyCallback callback;
+        int attempt = 0;
+    };
+
     QUrl endpoint(const QString &real) const;
     void finishTranslation(const QString &key, const QString &result);
     void loadCache();
     void saveCache();
     void wiktionary(const QString &word, const QString &lang, QObject *context, LookupCallback callback);
 
+    QString cacheKey(const QString &provider, const QString &from, const QString &to, const QString &text) const;
+    void enqueue(Job job);
+    void pump();
+    void dispatch(Job job);
+    void completeJob(Job job, const QStringList &results, const QString &error);
+    void scheduleRetry(Job job, int retryAfterMs);
+    QStringList parseNumbered(const QString &body, int expected) const;
+    int maxBatchSize(const QString &provider) const;
+
     QNetworkAccessManager m_nam;
     QHash<QString, QString> m_cache;
     QStringList m_cacheOrder;
     QTimer m_saveTimer;
+    QTimer m_retryTimer;
     QString m_baseOverride;
+    QList<Job> m_queue;
+    bool m_busy = false;
+    int m_backoffMs = 0;
 };
 
 // What the dictionary popup shows: a word, its translation and its definitions.
@@ -83,15 +111,20 @@ public:
 
     Q_INVOKABLE void lookup(const QString &word, const QString &studyLang, const QString &nativeLang);
     Q_INVOKABLE QString wiktionaryUrl() const;
-    // Plays the free pronunciation URL through a small audio-only libmpv instance.
-    Q_INVOKABLE void playAudio();
+    // Cascade: dictionary audioUrl → QTextToSpeech → Google Translate TTS.
+    Q_INVOKABLE void speak();
+    // Alias for speak(); kept for existing QML call sites.
+    Q_INVOKABLE void playAudio() { speak(); }
 
 signals:
     void changed();
-    // Fired once after a lookup finishes, when a free pronunciation URL is available.
+    // Fired once after a lookup finishes (auto-play uses speak cascade).
     void pronunciationReady();
 
 private:
+    void speakWithTts();
+    void speakWithTranslateTts();
+
     TranslationService *m_service;
     QString m_word;
     QString m_lang;

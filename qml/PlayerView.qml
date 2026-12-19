@@ -19,6 +19,7 @@ Item {
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
     signal openSubtitlesRequested()
+    signal generateSubtitlesRequested()
 
     function showOsd(message) {
         stage.showOsd(message)
@@ -59,6 +60,7 @@ Item {
                     onToggleFullscreenRequested: view.toggleFullscreenRequested()
                     onLoadSubtitleRequested: view.loadSubtitleRequested()
                     onOpenSubtitlesRequested: view.openSubtitlesRequested()
+                    onGenerateSubtitlesRequested: view.generateSubtitlesRequested()
                 }
 
                 CueStrip {

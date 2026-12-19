@@ -1,5 +1,6 @@
 #pragma once
 
+#include "asr.h"
 #include "cuemodel.h"
 #include "mpvitem.h"
 #include "opensubtitles.h"
@@ -11,6 +12,7 @@
 #include <QHash>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QThread>
 #include <QtQml/qqmlregistration.h>
 #include <QUrl>
@@ -39,6 +41,7 @@ class Session : public QObject
     Q_PROPERTY(CueModel *cues READ cues CONSTANT)
     Q_PROPERTY(WordLookup *lookup READ lookup CONSTANT)
     Q_PROPERTY(OpenSubtitlesClient *openSubtitles READ openSubtitles CONSTANT)
+    Q_PROPERTY(AsrEngine *asr READ asr CONSTANT)
     Q_PROPERTY(bool hasMedia READ hasMedia NOTIFY mediaChanged)
     Q_PROPERTY(bool loaded READ loaded NOTIFY mediaChanged)
     Q_PROPERTY(QString mediaName READ mediaName NOTIFY mediaChanged)
@@ -67,6 +70,7 @@ public:
     CueModel *cues() { return &m_cueModel; }
     WordLookup *lookup() { return &m_lookup; }
     OpenSubtitlesClient *openSubtitles() { return &m_openSubtitles; }
+    AsrEngine *asr() { return &m_asr; }
     bool hasMedia() const { return m_hasMedia; }
     bool loaded() const { return m_loaded; }
     QString mediaName() const { return m_mediaName; }
@@ -113,6 +117,9 @@ public:
     Q_INVOKABLE QString wordAt(const QString &text, int index) const;
     Q_INVOKABLE void lookupWord(const QString &word);
     Q_INVOKABLE QString formatTime(double seconds) const;
+    // Progressive local ASR from the current playhead (or 0 near the start).
+    // audioTrackId is mpv's aid; 0 means the currently selected / default track.
+    Q_INVOKABLE void generateSubtitlesLocal(int audioTrackId = 0);
 
     // For tests: drive the clock and the subtitle source without mpv.
     void setCuesForTesting(const CueList &cues);
@@ -161,6 +168,8 @@ private:
     void refreshCues();
     void updateActive(int index);
     void translateActive();
+    // Batch of 10 cues per API call; next batch only after playhead advances 8 cues.
+    void requestNextTranslationBatch();
     void startScan(const QString &location, bool isUrl);
     void stopScan();
     void seekMedia(double seconds, bool play);
@@ -175,6 +184,8 @@ private:
     TranslationService m_translation;
     WordLookup m_lookup;
     OpenSubtitlesClient m_openSubtitles;
+    AsrEngine m_asr;
+    int m_asrExternalIndex = -1;
 
     bool m_hasMedia = false;
     bool m_loaded = false;
@@ -205,6 +216,9 @@ private:
     QElapsedTimer m_seekClock;
     QString m_activeTranslation;
     QHash<qint64, QString> m_translations;
+    QSet<qint64> m_translatingIds;
+    // Active cue index when the last translation batch was enqueued (-1 = none yet).
+    int m_translationPrefetchAt = -1;
     bool m_translateEnabled = false;
     bool m_autoPause = false;
     int m_syncOffsetMs = 0;

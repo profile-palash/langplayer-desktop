@@ -25,7 +25,7 @@ ApplicationWindow {
     readonly property bool fullscreen: visibility === Window.FullScreen
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     readonly property bool playerKeys: appSession.hasMedia && !typing && !settingsDialog.opened
-                                       && !openSubtitlesDialog.opened
+                                       && !openSubtitlesDialog.opened && !asrDialog.opened
     property bool subtitlesVisible: true
     property bool hadMedia: false
     readonly property var layouts: ["clean", "study", "cinema"]
@@ -144,6 +144,7 @@ ApplicationWindow {
         onToggleFullscreenRequested: window.toggleFullscreen()
         onLoadSubtitleRequested: subtitleDialog.open()
         onOpenSubtitlesRequested: openSubtitlesDialog.open()
+        onGenerateSubtitlesRequested: asrDialog.open()
     }
 
     DropArea {
@@ -164,16 +165,6 @@ ApplicationWindow {
         id: dictionary
         session: appSession
         player: window.player
-        onStudyKey: key => {
-            if (key === Qt.Key_Space || key === Qt.Key_K)
-                window.player.togglePause()
-            else if (key === Qt.Key_A)
-                appSession.stepSubtitle(-1)
-            else if (key === Qt.Key_S)
-                appSession.repeatSubtitle()
-            else if (key === Qt.Key_D)
-                appSession.stepSubtitle(1)
-        }
     }
 
     SettingsDialog {
@@ -206,15 +197,24 @@ ApplicationWindow {
         session: appSession
     }
 
+    AsrDialog {
+        id: asrDialog
+        session: appSession
+    }
+
     // ── Keyboard (mpv-like) ──
-    // ApplicationShortcut: these still work while the dictionary popup has keyboard focus.
+    // ApplicationShortcut: still fire while the dictionary popup has keyboard focus.
     Shortcut {
         sequences: ["Space", "K"]
         context: Qt.ApplicationShortcut
         enabled: window.playerKeys
         onActivated: {
+            const resume = dictionary.opened
             window.dismissStudyPopups()
-            window.player.togglePause()
+            if (resume)
+                window.player.paused = false
+            else
+                window.player.togglePause()
         }
     }
     Shortcut { sequence: "Left"; enabled: window.playerKeys; onActivated: window.seekBy(-5) }
@@ -296,7 +296,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         enabled: window.fullscreen && !dictionary.opened && !settingsDialog.opened && !shortcuts.opened
-                 && !openSubtitlesDialog.opened
+                 && !openSubtitlesDialog.opened && !asrDialog.opened
         onActivated: window.showNormal()
     }
     Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; onActivated: videoDialog.open() }

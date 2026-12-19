@@ -12,8 +12,6 @@ Popup {
     property var player
     readonly property WordLookup lookup: session ? session.lookup : null
 
-    signal studyKey(int key)
-
     function openAt(word, scenePos) {
         session.lookupWord(word)
         const p = Overlay.overlay
@@ -24,8 +22,8 @@ Popup {
     }
 
     function playAudio() {
-        if (popup.lookup && popup.lookup.audioUrl.length > 0)
-            popup.lookup.playAudio()
+        if (popup.lookup)
+            popup.lookup.speak()
     }
 
     parent: Overlay.overlay
@@ -35,14 +33,8 @@ Popup {
     modal: false
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-
-    // While this popup holds focus, the window shortcuts don't fire. Close and hand the key back
-    // so playback can continue without reaching for the mouse.
-    Shortcut { sequence: "Space"; enabled: popup.opened; onActivated: { popup.close(); popup.studyKey(Qt.Key_Space) } }
-    Shortcut { sequence: "K"; enabled: popup.opened; onActivated: { popup.close(); popup.studyKey(Qt.Key_K) } }
-    Shortcut { sequence: "A"; enabled: popup.opened; onActivated: { popup.close(); popup.studyKey(Qt.Key_A) } }
-    Shortcut { sequence: "S"; enabled: popup.opened; onActivated: { popup.close(); popup.studyKey(Qt.Key_S) } }
-    Shortcut { sequence: "D"; enabled: popup.opened; onActivated: { popup.close(); popup.studyKey(Qt.Key_D) } }
+    // Playback keys (Space/K/A/S/D) live only in Main as ApplicationShortcuts so they are not
+    // ambiguous while this popup has focus.
 
     background: Rectangle {
         radius: Theme.radius
@@ -85,8 +77,8 @@ Popup {
             IconButton {
                 iconName: "volume"
                 iconSize: 18
-                enabled: popup.lookup && popup.lookup.audioUrl.length > 0
-                tip: enabled ? qsTr("Play pronunciation") : qsTr("No pronunciation available")
+                enabled: popup.lookup && popup.lookup.word.length > 0
+                tip: qsTr("Play pronunciation")
                 onClicked: popup.playAudio()
             }
             IconButton {
@@ -116,6 +108,9 @@ Popup {
         TextEdit {
             id: clipboard
             visible: false
+            readOnly: true
+            activeFocusOnPress: false
+            // Must not take focus or Main's playerKeys (and Space/A/S/D) go disabled.
         }
 
         Rectangle {

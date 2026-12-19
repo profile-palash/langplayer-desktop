@@ -34,6 +34,7 @@ class AppSettings : public QObject
         bool prefetchTranscript READ prefetchTranscript WRITE setPrefetchTranscript NOTIFY prefetchTranscriptChanged)
     Q_PROPERTY(int cacheForwardMiB READ cacheForwardMiB WRITE setCacheForwardMiB NOTIFY cacheForwardMiBChanged)
     Q_PROPERTY(int cacheBackMiB READ cacheBackMiB WRITE setCacheBackMiB NOTIFY cacheBackMiBChanged)
+    Q_PROPERTY(QString asrModel READ asrModel WRITE setAsrModel NOTIFY asrModelChanged)
     Q_PROPERTY(QStringList recent READ recent NOTIFY recentChanged)
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)
 
@@ -74,6 +75,8 @@ public:
     void setCacheForwardMiB(int v);
     int cacheBackMiB() const;
     void setCacheBackMiB(int v);
+    QString asrModel() const;
+    void setAsrModel(const QString &v);
     QStringList recent() const;
     QVariantList languages() const;
 
@@ -98,6 +101,7 @@ signals:
     void prefetchTranscriptChanged();
     void cacheForwardMiBChanged();
     void cacheBackMiBChanged();
+    void asrModelChanged();
     void recentChanged();
 
 private:

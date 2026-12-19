@@ -20,6 +20,7 @@ Item {
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
     signal openSubtitlesRequested()
+    signal generateSubtitlesRequested()
 
     function showOsd(message) {
         osdLabel.text = message
@@ -168,6 +169,7 @@ Item {
         onToggleFullscreenRequested: stage.toggleFullscreenRequested()
         onLoadSubtitleRequested: stage.loadSubtitleRequested()
         onOpenSubtitlesRequested: stage.openSubtitlesRequested()
+        onGenerateSubtitlesRequested: stage.generateSubtitlesRequested()
         onOsd: message => stage.showOsd(message)
         onInteracted: stage.poke()
     }

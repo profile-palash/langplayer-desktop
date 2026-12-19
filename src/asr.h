@@ -1,0 +1,154 @@
+#pragma once
+
+#include "subtitles.h"
+
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QPointer>
+#include <QTimer>
+#include <QtQml/qqmlregistration.h>
+#include <QVariantList>
+
+#include <atomic>
+#include <memory>
+
+class MpvItem;
+
+// On-demand whisper.cpp models + progressive transcription. Models live under
+// AppDataLocation/models/whisper/ and are never bundled in the installer.
+class AsrEngine : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Owned by Session")
+
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(bool downloading READ downloading NOTIFY busyChanged)
+    Q_PROPERTY(bool transcribing READ transcribing NOTIFY busyChanged)
+    Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
+    Q_PROPERTY(QString statusText READ statusText NOTIFY statusTextChanged)
+    Q_PROPERTY(QString errorText READ errorText NOTIFY errorTextChanged)
+    Q_PROPERTY(QString currentModel READ currentModel NOTIFY currentModelChanged)
+    Q_PROPERTY(QVariantList models READ models NOTIFY modelsChanged)
+
+public:
+    explicit AsrEngine(QObject *parent = nullptr);
+    ~AsrEngine() override;
+
+    bool busy() const { return m_downloading || m_transcribing; }
+    bool downloading() const { return m_downloading; }
+    bool transcribing() const { return m_transcribing; }
+    double progress() const { return m_progress; }
+    QString statusText() const { return m_statusText; }
+    QString errorText() const { return m_errorText; }
+    QString currentModel() const;
+    QVariantList models() const;
+
+    Q_INVOKABLE void setCurrentModel(const QString &id);
+    Q_INVOKABLE void downloadModel(const QString &id);
+    Q_INVOKABLE void deleteModel(const QString &id);
+    Q_INVOKABLE void cancel();
+    // Optional: used for streamed media so ASR only processes ranges already buffered.
+    void setPlayer(MpvItem *player);
+
+    // Progressive ASR from startSeconds through media end. audioTrackId is mpv aid (0 = auto).
+    // streaming=true: wait for demuxer cache / playback and only transcribe what's available.
+    Q_INVOKABLE void generate(const QString &mediaPath, double startSeconds, double durationSeconds,
+                              const QString &language, int audioTrackId = 0, bool streaming = false);
+
+signals:
+    void busyChanged();
+    void progressChanged();
+    void statusTextChanged();
+    void errorTextChanged();
+    void currentModelChanged();
+    void modelsChanged();
+    // Emitted for each finished chunk so Session can stream cues live.
+    void cuesReady(const QVariantList &cues, bool replace);
+    void finished();
+    void failed(const QString &message);
+
+private:
+    struct ModelInfo {
+        QString id;
+        QString label;
+        QString fileName;
+        QString url;
+        qint64 bytes = 0;
+    };
+
+    static const QList<ModelInfo> &catalog();
+    static QString modelsDir();
+    QString modelPath(const QString &id) const;
+    const ModelInfo *findModel(const QString &id) const;
+    bool modelInstalled(const QString &id) const;
+
+    void setStatus(const QString &text);
+    void setError(const QString &text);
+    void setProgress(double p);
+    void setDownloading(bool on);
+    void setTranscribing(bool on);
+
+    void startDownload(const ModelInfo &info);
+    void startTranscription(const QString &mediaPath, double startSeconds, double durationSeconds,
+                            const QString &language, const QString &modelFile, int audioTrackId,
+                            bool streaming);
+    void transcribeNextChunk();
+    void runChunk(double chunkStart, double span);
+    // Returns how many seconds from `from` are safely available (buffered or already played).
+    double availableSpan(double from, double want) const;
+    void waitForBufferThenRun();
+    // Jump cursor to playhead on big seeks; skip already-transcribed ranges. Returns true if cursor moved.
+    bool followPlayhead();
+    void markCovered(double from, double to);
+    double skipCovered(double t) const;
+    bool isCovered(double from, double to) const;
+    void onPlayerSeekSettled();
+    CueList runWhisper(const QString &modelFile, const QVector<float> &pcm, double offsetSec,
+                       const QString &language);
+    QVector<float> extractPcm(const QString &mediaPath, double startSec, double durationSec, int audioTrackId);
+
+    struct Interval {
+        double a = 0;
+        double b = 0;
+    };
+
+    QNetworkAccessManager m_nam;
+    QPointer<QNetworkReply> m_reply;
+    QPointer<MpvItem> m_player;
+    QTimer m_bufferWaitTimer;
+    std::shared_ptr<std::atomic_bool> m_cancel;
+
+    bool m_downloading = false;
+    bool m_transcribing = false;
+    double m_progress = 0;
+    QString m_statusText;
+    QString m_errorText;
+
+    QString m_mediaPath;
+    QString m_language;
+    QString m_modelFile;
+    int m_audioTrackId = 0;
+    bool m_streaming = false;
+    double m_cursor = 0;
+    double m_origin = 0;
+    double m_end = 0;
+    bool m_firstChunk = true;
+    bool m_extractInFlight = false;
+    int m_chunkEpoch = 0;
+    int m_cuesEmitted = 0;
+    int m_extractFailures = 0;
+    int m_bufferWaitTicks = 0;
+    bool m_generateAfterDownload = false;
+    double m_pendingStart = 0;
+    double m_pendingDuration = 0;
+    int m_pendingAudioTrackId = 0;
+    bool m_pendingStreaming = false;
+    QString m_pendingMedia;
+    QString m_pendingLang;
+    QVector<Interval> m_covered;
+    static constexpr double kLocalChunkSec = 90.0;
+    static constexpr double kStreamChunkSec = 30.0;
+    // Treat playhead moves larger than this as seeks ASR must follow.
+    static constexpr double kSeekJumpSec = 15.0;
+};

@@ -1,0 +1,857 @@
+#include "asr.h"
+
+#include "appsettings.h"
+#include "mpvitem.h"
+#include "streamregistry.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QNetworkReply>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QTemporaryFile>
+#include <QtConcurrent>
+#include <QtEndian>
+
+#include <algorithm>
+#include <cstring>
+
+#include <mpv/client.h>
+#include <mpv/stream_cb.h>
+#include <whisper.h>
+
+namespace {
+
+QString langCode(const QString &any)
+{
+    const QString base = any.section(u'-', 0, 0).section(u'_', 0, 0).toLower();
+    return base.isEmpty() ? QStringLiteral("en") : base;
+}
+
+} // namespace
+
+AsrEngine::AsrEngine(QObject *parent)
+    : QObject(parent)
+{
+    m_nam.setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
+    m_cancel = std::make_shared<std::atomic_bool>(false);
+    m_bufferWaitTimer.setInterval(400);
+    connect(&m_bufferWaitTimer, &QTimer::timeout, this, &AsrEngine::waitForBufferThenRun);
+}
+
+AsrEngine::~AsrEngine()
+{
+    cancel();
+}
+
+void AsrEngine::setPlayer(MpvItem *player)
+{
+    if (m_player)
+        disconnect(m_player, nullptr, this, nullptr);
+    m_player = player;
+    if (!m_player)
+        return;
+    // After a scrub/seek settles, retarget ASR to the new playhead.
+    connect(m_player, &MpvItem::seekingChanged, this, [this] {
+        if (!m_player || m_player->seeking())
+            return;
+        onPlayerSeekSettled();
+    });
+}
+
+const QList<AsrEngine::ModelInfo> &AsrEngine::catalog()
+{
+    // Quantized ggml models from the official whisper.cpp Hugging Face repo.
+    static const QList<ModelInfo> list = {
+        {QStringLiteral("tiny"), QStringLiteral("Tiny (fast, ~31 MiB q5)"), QStringLiteral("ggml-tiny-q5_1.bin"),
+         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin"), 31'000'000},
+        {QStringLiteral("base"), QStringLiteral("Base (default, ~57 MiB q5)"), QStringLiteral("ggml-base-q5_1.bin"),
+         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin"), 57'000'000},
+        {QStringLiteral("small"), QStringLiteral("Small (~181 MiB q5)"), QStringLiteral("ggml-small-q5_1.bin"),
+         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin"), 181'000'000},
+        {QStringLiteral("medium"), QStringLiteral("Medium (~514 MiB q5)"), QStringLiteral("ggml-medium-q5_0.bin"),
+         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin"), 514'000'000},
+    };
+    return list;
+}
+
+QString AsrEngine::modelsDir()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/models/whisper");
+}
+
+QString AsrEngine::modelPath(const QString &id) const
+{
+    const ModelInfo *m = findModel(id);
+    return m ? modelsDir() + u'/' + m->fileName : QString();
+}
+
+const AsrEngine::ModelInfo *AsrEngine::findModel(const QString &id) const
+{
+    for (const ModelInfo &m : catalog()) {
+        if (m.id == id)
+            return &m;
+    }
+    return nullptr;
+}
+
+bool AsrEngine::modelInstalled(const QString &id) const
+{
+    const QString path = modelPath(id);
+    return !path.isEmpty() && QFileInfo::exists(path) && QFileInfo(path).size() > 1'000'000;
+}
+
+QString AsrEngine::currentModel() const
+{
+    return AppSettings::instance()->asrModel();
+}
+
+QVariantList AsrEngine::models() const
+{
+    QVariantList out;
+    for (const ModelInfo &m : catalog()) {
+        out << QVariantMap{{"id", m.id},
+                           {"label", m.label},
+                           {"installed", modelInstalled(m.id)},
+                           {"bytes", double(m.bytes)}};
+    }
+    return out;
+}
+
+void AsrEngine::setCurrentModel(const QString &id)
+{
+    if (!findModel(id))
+        return;
+    AppSettings::instance()->setAsrModel(id);
+    emit currentModelChanged();
+}
+
+void AsrEngine::setStatus(const QString &text)
+{
+    if (m_statusText == text)
+        return;
+    m_statusText = text;
+    emit statusTextChanged();
+}
+
+void AsrEngine::setError(const QString &text)
+{
+    if (m_errorText == text)
+        return;
+    m_errorText = text;
+    emit errorTextChanged();
+}
+
+void AsrEngine::setProgress(double p)
+{
+    p = qBound(0.0, p, 1.0);
+    if (qFuzzyCompare(m_progress, p))
+        return;
+    m_progress = p;
+    emit progressChanged();
+}
+
+void AsrEngine::setDownloading(bool on)
+{
+    if (m_downloading == on)
+        return;
+    m_downloading = on;
+    emit busyChanged();
+}
+
+void AsrEngine::setTranscribing(bool on)
+{
+    if (m_transcribing == on)
+        return;
+    m_transcribing = on;
+    emit busyChanged();
+}
+
+void AsrEngine::cancel()
+{
+    m_cancel->store(true);
+    m_generateAfterDownload = false;
+    m_extractInFlight = false;
+    ++m_chunkEpoch;
+    m_bufferWaitTimer.stop();
+    if (m_reply) {
+        m_reply->abort();
+        m_reply.clear();
+    }
+}
+
+void AsrEngine::downloadModel(const QString &id)
+{
+    const ModelInfo *info = findModel(id);
+    if (!info) {
+        setError(tr("Unknown model."));
+        return;
+    }
+    if (busy()) {
+        setError(tr("Already busy."));
+        return;
+    }
+    if (modelInstalled(id)) {
+        setCurrentModel(id);
+        setStatus(tr("Model already downloaded."));
+        emit modelsChanged();
+        return;
+    }
+    startDownload(*info);
+}
+
+void AsrEngine::deleteModel(const QString &id)
+{
+    const QString path = modelPath(id);
+    if (!path.isEmpty())
+        QFile::remove(path);
+    emit modelsChanged();
+    setStatus(tr("Model removed."));
+}
+
+void AsrEngine::startDownload(const ModelInfo &info)
+{
+    m_cancel->store(false);
+    setError({});
+    setDownloading(true);
+    setProgress(0);
+    setStatus(tr("Downloading %1…").arg(info.label));
+    QDir().mkpath(modelsDir());
+
+    QNetworkRequest req(QUrl(info.url));
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    m_reply = m_nam.get(req);
+    QNetworkReply *reply = m_reply;
+    connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64 total) {
+        if (total > 0)
+            setProgress(double(received) / double(total));
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, info] {
+        reply->deleteLater();
+        if (m_reply == reply)
+            m_reply.clear();
+        setDownloading(false);
+        if (m_cancel->load() || reply->error() == QNetworkReply::OperationCanceledError) {
+            setStatus(tr("Download cancelled."));
+            setProgress(0);
+            return;
+        }
+        if (reply->error() != QNetworkReply::NoError) {
+            setError(reply->errorString());
+            emit failed(reply->errorString());
+            return;
+        }
+        const QString path = modelPath(info.id);
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(reply->readAll()) < 0 || !file.commit()) {
+            setError(tr("Couldn't save model to %1").arg(path));
+            emit failed(m_errorText);
+            return;
+        }
+        setProgress(1);
+        setStatus(tr("Downloaded %1.").arg(info.label));
+        setCurrentModel(info.id);
+        emit modelsChanged();
+        if (m_generateAfterDownload) {
+            m_generateAfterDownload = false;
+            startTranscription(m_pendingMedia, m_pendingStart, m_pendingDuration, m_pendingLang, modelPath(info.id),
+                               m_pendingAudioTrackId, m_pendingStreaming);
+        }
+    });
+}
+
+void AsrEngine::generate(const QString &mediaPath, double startSeconds, double durationSeconds,
+                         const QString &language, int audioTrackId, bool streaming)
+{
+    if (busy()) {
+        setError(tr("Already busy."));
+        return;
+    }
+    if (mediaPath.isEmpty()) {
+        setError(tr("No media open."));
+        emit failed(m_errorText);
+        return;
+    }
+    const QString id = currentModel();
+    const ModelInfo *info = findModel(id);
+    if (!info) {
+        setError(tr("Pick an ASR model in Settings."));
+        emit failed(m_errorText);
+        return;
+    }
+    if (!modelInstalled(id)) {
+        m_generateAfterDownload = true;
+        m_pendingMedia = mediaPath;
+        m_pendingStart = startSeconds;
+        m_pendingDuration = durationSeconds;
+        m_pendingLang = language;
+        m_pendingAudioTrackId = audioTrackId;
+        m_pendingStreaming = streaming;
+        startDownload(*info);
+        return;
+    }
+    startTranscription(mediaPath, startSeconds, durationSeconds, language, modelPath(id), audioTrackId, streaming);
+}
+
+void AsrEngine::startTranscription(const QString &mediaPath, double startSeconds, double durationSeconds,
+                                   const QString &language, const QString &modelFile, int audioTrackId,
+                                   bool streaming)
+{
+    m_cancel->store(false);
+    setError({});
+    m_mediaPath = mediaPath;
+    m_language = langCode(language);
+    m_modelFile = modelFile;
+    m_audioTrackId = audioTrackId;
+    m_streaming = streaming;
+    m_cursor = qMax(0.0, startSeconds);
+    m_origin = m_cursor;
+    m_end = durationSeconds > 0 ? durationSeconds : m_cursor + 3600.0;
+    if (m_end <= m_cursor)
+        m_end = m_cursor + 60.0;
+    m_firstChunk = true;
+    m_extractInFlight = false;
+    ++m_chunkEpoch;
+    m_cuesEmitted = 0;
+    m_extractFailures = 0;
+    m_bufferWaitTicks = 0;
+    m_covered.clear();
+    setTranscribing(true);
+    setProgress(0);
+    setStatus(streaming ? tr("Waiting for stream buffer…") : tr("Extracting audio…"));
+    followPlayhead();
+    transcribeNextChunk();
+}
+
+void AsrEngine::markCovered(double from, double to)
+{
+    if (to <= from + 0.05)
+        return;
+    m_covered.push_back({from, to});
+    std::sort(m_covered.begin(), m_covered.end(),
+              [](const Interval &x, const Interval &y) { return x.a < y.a; });
+    QVector<Interval> merged;
+    for (const Interval &iv : m_covered) {
+        if (merged.isEmpty() || iv.a > merged.last().b + 0.75)
+            merged.push_back(iv);
+        else
+            merged.last().b = qMax(merged.last().b, iv.b);
+    }
+    m_covered = merged;
+}
+
+double AsrEngine::skipCovered(double t) const
+{
+    for (const Interval &iv : m_covered) {
+        if (iv.b <= t)
+            continue;
+        if (iv.a > t)
+            break;
+        t = iv.b;
+    }
+    return t;
+}
+
+bool AsrEngine::isCovered(double from, double to) const
+{
+    if (to <= from)
+        return true;
+    double t = from;
+    for (const Interval &iv : m_covered) {
+        if (iv.b <= t)
+            continue;
+        if (iv.a > t)
+            return false;
+        t = iv.b;
+        if (t >= to - 0.05)
+            return true;
+    }
+    return t >= to - 0.05;
+}
+
+bool AsrEngine::followPlayhead()
+{
+    if (!m_player)
+        return false;
+    const double pos = qMax(0.0, m_player->position());
+    double target = m_cursor;
+    bool jumped = false;
+    // Big scrub forward/back — leave the old region and chase where the user is watching.
+    if (pos > m_cursor + kSeekJumpSec || pos + kSeekJumpSec < m_cursor) {
+        target = pos;
+        jumped = true;
+    }
+    const double next = skipCovered(qBound(0.0, target, m_end));
+    if (qAbs(next - m_cursor) > 0.5) {
+        m_cursor = next;
+        jumped = true;
+        m_extractFailures = 0;
+        m_bufferWaitTicks = 0;
+    }
+    return jumped;
+}
+
+void AsrEngine::onPlayerSeekSettled()
+{
+    if (!m_transcribing || m_cancel->load())
+        return;
+    if (!followPlayhead())
+        return;
+    ++m_chunkEpoch; // in-flight chunk may still emit cues, but must not pin the cursor
+    setStatus(tr("Following playhead to %1 s…").arg(int(m_cursor)));
+    if (m_extractInFlight)
+        return; // completion handler will retarget
+    m_bufferWaitTimer.stop();
+    transcribeNextChunk();
+}
+
+double AsrEngine::availableSpan(double from, double want) const
+{
+    if (!m_streaming || !m_player)
+        return want;
+
+    // Prefer audio the main player has already played/decoded — that's what "video cache" means.
+    double coveredTo = from;
+    const double pos = m_player->position();
+    if (pos > from)
+        coveredTo = pos;
+    // Plus a little forward demuxer cache ahead of the playhead.
+    const double cacheEnd = pos + qMax(0.0, m_player->cacheDuration());
+    if (cacheEnd > coveredTo)
+        coveredTo = cacheEnd;
+    for (const QVariant &v : m_player->bufferedRanges()) {
+        const QVariantMap m = v.toMap();
+        const double a = m.value(QStringLiteral("start")).toDouble();
+        const double b = m.value(QStringLiteral("end")).toDouble();
+        if (b <= from || a >= from + want)
+            continue;
+        if (a <= coveredTo + 1.0)
+            coveredTo = qMax(coveredTo, b);
+    }
+    return qBound(0.0, coveredTo - from, want);
+}
+
+void AsrEngine::waitForBufferThenRun()
+{
+    if (m_cancel->load()) {
+        m_bufferWaitTimer.stop();
+        setTranscribing(false);
+        setStatus(tr("Cancelled."));
+        return;
+    }
+    if (m_extractInFlight)
+        return;
+
+    followPlayhead();
+
+    if (m_cursor >= m_end - 0.25) {
+        // Caught up through end from here — keep watching for seeks into unfinished holes.
+        m_bufferWaitTicks = 0;
+        const double pos = m_player ? m_player->position() : m_cursor;
+        if (isCovered(0, m_end) || (m_cuesEmitted > 0 && isCovered(qMax(0.0, pos - 1.0), qMin(m_end, pos + 30.0)))) {
+            setStatus(tr("Caught up at playhead (%1 lines). Seek to continue unfinished parts.")
+                          .arg(m_cuesEmitted));
+        } else {
+            setStatus(tr("Caught up at playhead. Seek to an unfinished part to continue."));
+        }
+        return;
+    }
+
+    if (isCovered(m_cursor, m_cursor + 5.0)) {
+        m_cursor = skipCovered(m_cursor);
+        m_bufferWaitTicks = 0;
+        transcribeNextChunk();
+        return;
+    }
+
+    const double want = qMin(m_streaming ? kStreamChunkSec : kLocalChunkSec, m_end - m_cursor);
+    const double have = availableSpan(m_cursor, want);
+    // ~5s is enough for a whisper chunk once the playhead has moved through it.
+    const double minSpan = qMin(5.0, want);
+    if (have >= minSpan) {
+        m_bufferWaitTimer.stop();
+        m_bufferWaitTicks = 0;
+        runChunk(m_cursor, have);
+        return;
+    }
+    ++m_bufferWaitTicks;
+    const double pos = m_player ? m_player->position() : 0;
+    setStatus(tr("Waiting for played/cached audio at %1 s… (now at %2 s)")
+                  .arg(int(m_cursor))
+                  .arg(int(pos)));
+    if (m_bufferWaitTicks > 450) {
+        // Don't die on a seek gap — keep following the playhead instead.
+        m_bufferWaitTicks = 0;
+        followPlayhead();
+        setStatus(tr("Still waiting at %1 s — keep playing, or seek elsewhere.").arg(int(m_cursor)));
+    }
+}
+
+void AsrEngine::transcribeNextChunk()
+{
+    if (m_cancel->load()) {
+        m_bufferWaitTimer.stop();
+        setTranscribing(false);
+        setStatus(tr("Cancelled."));
+        setProgress(0);
+        return;
+    }
+    if (m_extractInFlight)
+        return;
+
+    followPlayhead();
+
+    if (m_cursor >= m_end - 0.25) {
+        m_bufferWaitTicks = 0;
+        setProgress(qBound(0.0, (m_cursor - m_origin) / qMax(1.0, m_end - m_origin), 1.0));
+        if (m_cuesEmitted == 0 && isCovered(m_origin, m_end)) {
+            m_bufferWaitTimer.stop();
+            setTranscribing(false);
+            const QString msg = tr("No speech found. Try another audio track, or let the stream buffer further.");
+            setError(msg);
+            setStatus(msg);
+            emit failed(msg);
+            return;
+        }
+        // Stay alive so a later seek into an unfinished hole can resume.
+        setStatus(m_cuesEmitted > 0
+                      ? tr("Caught up at playhead (%1 lines). Seek to continue unfinished parts.")
+                            .arg(m_cuesEmitted)
+                      : tr("Caught up at playhead. Seek to an unfinished part to continue."));
+        if (!m_bufferWaitTimer.isActive())
+            m_bufferWaitTimer.start();
+        return;
+    }
+
+    // Cap this chunk so we don't re-enter already-done territory.
+    double want = qMin(m_streaming ? kStreamChunkSec : kLocalChunkSec, m_end - m_cursor);
+    for (const Interval &iv : m_covered) {
+        if (iv.a > m_cursor && iv.a < m_cursor + want)
+            want = iv.a - m_cursor;
+    }
+    if (want < 1.0) {
+        m_cursor = skipCovered(m_cursor);
+        transcribeNextChunk();
+        return;
+    }
+
+    if (m_streaming) {
+        const double have = availableSpan(m_cursor, want);
+        if (have < qMin(5.0, want)) {
+            m_bufferWaitTicks = 0;
+            const double pos = m_player ? m_player->position() : 0;
+            setStatus(tr("Waiting for played/cached audio at %1 s… (now at %2 s)")
+                          .arg(int(m_cursor))
+                          .arg(int(pos)));
+            if (!m_bufferWaitTimer.isActive())
+                m_bufferWaitTimer.start();
+            return;
+        }
+        runChunk(m_cursor, have);
+        return;
+    }
+    runChunk(m_cursor, want);
+}
+
+void AsrEngine::runChunk(double chunkStart, double span)
+{
+    if (span < 1.0) {
+        m_cursor = skipCovered(chunkStart + qMax(span, 1.0));
+        transcribeNextChunk();
+        return;
+    }
+    if (isCovered(chunkStart, chunkStart + span)) {
+        m_cursor = skipCovered(chunkStart + span);
+        transcribeNextChunk();
+        return;
+    }
+
+    const QString media = m_mediaPath;
+    const QString model = m_modelFile;
+    const QString lang = m_language;
+    const int aid = m_audioTrackId;
+    auto cancel = m_cancel;
+    const int epoch = m_chunkEpoch;
+
+    m_extractInFlight = true;
+    setStatus(tr("Transcribing %1–%2 s…")
+                  .arg(int(chunkStart))
+                  .arg(int(chunkStart + span)));
+
+    (void)QtConcurrent::run([this, media, model, lang, aid, chunkStart, span, cancel, epoch] {
+        if (cancel->load())
+            return;
+        const QVector<float> pcm = extractPcm(media, chunkStart, span, aid);
+        const bool extractOk = !pcm.isEmpty();
+        CueList cues;
+        if (extractOk && !cancel->load())
+            cues = runWhisper(model, pcm, chunkStart, lang);
+
+        QMetaObject::invokeMethod(
+            this,
+            [this, cues, extractOk, chunkStart, span, cancel, epoch] {
+                m_extractInFlight = false;
+                if (cancel->load()) {
+                    setTranscribing(false);
+                    setStatus(tr("Cancelled."));
+                    return;
+                }
+                if (!extractOk) {
+                    ++m_extractFailures;
+                    if (epoch != m_chunkEpoch) {
+                        followPlayhead();
+                        transcribeNextChunk();
+                        return;
+                    }
+                    if (m_streaming) {
+                        // If the playhead already moved past this chunk, skip it instead of stalling.
+                        const double pos = m_player ? m_player->position() : 0;
+                        if (pos > chunkStart + span + 2.0 && m_extractFailures >= 2) {
+                            setStatus(tr("Skipped unreadable chunk at %1 s").arg(int(chunkStart)));
+                            m_extractFailures = 0;
+                            // Don't mark covered — user can seek back later to retry.
+                            if (epoch == m_chunkEpoch)
+                                m_cursor = skipCovered(chunkStart + span);
+                            followPlayhead();
+                            setProgress((m_cursor - m_origin) / qMax(1.0, m_end - m_origin));
+                            transcribeNextChunk();
+                            return;
+                        }
+                        setStatus(tr("Chunk not ready at %1 s — waiting for playhead…").arg(int(chunkStart)));
+                        m_bufferWaitTicks = 0;
+                        if (!m_bufferWaitTimer.isActive())
+                            m_bufferWaitTimer.start();
+                        return;
+                    }
+                    if (m_extractFailures >= 2 && m_cuesEmitted == 0) {
+                        setTranscribing(false);
+                        const QString msg =
+                            tr("Couldn't decode audio with libmpv. Try another track or a local file.");
+                        setError(msg);
+                        setStatus(msg);
+                        emit failed(msg);
+                        return;
+                    }
+                } else {
+                    m_extractFailures = 0;
+                    markCovered(chunkStart, chunkStart + span);
+                }
+
+                QVariantList list;
+                for (const Cue &c : cues) {
+                    list << QVariantMap{{"startMs", double(c.startMs)},
+                                        {"endMs", double(c.endMs)},
+                                        {"text", c.text}};
+                }
+                if (!list.isEmpty()) {
+                    const bool replace = m_firstChunk;
+                    m_firstChunk = false;
+                    m_cuesEmitted += list.size();
+                    emit cuesReady(list, replace);
+                }
+
+                // Stale chunk after a seek: keep its cues/coverage, but don't drag the cursor back.
+                if (epoch == m_chunkEpoch)
+                    m_cursor = skipCovered(chunkStart + span);
+                followPlayhead();
+                setProgress((m_cursor - m_origin) / qMax(1.0, m_end - m_origin));
+                transcribeNextChunk();
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+QVector<float> AsrEngine::extractPcm(const QString &mediaPath, double startSec, double durationSec,
+                                     int audioTrackId)
+{
+    // Decode a slice to 16 kHz mono s16 via a throwaway libmpv instance.
+    QTemporaryFile tmp(QDir::temp().filePath(QStringLiteral("langplayer-asr-XXXXXX.wav")));
+    tmp.setAutoRemove(true);
+    if (!tmp.open())
+        return {};
+    const QString outPath = tmp.fileName();
+    tmp.close();
+
+    mpv_handle *mpv = mpv_create();
+    if (!mpv)
+        return {};
+
+    auto setOpt = [mpv](const char *name, const QByteArray &value) {
+        mpv_set_option_string(mpv, name, value.constData());
+    };
+    setOpt("vid", "no");
+    setOpt("vo", "null");
+    setOpt("terminal", "no");
+    setOpt("msg-level", "all=error");
+    setOpt("audio-display", "no");
+    setOpt("ao", "pcm");
+    setOpt("ao-pcm-file", outPath.toUtf8());
+    setOpt("ao-pcm-waveheader", "yes");
+    setOpt("audio-channels", "mono");
+    setOpt("audio-samplerate", "16000");
+    setOpt("audio-format", "s16");
+    setOpt("hr-seek", "yes");
+    setOpt("keep-open", "no");
+    setOpt("idle", "once");
+    setOpt("pause", "no");
+    if (audioTrackId > 0)
+        setOpt("aid", QByteArray::number(audioTrackId));
+
+    // For mid-stream slices, seek after load — more reliable than --start on HTTP.
+    // Length is enforced by stopping when time-pos reaches the end.
+    const bool seekAfterLoad = startSec > 0.25;
+    if (!seekAfterLoad) {
+        setOpt("start", QByteArray::number(startSec, 'f', 3));
+        setOpt("length", QByteArray::number(durationSec, 'f', 3));
+    }
+
+    if (mpv_initialize(mpv) < 0) {
+        mpv_destroy(mpv);
+        return {};
+    }
+    // Same lpstream:// protocol the main player uses (HTTP Range via StreamRegistry).
+    mpv_stream_cb_add_ro(mpv, StreamRegistry::kProtocol, nullptr, &StreamRegistry::openCallback);
+
+    const QByteArray uri = mediaPath.toUtf8();
+    const char *loadCmd[] = {"loadfile", uri.constData(), "replace", nullptr};
+    if (mpv_command(mpv, loadCmd) < 0) {
+        mpv_terminate_destroy(mpv);
+        return {};
+    }
+
+    bool loaded = !seekAfterLoad;
+    const double endAt = startSec + durationSec;
+    for (;;) {
+        if (m_cancel->load()) {
+            mpv_command_string(mpv, "stop");
+            break;
+        }
+        mpv_event *ev = mpv_wait_event(mpv, 0.2);
+        if (ev->event_id == MPV_EVENT_FILE_LOADED && seekAfterLoad && !loaded) {
+            loaded = true;
+            const QByteArray startStr = QByteArray::number(startSec, 'f', 3);
+            const char *seekCmd[] = {"seek", startStr.constData(), "absolute", "exact", nullptr};
+            mpv_command(mpv, seekCmd);
+            continue;
+        }
+        if (ev->event_id == MPV_EVENT_END_FILE || ev->event_id == MPV_EVENT_SHUTDOWN)
+            break;
+        if (seekAfterLoad && loaded) {
+            double pos = 0;
+            if (mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &pos) >= 0 && pos >= endAt - 0.15) {
+                mpv_command_string(mpv, "stop");
+                break;
+            }
+        }
+    }
+    mpv_terminate_destroy(mpv);
+
+    if (m_cancel->load()) {
+        QFile::remove(outPath);
+        return {};
+    }
+
+    QFile file(outPath);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    const QByteArray wav = file.readAll();
+    file.close();
+    QFile::remove(outPath);
+
+    // Accept shorter slices for stream chunks (~3s minimum).
+    if (wav.size() < 44 + 16000 * 3 * 2 || !wav.startsWith("RIFF"))
+        return {};
+    int dataPos = -1;
+    int dataSize = 0;
+    int bitsPerSample = 16;
+    int audioFormat = 1;
+    for (int i = 12; i + 8 <= wav.size();) {
+        const char *id = wav.constData() + i;
+        const quint32 size = qFromLittleEndian<quint32>(reinterpret_cast<const uchar *>(wav.constData() + i + 4));
+        if (qstrncmp(id, "fmt ", 4) == 0 && size >= 16) {
+            audioFormat = qFromLittleEndian<quint16>(reinterpret_cast<const uchar *>(wav.constData() + i + 8));
+            bitsPerSample = qFromLittleEndian<quint16>(reinterpret_cast<const uchar *>(wav.constData() + i + 22));
+        } else if (qstrncmp(id, "data", 4) == 0) {
+            dataPos = i + 8;
+            dataSize = int(size);
+            break;
+        }
+        i += 8 + int(size) + int(size & 1);
+    }
+    if (dataPos < 0 || dataPos + dataSize > wav.size() || dataSize <= 0)
+        return {};
+
+    QVector<float> pcm;
+    if (bitsPerSample == 16 || audioFormat == 1) {
+        const int n = dataSize / 2;
+        if (n < 16000 * 2) // < ~2s
+            return {};
+        pcm.resize(n);
+        for (int i = 0; i < n; ++i) {
+            const qint16 sample =
+                qFromLittleEndian<qint16>(reinterpret_cast<const uchar *>(wav.constData() + dataPos + i * 2));
+            pcm[i] = sample / 32768.0f;
+        }
+    } else if (bitsPerSample == 32 || audioFormat == 3) {
+        const int n = dataSize / int(sizeof(float));
+        if (n < 16000 * 2)
+            return {};
+        pcm.resize(n);
+        memcpy(pcm.data(), wav.constData() + dataPos, size_t(n) * sizeof(float));
+    }
+    return pcm;
+}
+
+CueList AsrEngine::runWhisper(const QString &modelFile, const QVector<float> &pcm, double offsetSec,
+                              const QString &language)
+{
+    CueList out;
+    if (pcm.isEmpty() || modelFile.isEmpty())
+        return out;
+
+    whisper_context_params cparams = whisper_context_default_params();
+    whisper_context *ctx = whisper_init_from_file_with_params(modelFile.toUtf8().constData(), cparams);
+    if (!ctx)
+        return out;
+
+    whisper_full_params wparams = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    wparams.print_progress = false;
+    wparams.print_realtime = false;
+    wparams.print_timestamps = false;
+    wparams.print_special = false;
+    wparams.translate = false;
+    wparams.no_context = true;
+    wparams.single_segment = false;
+    // Prefer study language when set; "auto" if empty so mismatched tracks still work.
+    const QByteArray langBytes = language.isEmpty() ? QByteArray("auto") : language.toUtf8();
+    wparams.language = langBytes.constData();
+
+    if (whisper_full(ctx, wparams, pcm.constData(), pcm.size()) == 0) {
+        const int n = whisper_full_n_segments(ctx);
+        for (int i = 0; i < n; ++i) {
+            const char *text = whisper_full_get_segment_text(ctx, i);
+            if (!text)
+                continue;
+            QString line = QString::fromUtf8(text).trimmed();
+            // whisper often prefixes with a space; strip leftover special tokens.
+            line.remove(QRegularExpression(QStringLiteral("^\\[.*?\\]\\s*")));
+            if (line.isEmpty())
+                continue;
+            const int64_t t0 = whisper_full_get_segment_t0(ctx, i); // centiseconds
+            const int64_t t1 = whisper_full_get_segment_t1(ctx, i);
+            Cue c;
+            c.id = qint64(offsetSec * 1000) + i;
+            c.startMs = qint64(offsetSec * 1000.0) + t0 * 10;
+            c.endMs = qint64(offsetSec * 1000.0) + t1 * 10;
+            if (c.endMs <= c.startMs)
+                c.endMs = c.startMs + 500;
+            c.text = line;
+            out << c;
+        }
+    }
+
+    whisper_free(ctx);
+    return out;
+}

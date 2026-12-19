@@ -15,9 +15,10 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 option(LANGPLAYER_BUILD_TESTS "Build the test suite" ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network OpenGL Qml Quick QuickControls2)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network OpenGL Qml Quick QuickControls2 TextToSpeech Concurrent)
 find_package(Mpv 2.0 REQUIRED)
 find_package(ZLIB REQUIRED)
+include(Whisper)
 
 qt_standard_project_setup(REQUIRES 6.5)
 
@@ -41,6 +42,7 @@ set(langplayer_qml
   qml/TranscriptPanel.qml
   qml/DictionaryPopup.qml
   qml/OpenSubtitlesDialog.qml
+  qml/AsrDialog.qml
   qml/SettingsDialog.qml
   qml/ShortcutsOverlay.qml)
 # QML files sit at the module root (next to its qmldir), so they see each other and the singleton.
@@ -56,6 +58,7 @@ qt_add_qml_module(langplayer_core
   OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/LangPlayer"
   SOURCES
     src/appsettings.cpp src/appsettings.h
+    src/asr.cpp src/asr.h
     src/bytesource.cpp src/bytesource.h
     src/cuemodel.cpp src/cuemodel.h
     src/languages.cpp src/languages.h
@@ -77,7 +80,8 @@ qt_add_qml_module(langplayer_core
 target_include_directories(langplayer_core PUBLIC src)
 target_link_libraries(langplayer_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::OpenGL Qt6::Qml Qt6::Quick Qt6::QuickControls2
-  Mpv::Mpv ZLIB::ZLIB)
+  Qt6::TextToSpeech Qt6::Concurrent
+  Mpv::Mpv ZLIB::ZLIB whisper)
 target_compile_definitions(langplayer_core PUBLIC LANGPLAYER_VERSION="${PROJECT_VERSION}")
 if(MSVC)
   target_compile_options(langplayer_core PUBLIC /W4 /utf-8)

@@ -52,6 +52,8 @@ Session::Session(QObject *parent)
     AppSettings *settings = AppSettings::instance();
     auto resetTranslations = [this] {
         m_translations.clear();
+        m_translatingIds.clear();
+        m_translationPrefetchAt = -1;
         m_cueModel.clearTranslations();
         m_activeTranslation.clear();
         translateActive();
@@ -61,6 +63,58 @@ Session::Session(QObject *parent)
     connect(settings, &AppSettings::translationProviderChanged, this, resetTranslations);
     connect(&m_openSubtitles, &OpenSubtitlesClient::subtitleReady, this,
             [this](const QString &name, const QString &text) { loadSubtitleData(name, text); });
+    connect(&m_asr, &AsrEngine::cuesReady, this, [this](const QVariantList &cues, bool replace) {
+        CueList list;
+        for (const QVariant &v : cues) {
+            const QVariantMap m = v.toMap();
+            Cue c;
+            c.startMs = qint64(m.value(QStringLiteral("startMs")).toDouble());
+            c.endMs = qint64(m.value(QStringLiteral("endMs")).toDouble());
+            c.text = m.value(QStringLiteral("text")).toString();
+            if (!c.text.isEmpty())
+                list << c;
+        }
+        if (list.isEmpty())
+            return;
+        const QString name = tr("Generated (local ASR)");
+        if (replace || m_asrExternalIndex < 0 || m_asrExternalIndex >= m_external.size()) {
+            const qint64 base = kExternalIdBase + qint64(m_external.size()) * 1000000;
+            for (int i = 0; i < list.size(); ++i)
+                list[i].id = base + i;
+            m_external << ExternalSub{name, list};
+            m_asrExternalIndex = m_external.size() - 1;
+            selectSubtitle(QStringLiteral("file:%1").arg(m_asrExternalIndex));
+        } else {
+            ExternalSub &track = m_external[m_asrExternalIndex];
+            const qint64 base = kExternalIdBase + qint64(m_asrExternalIndex) * 1000000;
+            int added = 0;
+            for (Cue &c : list) {
+                // Skip near-duplicates from overlapping / re-visited chunks.
+                bool dup = false;
+                for (const Cue &ex : track.cues) {
+                    if (qAbs(ex.startMs - c.startMs) < 400 && ex.text == c.text) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (dup)
+                    continue;
+                c.id = base + track.cues.size();
+                const auto at = std::upper_bound(track.cues.begin(), track.cues.end(), c,
+                                                 [](const Cue &a, const Cue &b) { return a.startMs < b.startMs; });
+                track.cues.insert(at, c);
+                ++added;
+            }
+            if (added == 0)
+                return;
+            if (m_subKey == QStringLiteral("file:%1").arg(m_asrExternalIndex))
+                refreshCues();
+            else
+                selectSubtitle(QStringLiteral("file:%1").arg(m_asrExternalIndex));
+        }
+    });
+    connect(&m_asr, &AsrEngine::failed, this, [this](const QString &message) { emit osd(message); });
+    connect(&m_asr, &AsrEngine::finished, this, [this] { emit osd(tr("Local subtitles ready")); });
 }
 
 Session::~Session()
@@ -83,6 +137,7 @@ void Session::setPlayer(MpvItem *player)
     if (m_player)
         disconnect(m_player, nullptr, this, nullptr);
     m_player = player;
+    m_asr.setPlayer(player);
     if (player) {
         connect(player, &MpvItem::positionChanged, this, [this] { updateTime(m_player->position()); });
         connect(player, &MpvItem::tracksChanged, this, &Session::onTracks);
@@ -184,7 +239,9 @@ void Session::close()
 
     m_subTracks.clear();
     m_audioTracks.clear();
+    m_asr.cancel();
     m_external.clear();
+    m_asrExternalIndex = -1;
     m_liveCues.clear();
     m_subKey = QStringLiteral("off");
     m_subSource.clear();
@@ -193,6 +250,8 @@ void Session::close()
     m_cueModel.setCues({});
     m_cueModel.clearTranslations();
     m_translations.clear();
+    m_translatingIds.clear();
+    m_translationPrefetchAt = -1;
     m_activeIndex = -1;
     m_activeId = -1;
     m_lastPausedId = -1;
@@ -643,28 +702,82 @@ void Session::translateActive()
     if (const auto it = m_translations.constFind(cue.id); it != m_translations.cend()) {
         m_activeTranslation = *it;
         emit activeTranslationChanged();
-        return;
+    } else {
+        m_activeTranslation = QStringLiteral("…");
+        emit activeTranslationChanged();
     }
-    m_activeTranslation = QStringLiteral("…");
-    emit activeTranslationChanged();
+
+    requestNextTranslationBatch();
+}
+
+void Session::requestNextTranslationBatch()
+{
+    if (!m_translateEnabled || m_activeIndex < 0 || m_activeIndex >= m_cues.size())
+        return;
+    // Only one in-flight batch.
+    if (!m_translatingIds.isEmpty())
+        return;
+
+    constexpr int kBatchSize = 10;
+    constexpr int kPrefetchEvery = 8;
+
+    // Seeked backward past the prefetch anchor — allow a fresh batch.
+    if (m_translationPrefetchAt >= 0 && m_activeIndex < m_translationPrefetchAt)
+        m_translationPrefetchAt = -1;
+
+    // First batch immediately; later batches only after the playhead advanced 5 cues.
+    if (m_translationPrefetchAt >= 0 && m_activeIndex < m_translationPrefetchAt + kPrefetchEvery)
+        return;
+
+    QStringList texts;
+    QList<qint64> ids;
+    for (int i = m_activeIndex; i < m_cues.size() && texts.size() < kBatchSize; ++i) {
+        const Cue &c = m_cues[i];
+        if (m_translations.contains(c.id) || c.text.trimmed().isEmpty())
+            continue;
+        texts << c.text;
+        ids << c.id;
+    }
+    if (texts.isEmpty())
+        return;
+
+    m_translationPrefetchAt = m_activeIndex;
+    for (qint64 id : ids)
+        m_translatingIds.insert(id);
+
     AppSettings *s = AppSettings::instance();
-    const qint64 id = cue.id;
-    m_translation.translate(cue.text, s->studyLang(), s->nativeLang(), this,
-                            [this, id](const QString &result, const QString &error) {
-                                if (!result.isEmpty()) {
-                                    m_translations.insert(id, result);
-                                    m_cueModel.setTranslation(id, result);
-                                }
-                                if (m_activeId == id && m_translateEnabled) {
-                                    m_activeTranslation = result.isEmpty() ? error : result;
-                                    emit activeTranslationChanged();
-                                }
-                            });
+    const qint64 activeId = m_activeId;
+    m_translation.translateMany(texts, s->studyLang(), s->nativeLang(), this,
+                                [this, ids, activeId](const QStringList &results, const QString &error) {
+                                    for (qint64 id : ids)
+                                        m_translatingIds.remove(id);
+                                    for (int i = 0; i < ids.size() && i < results.size(); ++i) {
+                                        if (results[i].isEmpty())
+                                            continue;
+                                        m_translations.insert(ids[i], results[i]);
+                                        m_cueModel.setTranslation(ids[i], results[i]);
+                                    }
+                                    if (m_translateEnabled && m_activeId == activeId) {
+                                        if (const auto it = m_translations.constFind(activeId);
+                                            it != m_translations.cend()) {
+                                            m_activeTranslation = *it;
+                                            emit activeTranslationChanged();
+                                        } else if (!error.isEmpty()) {
+                                            m_activeTranslation = error;
+                                            emit activeTranslationChanged();
+                                        }
+                                    }
+                                    // If playhead already moved 5+ during this batch, enqueue the next 10.
+                                    if (m_translateEnabled)
+                                        requestNextTranslationBatch();
+                                });
 }
 
 void Session::retranslate()
 {
     m_translations.clear();
+    m_translatingIds.clear();
+    m_translationPrefetchAt = -1;
     m_cueModel.clearTranslations();
     translateActive();
 }
@@ -816,6 +929,37 @@ void Session::lookupWord(const QString &word)
         m_player->setPaused(true);
     AppSettings *s = AppSettings::instance();
     m_lookup.lookup(word, s->studyLang(), s->nativeLang());
+}
+
+void Session::generateSubtitlesLocal(int audioTrackId)
+{
+    if (!m_hasMedia) {
+        emit osd(tr("Open a video first"));
+        return;
+    }
+    QString path = m_location;
+    if (path.startsWith(QStringLiteral("file:")))
+        path = QUrl(path).toLocalFile();
+    const QUrl locUrl = QUrl::fromUserInput(m_location);
+    const bool streaming = locUrl.scheme() == u"http" || locUrl.scheme() == u"https";
+    // Prefer lpstream:// so ASR uses the same HTTP Range path as the main player.
+    if (!m_streamUri.isEmpty())
+        path = m_streamUri;
+    else if (!streaming && !path.isEmpty())
+        path = QFileInfo(path).absoluteFilePath();
+    // Start at playhead so we only chase what the user is watching / caching.
+    double start = m_player ? m_player->position() : m_timeSeconds;
+    if (!streaming && start < 15.0)
+        start = 0;
+    const double duration = m_player ? m_player->duration() : 0;
+    int aid = audioTrackId;
+    if (aid <= 0 && m_player)
+        aid = m_player->audioId();
+    m_asrExternalIndex = -1;
+    AppSettings *s = AppSettings::instance();
+    m_asr.generate(path, start, duration, s->studyLang(), aid, streaming);
+    emit osd(streaming ? tr("Generating from played/cached audio — keep the video playing…")
+                       : tr("Generating subtitles…"));
 }
 
 QString Session::formatTime(double seconds) const

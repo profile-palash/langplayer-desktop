@@ -102,6 +102,9 @@ void AppSettings::setCacheForwardMiB(int v) { store("playback/cacheForwardMiB", 
 int AppSettings::cacheBackMiB() const { return m_settings.value("playback/cacheBackMiB", 32).toInt(); }
 void AppSettings::setCacheBackMiB(int v) { store("playback/cacheBackMiB", v, &AppSettings::cacheBackMiBChanged); }
 
+QString AppSettings::asrModel() const { return m_settings.value("asr/model", "base").toString(); }
+void AppSettings::setAsrModel(const QString &v) { store("asr/model", v, &AppSettings::asrModelChanged); }
+
 QStringList AppSettings::recent() const
 {
     return m_settings.value("recent").toStringList().mid(0, 5);

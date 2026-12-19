@@ -1,0 +1,141 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+import LangPlayer
+
+Dialog {
+    id: dialog
+
+    property Session session
+    readonly property AsrEngine asr: session ? session.asr : null
+    property int selectedAudioId: 0
+
+    parent: Overlay.overlay
+    anchors.centerIn: parent
+    width: Math.min(480, parent.width - 40)
+    modal: true
+    focus: true
+    title: qsTr("Generate subtitles (local)")
+    standardButtons: Dialog.Close
+
+    onOpened: {
+        const tracks = dialog.session ? dialog.session.audioOptions : []
+        const active = tracks.find(t => t.active)
+        dialog.selectedAudioId = active ? active.id : (tracks.length ? tracks[0].id : 0)
+        audioBox.currentIndex = Math.max(0, tracks.findIndex(t => t.id === dialog.selectedAudioId))
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 12
+
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: Theme.muted
+            text: qsTr("Uses whisper.cpp on this computer. Local files process freely. For streamed links it transcribes chunk-by-chunk as you play (only audio already played/cached) — keep the video playing.")
+        }
+
+        Label { text: qsTr("Model"); font.bold: true; color: Theme.cyan }
+        ComboBox {
+            id: modelBox
+            Layout.fillWidth: true
+            focusPolicy: Qt.NoFocus
+            model: dialog.asr ? dialog.asr.models : []
+            textRole: "label"
+            currentIndex: {
+                if (!dialog.asr)
+                    return 0
+                const id = dialog.asr.currentModel
+                const i = dialog.asr.models.findIndex(m => m.id === id)
+                return Math.max(0, i)
+            }
+            onActivated: index => {
+                if (dialog.asr)
+                    dialog.asr.setCurrentModel(dialog.asr.models[index].id)
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Button {
+                text: qsTr("Download")
+                enabled: dialog.asr && !dialog.asr.busy
+                onClicked: dialog.asr.downloadModel(dialog.asr.currentModel)
+            }
+            Button {
+                text: qsTr("Delete")
+                flat: true
+                enabled: dialog.asr && !dialog.asr.busy
+                         && dialog.asr.models.some(m => m.id === dialog.asr.currentModel && m.installed)
+                onClicked: dialog.asr.deleteModel(dialog.asr.currentModel)
+            }
+            Item { Layout.fillWidth: true }
+            Label {
+                visible: dialog.asr && dialog.asr.models.some(m => m.id === dialog.asr.currentModel && m.installed)
+                text: qsTr("Installed")
+                color: Theme.green
+            }
+        }
+
+        Label { text: qsTr("Audio track"); font.bold: true; color: Theme.cyan }
+        ComboBox {
+            id: audioBox
+            Layout.fillWidth: true
+            focusPolicy: Qt.NoFocus
+            model: dialog.session ? dialog.session.audioOptions : []
+            textRole: "label"
+            enabled: !dialog.asr || !dialog.asr.busy
+            onActivated: index => {
+                const tracks = dialog.session ? dialog.session.audioOptions : []
+                if (index >= 0 && index < tracks.length)
+                    dialog.selectedAudioId = tracks[index].id
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: !(dialog.session && dialog.session.audioOptions.length > 0)
+            wrapMode: Text.Wrap
+            color: Theme.muted
+            text: qsTr("No audio tracks detected yet — open a video first.")
+        }
+
+        ProgressBar {
+            Layout.fillWidth: true
+            visible: dialog.asr && dialog.asr.busy
+            value: dialog.asr ? dialog.asr.progress : 0
+        }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: Theme.muted
+            text: dialog.asr ? dialog.asr.statusText : ""
+        }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            visible: dialog.asr && dialog.asr.errorText.length > 0
+            color: Theme.amber
+            text: dialog.asr ? dialog.asr.errorText : ""
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Button {
+                text: qsTr("Start from playhead")
+                highlighted: true
+                enabled: dialog.session && dialog.session.hasMedia && dialog.asr && !dialog.asr.busy
+                         && dialog.selectedAudioId > 0
+                onClicked: dialog.session.generateSubtitlesLocal(dialog.selectedAudioId)
+            }
+            Button {
+                text: qsTr("Cancel")
+                enabled: dialog.asr && dialog.asr.busy
+                onClicked: dialog.asr.cancel()
+            }
+            Item { Layout.fillWidth: true }
+        }
+    }
+}

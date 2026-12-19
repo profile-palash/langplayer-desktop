@@ -94,6 +94,32 @@ Dialog {
                 onToggled: Settings.autoPlayWordAudio = checked
             }
 
+            Label { Layout.columnSpan: 2; Layout.topMargin: 8; text: qsTr("Local ASR"); font.bold: true; color: Theme.cyan }
+
+            Label { text: qsTr("Whisper model") }
+            ComboBox {
+                Layout.fillWidth: true
+                focusPolicy: Qt.NoFocus
+                readonly property var asrModels: [
+                    { id: "tiny", label: qsTr("Tiny") },
+                    { id: "base", label: qsTr("Base (default)") },
+                    { id: "small", label: qsTr("Small") },
+                    { id: "medium", label: qsTr("Medium") }
+                ]
+                model: asrModels
+                textRole: "label"
+                currentIndex: Math.max(0, asrModels.findIndex(m => m.id === Settings.asrModel))
+                onActivated: index => Settings.asrModel = asrModels[index].id
+            }
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                font.pixelSize: 12
+                text: qsTr("Models download on demand from the subtitle menu → Generate subtitles (local). Audio is decoded with libmpv.")
+            }
+
             Label { Layout.columnSpan: 2; Layout.topMargin: 8; text: qsTr("Subtitles"); font.bold: true; color: Theme.cyan }
 
             Label { text: qsTr("Text size") }

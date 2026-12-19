@@ -8,14 +8,18 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QMetaObject>
 #include <QNetworkReply>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTextToSpeech>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVariant>
+#include <QVoice>
 
 #include <mpv/client.h>
 
@@ -62,6 +66,8 @@ TranslationService::TranslationService(QObject *parent)
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(2000);
     connect(&m_saveTimer, &QTimer::timeout, this, &TranslationService::saveCache);
+    m_retryTimer.setSingleShot(true);
+    connect(&m_retryTimer, &QTimer::timeout, this, &TranslationService::pump);
     loadCache();
 }
 
@@ -95,70 +101,248 @@ QString TranslationService::deeplLanguage(const QString &code, bool target)
     return base;
 }
 
+QString TranslationService::cacheKey(const QString &provider, const QString &from, const QString &to,
+                                     const QString &text) const
+{
+    return provider + u'|' + from + u'|' + to + u'|' + text;
+}
+
+int TranslationService::maxBatchSize(const QString &provider) const
+{
+    Q_UNUSED(provider);
+    // Session sends batches of 10; keep the service limit aligned.
+    return 10;
+}
+
+QStringList TranslationService::parseNumbered(const QString &body, int expected) const
+{
+    QStringList out(expected);
+    static const QRegularExpression re(QStringLiteral(R"(^\s*(\d+)\.\s*(.*)$)"));
+    int current = -1;
+    for (const QString &line : body.split(u'\n')) {
+        const QRegularExpressionMatch m = re.match(line);
+        if (m.hasMatch()) {
+            current = m.captured(1).toInt() - 1;
+            if (current >= 0 && current < expected)
+                out[current] = m.captured(2).trimmed();
+        } else if (current >= 0 && current < expected && !line.trimmed().isEmpty()) {
+            if (!out[current].isEmpty())
+                out[current] += u'\n';
+            out[current] += line.trimmed();
+        }
+    }
+    int filled = 0;
+    for (const QString &s : out) {
+        if (!s.isEmpty())
+            ++filled;
+    }
+    if (filled == 0) {
+        const QStringList lines = body.split(u'\n', Qt::SkipEmptyParts);
+        if (lines.size() == expected) {
+            for (int i = 0; i < expected; ++i)
+                out[i] = lines[i].trimmed();
+        } else if (expected == 1) {
+            out[0] = body.trimmed();
+        }
+    }
+    return out;
+}
+
 void TranslationService::translate(const QString &input, const QString &from, const QString &to, QObject *context,
                                    TranslateCallback callback)
 {
-    const QString text = input.trimmed();
+    translateMany({input}, from, to, context, [callback](const QStringList &results, const QString &error) {
+        callback(results.value(0), error);
+    });
+}
+
+void TranslationService::translateMany(const QStringList &texts, const QString &from, const QString &to,
+                                       QObject *context, TranslateManyCallback callback)
+{
     QPointer<QObject> guard(context);
-    auto deliver = [guard, callback](const QString &result, const QString &error) {
+    auto deliver = [guard, callback](const QStringList &results, const QString &error) {
         if (guard)
-            callback(result, error);
+            callback(results, error);
     };
-    if (text.isEmpty()) {
-        deliver(QString(), QString());
+
+    QStringList trimmed;
+    trimmed.reserve(texts.size());
+    for (const QString &t : texts)
+        trimmed << t.trimmed();
+
+    if (trimmed.isEmpty()) {
+        deliver({}, QString());
         return;
     }
     if (Languages::sameLanguage(from, to)) {
-        deliver(text, QString());
+        deliver(trimmed, QString());
         return;
     }
 
     AppSettings *settings = AppSettings::instance();
     const QString provider = settings->translationProvider();
     const QString apiKey = settings->apiKey().trimmed();
-    const QString key = provider + u'|' + from + u'|' + to + u'|' + text;
-    if (const auto it = m_cache.constFind(key); it != m_cache.cend()) {
-        deliver(*it, QString());
+    const bool needsKey = provider == u"gemini" || provider == u"openai" || provider == u"deepl";
+    if (needsKey && apiKey.isEmpty()) {
+        deliver(QStringList(trimmed.size(), QString()),
+                tr("This translation provider needs an API key (Settings)."));
         return;
+    }
+
+    QStringList results(trimmed.size());
+    QStringList missing;
+    QList<int> missingAt;
+    for (int i = 0; i < trimmed.size(); ++i) {
+        if (trimmed[i].isEmpty())
+            continue;
+        const QString key = cacheKey(provider, from, to, trimmed[i]);
+        if (const auto it = m_cache.constFind(key); it != m_cache.cend()) {
+            results[i] = *it;
+        } else {
+            missing << trimmed[i];
+            missingAt << i;
+        }
+    }
+    if (missing.isEmpty()) {
+        deliver(results, QString());
+        return;
+    }
+
+    const int limit = maxBatchSize(provider);
+    int offset = 0;
+    int jobsLeft = 0;
+    auto shared = std::make_shared<QStringList>(results);
+    auto errorShared = std::make_shared<QString>();
+    auto remaining = std::make_shared<int>(0);
+
+    auto finishChunk = [deliver, shared, errorShared, remaining]() {
+        if (--(*remaining) > 0)
+            return;
+        deliver(*shared, *errorShared);
+    };
+
+    while (offset < missing.size()) {
+        const int n = qMin(limit, missing.size() - offset);
+        QStringList chunk = missing.mid(offset, n);
+        QList<int> chunkAt = missingAt.mid(offset, n);
+        offset += n;
+        ++jobsLeft;
+        ++(*remaining);
+        Job job;
+        job.texts = chunk;
+        job.from = from;
+        job.to = to;
+        job.context = context;
+        job.callback = [shared, errorShared, chunkAt, finishChunk](const QStringList &part, const QString &error) {
+            for (int i = 0; i < chunkAt.size() && i < part.size(); ++i)
+                (*shared)[chunkAt[i]] = part[i];
+            if (!error.isEmpty() && errorShared->isEmpty())
+                *errorShared = error;
+            finishChunk();
+        };
+        enqueue(std::move(job));
+    }
+    Q_UNUSED(jobsLeft);
+}
+
+void TranslationService::enqueue(Job job)
+{
+    m_queue.append(std::move(job));
+    pump();
+}
+
+void TranslationService::pump()
+{
+    if (m_busy || m_queue.isEmpty())
+        return;
+    if (m_backoffMs > 0 && m_retryTimer.isActive())
+        return;
+    Job job = m_queue.takeFirst();
+    if (!job.context) {
+        pump();
+        return;
+    }
+    m_busy = true;
+    dispatch(std::move(job));
+}
+
+void TranslationService::scheduleRetry(Job job, int retryAfterMs)
+{
+    m_busy = false;
+    const int wait = qMax(retryAfterMs, m_backoffMs > 0 ? m_backoffMs : 1000);
+    m_backoffMs = m_backoffMs > 0 ? qMin(m_backoffMs * 2, 30000) : wait;
+    job.attempt++;
+    if (job.attempt > 4) {
+        completeJob(std::move(job), QStringList(job.texts.size(), QString()),
+                    tr("Translation rate-limited. Try again in a moment."));
+        return;
+    }
+    m_queue.prepend(std::move(job));
+    m_retryTimer.start(wait);
+}
+
+void TranslationService::completeJob(Job job, const QStringList &results, const QString &error)
+{
+    m_busy = false;
+    if (error.isEmpty())
+        m_backoffMs = 0;
+    if (job.context && job.callback)
+        job.callback(results, error);
+    pump();
+}
+
+void TranslationService::dispatch(Job job)
+{
+    AppSettings *settings = AppSettings::instance();
+    const QString provider = settings->translationProvider();
+    const QString apiKey = settings->apiKey().trimmed();
+    const QString from = job.from;
+    const QString to = job.to;
+    const QStringList &texts = job.texts;
+
+    QString numbered;
+    for (int i = 0; i < texts.size(); ++i) {
+        if (i)
+            numbered += u'\n';
+        numbered += QString::number(i + 1) + QStringLiteral(". ") + texts[i];
     }
 
     QNetworkReply *reply = nullptr;
-    std::function<QString(const QJsonDocument &)> parse;
-    const bool needsKey = provider == u"gemini" || provider == u"openai" || provider == u"deepl";
-    if (needsKey && apiKey.isEmpty()) {
-        deliver(QString(), tr("This translation provider needs an API key (Settings)."));
-        return;
-    }
+    std::function<QStringList(const QJsonDocument &)> parse;
 
     if (provider == u"mymemory") {
+        // Keep GET under ~500 bytes: one short batch payload.
         QUrl url = endpoint(QStringLiteral("https://api.mymemory.translated.net/get"));
-        url.setQuery(QString::fromLatin1(formEncode({{"q", text}, {"langpair", from + u'|' + to}})));
+        url.setQuery(QString::fromLatin1(formEncode({{"q", numbered}, {"langpair", from + u'|' + to}})));
         reply = m_nam.get(QNetworkRequest(url));
-        parse = [](const QJsonDocument &d) {
-            return d.object().value("responseData").toObject().value("translatedText").toString();
+        parse = [this, n = texts.size()](const QJsonDocument &d) {
+            const QString raw = d.object().value("responseData").toObject().value("translatedText").toString();
+            return parseNumbered(raw, n);
         };
     } else if (provider == u"gemini") {
         QNetworkRequest req(endpoint(QStringLiteral(
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")));
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         req.setRawHeader("x-goog-api-key", apiKey.toUtf8());
-        const QString prompt = QStringLiteral("Translate the following %1 subtitle line concisely into %2. "
-                                              "Return only the translation:\n%3")
-                                   .arg(Languages::displayName(from), Languages::displayName(to), text);
+        const QString prompt =
+            QStringLiteral("Translate each numbered %1 subtitle line into %2. "
+                           "Reply with the same numbering, one translation per line, nothing else:\n%3")
+                .arg(Languages::displayName(from), Languages::displayName(to), numbered);
         const QJsonObject body{
             {"contents", QJsonArray{QJsonObject{{"parts", QJsonArray{QJsonObject{{"text", prompt}}}}}}}};
         reply = m_nam.post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
-        parse = [](const QJsonDocument &d) {
-            return d.object()["candidates"]
-                .toArray()
-                .at(0)
-                .toObject()["content"]
-                .toObject()["parts"]
-                .toArray()
-                .at(0)
-                .toObject()["text"]
-                .toString()
-                .trimmed();
+        parse = [this, n = texts.size()](const QJsonDocument &d) {
+            const QString raw = d.object()["candidates"]
+                                    .toArray()
+                                    .at(0)
+                                    .toObject()["content"]
+                                    .toObject()["parts"]
+                                    .toArray()
+                                    .at(0)
+                                    .toObject()["text"]
+                                    .toString()
+                                    .trimmed();
+            return parseNumbered(raw, n);
         };
     } else if (provider == u"openai") {
         QString base = settings->openaiBaseUrl().trimmed();
@@ -172,61 +356,90 @@ void TranslationService::translate(const QString &input, const QString &from, co
             {"messages",
              QJsonArray{
                  QJsonObject{{"role", "system"},
-                             {"content", QStringLiteral("Translate from %1 to %2. Reply only with the translation.")
-                                             .arg(Languages::displayName(from), Languages::displayName(to))}},
-                 QJsonObject{{"role", "user"}, {"content", text}},
+                             {"content",
+                              QStringLiteral("Translate numbered lines from %1 to %2. "
+                                             "Reply with the same numbering only.")
+                                  .arg(Languages::displayName(from), Languages::displayName(to))}},
+                 QJsonObject{{"role", "user"}, {"content", numbered}},
              }},
         };
         reply = m_nam.post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
-        parse = [](const QJsonDocument &d) {
-            return d.object()["choices"]
-                .toArray()
-                .at(0)
-                .toObject()["message"]
-                .toObject()["content"]
-                .toString()
-                .trimmed();
+        parse = [this, n = texts.size()](const QJsonDocument &d) {
+            const QString raw = d.object()["choices"]
+                                    .toArray()
+                                    .at(0)
+                                    .toObject()["message"]
+                                    .toObject()["content"]
+                                    .toString()
+                                    .trimmed();
+            return parseNumbered(raw, n);
         };
     } else if (provider == u"deepl") {
-        // Free-tier keys end in ":fx" and use their own host.
         const QString host = apiKey.endsWith(QStringLiteral(":fx")) ? QStringLiteral("https://api-free.deepl.com")
                                                                     : QStringLiteral("https://api.deepl.com");
         QNetworkRequest req(endpoint(host + QStringLiteral("/v2/translate")));
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
         req.setRawHeader("Authorization", "DeepL-Auth-Key " + apiKey.toUtf8());
-        reply = m_nam.post(req, formEncode({{"text", text},
-                                            {"source_lang", deeplLanguage(from, false)},
-                                            {"target_lang", deeplLanguage(to, true)}}));
-        parse = [](const QJsonDocument &d) {
-            return d.object()["translations"].toArray().at(0).toObject()["text"].toString();
+        QList<std::pair<QString, QString>> fields{{"source_lang", deeplLanguage(from, false)},
+                                                  {"target_lang", deeplLanguage(to, true)}};
+        for (const QString &t : texts)
+            fields.append({"text", t});
+        reply = m_nam.post(req, formEncode(fields));
+        parse = [n = texts.size()](const QJsonDocument &d) {
+            QStringList out;
+            for (const QJsonValue &v : d.object()["translations"].toArray())
+                out << v.toObject()["text"].toString();
+            while (out.size() < n)
+                out << QString();
+            return out.mid(0, n);
         };
     } else {
         QUrl url = endpoint(QStringLiteral("https://translate.googleapis.com/translate_a/single"));
-        url.setQuery(
-            QString::fromLatin1(formEncode({{"client", "gtx"}, {"sl", from}, {"tl", to}, {"dt", "t"}, {"q", text}})));
+        url.setQuery(QString::fromLatin1(
+            formEncode({{"client", "gtx"}, {"sl", from}, {"tl", to}, {"dt", "t"}, {"q", numbered}})));
         reply = m_nam.get(QNetworkRequest(url));
-        parse = [](const QJsonDocument &d) {
-            QString out;
+        parse = [this, n = texts.size()](const QJsonDocument &d) {
+            QString raw;
             for (const QJsonValue &seg : d.array().at(0).toArray())
-                out += seg.toArray().at(0).toString();
-            return out;
+                raw += seg.toArray().at(0).toString();
+            return parseNumbered(raw, n);
         };
     }
 
-    connect(reply, &QNetworkReply::finished, this, [this, reply, parse, deliver, key] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, parse, job = std::move(job), provider]() mutable {
         reply->deleteLater();
-        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
+        const QByteArray body = reply->readAll();
+        const QJsonDocument doc = QJsonDocument::fromJson(body);
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 429
+            || (reply->error() != QNetworkReply::NoError
+                && (reply->errorString().contains(QStringLiteral("429"))
+                    || body.contains("Too Many Requests")))) {
+            int retryAfter = 0;
+            const QByteArray ra = reply->rawHeader("Retry-After");
+            if (!ra.isEmpty())
+                retryAfter = ra.toInt() * 1000;
+            scheduleRetry(std::move(job), retryAfter > 0 ? retryAfter : 2000);
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError) {
-            deliver(QString(), replyError(reply, doc));
+            completeJob(std::move(job), QStringList(job.texts.size(), QString()), replyError(reply, doc));
             return;
         }
-        const QString result = parse(doc);
-        if (result.isEmpty()) {
-            deliver(QString(), tr("The translation service returned nothing."));
+        QStringList results = parse(doc);
+        bool any = false;
+        for (int i = 0; i < results.size() && i < job.texts.size(); ++i) {
+            if (results[i].isEmpty())
+                continue;
+            any = true;
+            finishTranslation(cacheKey(provider, job.from, job.to, job.texts[i]), results[i]);
+        }
+        if (!any) {
+            completeJob(std::move(job), QStringList(job.texts.size(), QString()),
+                        tr("The translation service returned nothing."));
             return;
         }
-        finishTranslation(key, result);
-        deliver(result, QString());
+        completeJob(std::move(job), results, QString());
     });
 }
 
@@ -497,8 +710,7 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
             m_entries << QVariantMap{{"pos", e.partOfSpeech}, {"defs", e.definitions}};
         m_lookingUp = false;
         emit changed();
-        if (!m_audioUrl.isEmpty())
-            emit pronunciationReady();
+        emit pronunciationReady();
     });
 }
 
@@ -509,7 +721,56 @@ QString WordLookup::wiktionaryUrl() const
         .arg(QString::fromLatin1(QUrl::toPercentEncoding(m_word.toLower())), name);
 }
 
-void WordLookup::playAudio()
+void WordLookup::speak()
 {
-    Pronouncer::instance()->play(m_audioUrl);
+    if (m_word.trimmed().isEmpty())
+        return;
+    if (!m_audioUrl.isEmpty()) {
+        Pronouncer::instance()->play(m_audioUrl);
+        return;
+    }
+    speakWithTts();
+}
+
+void WordLookup::speakWithTts()
+{
+    static QTextToSpeech *tts = nullptr;
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        if (!QTextToSpeech::availableEngines().isEmpty())
+            tts = new QTextToSpeech();
+    }
+    if (tts) {
+        const QString base = m_lang.section(u'-', 0, 0).section(u'_', 0, 0);
+        const QLocale locale(base.isEmpty() ? QStringLiteral("en") : base);
+        const QList<QVoice> voices = tts->availableVoices();
+        bool matched = false;
+        for (const QVoice &voice : voices) {
+            if (voice.locale().language() == locale.language()) {
+                tts->setLocale(voice.locale());
+                tts->setVoice(voice);
+                matched = true;
+                break;
+            }
+        }
+        if (!matched)
+            tts->setLocale(locale);
+        tts->say(m_word);
+        return;
+    }
+    speakWithTranslateTts();
+}
+
+void WordLookup::speakWithTranslateTts()
+{
+    const QString tl = m_lang.section(u'-', 0, 0).section(u'_', 0, 0);
+    QUrl url(QStringLiteral("https://translate.google.com/translate_tts"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("ie"), QStringLiteral("UTF-8"));
+    query.addQueryItem(QStringLiteral("client"), QStringLiteral("tw-ob"));
+    query.addQueryItem(QStringLiteral("tl"), tl.isEmpty() ? QStringLiteral("en") : tl);
+    query.addQueryItem(QStringLiteral("q"), m_word.left(200));
+    url.setQuery(query);
+    Pronouncer::instance()->play(url.toString(QUrl::FullyEncoded));
 }

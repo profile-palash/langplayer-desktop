@@ -153,9 +153,14 @@ private slots:
         QMetaObject::invokeMethod(m_window, "openWord", Q_ARG(QVariant, QStringLiteral("Hello")),
                                   Q_ARG(QVariant, QPointF(400, 400)));
         QTRY_VERIFY(openPopups().size() >= 1);
-        QMetaObject::invokeMethod(m_window, "dismissStudyPopups");
+        // ApplicationShortcuts in Main dismiss the dictionary (no duplicate popup Shortcuts).
+        key(Qt::Key_Space);
         QTRY_VERIFY(openPopups().isEmpty());
+        QMetaObject::invokeMethod(m_window, "openWord", Q_ARG(QVariant, QStringLiteral("Hello")),
+                                  Q_ARG(QVariant, QPointF(400, 400)));
+        QTRY_VERIFY(openPopups().size() >= 1);
         key(Qt::Key_D);
+        QTRY_VERIFY(openPopups().isEmpty());
         QCOMPARE(m_session->activeIndex(), 1);
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }

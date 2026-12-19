@@ -18,6 +18,7 @@ Item {
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
     signal openSubtitlesRequested()
+    signal generateSubtitlesRequested()
     signal osd(string message)
     signal interacted()
 
@@ -156,6 +157,10 @@ Item {
         MenuItem {
             text: qsTr("Find on OpenSubtitles…")
             onTriggered: bar.openSubtitlesRequested()
+        }
+        MenuItem {
+            text: qsTr("Generate subtitles (local)…")
+            onTriggered: bar.generateSubtitlesRequested()
         }
     }
 
