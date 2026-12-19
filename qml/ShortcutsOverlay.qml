@@ -30,7 +30,7 @@ Popup {
             ["V", qsTr("Show / hide subtitles")],
             ["Z / X", qsTr("Subtitles earlier / later")],
             ["L", qsTr("Next layout")],
-            [qsTr("Click a word"), qsTr("Dictionary")]
+            [qsTr("Click a word"), qsTr("Dictionary, docked above the subtitle")]
         ] },
         { title: qsTr("App"), keys: [
             ["Ctrl+O", qsTr("Open file")],
@@ -47,6 +47,7 @@ Popup {
     height: Math.min(implicitHeight, parent.height - 40)
     modal: true
     focus: true
+    Overlay.modal: ModalDim {}
     padding: 24
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 

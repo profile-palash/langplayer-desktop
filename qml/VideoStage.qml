@@ -16,7 +16,12 @@ Item {
     readonly property bool menuOpen: controls.menuOpen
     property bool controlsShown: true
 
-    signal wordClicked(string word, point scenePos)
+    signal wordClicked(string word, point scenePos, int cueIndex)
+
+    HoverPause {
+        id: hoverPause
+        player: mpv
+    }
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
     signal openSubtitlesRequested()
@@ -102,7 +107,8 @@ Item {
                 color: "white"
                 font.pixelSize: Math.round(Math.max(22, stage.height * 0.042) * Settings.subtitleScale)
                 horizontalAlignment: Text.AlignHCenter
-                onWordClicked: (word, pos) => stage.wordClicked(word, pos)
+                onWordClicked: (word, pos) => stage.wordClicked(word, pos, stage.session.activeIndex)
+                onTextHoverChanged: inside => hoverPause.setInside(stage.overlaySubtitles && inside)
             }
         }
         Rectangle {

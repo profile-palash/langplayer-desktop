@@ -11,15 +11,15 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
-#include <QTemporaryFile>
 #include <QtConcurrent>
+#include <QTemporaryFile>
 #include <QtEndian>
-
-#include <algorithm>
-#include <cstring>
 
 #include <mpv/client.h>
 #include <mpv/stream_cb.h>
+
+#include <algorithm>
+#include <cstring>
 #include <whisper.h>
 
 namespace {
@@ -112,10 +112,8 @@ QVariantList AsrEngine::models() const
 {
     QVariantList out;
     for (const ModelInfo &m : catalog()) {
-        out << QVariantMap{{"id", m.id},
-                           {"label", m.label},
-                           {"installed", modelInstalled(m.id)},
-                           {"bytes", double(m.bytes)}};
+        out << QVariantMap{
+            {"id", m.id}, {"label", m.label}, {"installed", modelInstalled(m.id)}, {"bytes", double(m.bytes)}};
     }
     return out;
 }
@@ -262,8 +260,8 @@ void AsrEngine::startDownload(const ModelInfo &info)
     });
 }
 
-void AsrEngine::generate(const QString &mediaPath, double startSeconds, double durationSeconds,
-                         const QString &language, int audioTrackId, bool streaming)
+void AsrEngine::generate(const QString &mediaPath, double startSeconds, double durationSeconds, const QString &language,
+                         int audioTrackId, bool streaming)
 {
     if (busy()) {
         setError(tr("Already busy."));
@@ -296,8 +294,7 @@ void AsrEngine::generate(const QString &mediaPath, double startSeconds, double d
 }
 
 void AsrEngine::startTranscription(const QString &mediaPath, double startSeconds, double durationSeconds,
-                                   const QString &language, const QString &modelFile, int audioTrackId,
-                                   bool streaming)
+                                   const QString &language, const QString &modelFile, int audioTrackId, bool streaming)
 {
     m_cancel->store(false);
     setError({});
@@ -330,8 +327,7 @@ void AsrEngine::markCovered(double from, double to)
     if (to <= from + 0.05)
         return;
     m_covered.push_back({from, to});
-    std::sort(m_covered.begin(), m_covered.end(),
-              [](const Interval &x, const Interval &y) { return x.a < y.a; });
+    std::sort(m_covered.begin(), m_covered.end(), [](const Interval &x, const Interval &y) { return x.a < y.a; });
     QVector<Interval> merged;
     for (const Interval &iv : m_covered) {
         if (merged.isEmpty() || iv.a > merged.last().b + 0.75)
@@ -451,8 +447,7 @@ void AsrEngine::waitForBufferThenRun()
         m_bufferWaitTicks = 0;
         const double pos = m_player ? m_player->position() : m_cursor;
         if (isCovered(0, m_end) || (m_cuesEmitted > 0 && isCovered(qMax(0.0, pos - 1.0), qMin(m_end, pos + 30.0)))) {
-            setStatus(tr("Caught up at playhead (%1 lines). Seek to continue unfinished parts.")
-                          .arg(m_cuesEmitted));
+            setStatus(tr("Caught up at playhead (%1 lines). Seek to continue unfinished parts.").arg(m_cuesEmitted));
         } else {
             setStatus(tr("Caught up at playhead. Seek to an unfinished part to continue."));
         }
@@ -478,9 +473,7 @@ void AsrEngine::waitForBufferThenRun()
     }
     ++m_bufferWaitTicks;
     const double pos = m_player ? m_player->position() : 0;
-    setStatus(tr("Waiting for played/cached audio at %1 s… (now at %2 s)")
-                  .arg(int(m_cursor))
-                  .arg(int(pos)));
+    setStatus(tr("Waiting for played/cached audio at %1 s… (now at %2 s)").arg(int(m_cursor)).arg(int(pos)));
     if (m_bufferWaitTicks > 450) {
         // Don't die on a seek gap — keep following the playhead instead.
         m_bufferWaitTicks = 0;
@@ -517,8 +510,7 @@ void AsrEngine::transcribeNextChunk()
         }
         // Stay alive so a later seek into an unfinished hole can resume.
         setStatus(m_cuesEmitted > 0
-                      ? tr("Caught up at playhead (%1 lines). Seek to continue unfinished parts.")
-                            .arg(m_cuesEmitted)
+                      ? tr("Caught up at playhead (%1 lines). Seek to continue unfinished parts.").arg(m_cuesEmitted)
                       : tr("Caught up at playhead. Seek to an unfinished part to continue."));
         if (!m_bufferWaitTimer.isActive())
             m_bufferWaitTimer.start();
@@ -542,9 +534,7 @@ void AsrEngine::transcribeNextChunk()
         if (have < qMin(5.0, want)) {
             m_bufferWaitTicks = 0;
             const double pos = m_player ? m_player->position() : 0;
-            setStatus(tr("Waiting for played/cached audio at %1 s… (now at %2 s)")
-                          .arg(int(m_cursor))
-                          .arg(int(pos)));
+            setStatus(tr("Waiting for played/cached audio at %1 s… (now at %2 s)").arg(int(m_cursor)).arg(int(pos)));
             if (!m_bufferWaitTimer.isActive())
                 m_bufferWaitTimer.start();
             return;
@@ -576,9 +566,7 @@ void AsrEngine::runChunk(double chunkStart, double span)
     const int epoch = m_chunkEpoch;
 
     m_extractInFlight = true;
-    setStatus(tr("Transcribing %1–%2 s…")
-                  .arg(int(chunkStart))
-                  .arg(int(chunkStart + span)));
+    setStatus(tr("Transcribing %1–%2 s…").arg(int(chunkStart)).arg(int(chunkStart + span)));
 
     (void)QtConcurrent::run([this, media, model, lang, aid, chunkStart, span, cancel, epoch] {
         if (cancel->load())
@@ -627,8 +615,7 @@ void AsrEngine::runChunk(double chunkStart, double span)
                     }
                     if (m_extractFailures >= 2 && m_cuesEmitted == 0) {
                         setTranscribing(false);
-                        const QString msg =
-                            tr("Couldn't decode audio with libmpv. Try another track or a local file.");
+                        const QString msg = tr("Couldn't decode audio with libmpv. Try another track or a local file.");
                         setError(msg);
                         setStatus(msg);
                         emit failed(msg);
@@ -641,9 +628,7 @@ void AsrEngine::runChunk(double chunkStart, double span)
 
                 QVariantList list;
                 for (const Cue &c : cues) {
-                    list << QVariantMap{{"startMs", double(c.startMs)},
-                                        {"endMs", double(c.endMs)},
-                                        {"text", c.text}};
+                    list << QVariantMap{{"startMs", double(c.startMs)}, {"endMs", double(c.endMs)}, {"text", c.text}};
                 }
                 if (!list.isEmpty()) {
                     const bool replace = m_firstChunk;
@@ -663,8 +648,7 @@ void AsrEngine::runChunk(double chunkStart, double span)
     });
 }
 
-QVector<float> AsrEngine::extractPcm(const QString &mediaPath, double startSec, double durationSec,
-                                     int audioTrackId)
+QVector<float> AsrEngine::extractPcm(const QString &mediaPath, double startSec, double durationSec, int audioTrackId)
 {
     // Decode a slice to 16 kHz mono s16 via a throwaway libmpv instance.
     QTemporaryFile tmp(QDir::temp().filePath(QStringLiteral("langplayer-asr-XXXXXX.wav")));

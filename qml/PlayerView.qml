@@ -15,7 +15,7 @@ Item {
     readonly property string layoutName: fullscreen ? "cinema" : Settings.layout
     readonly property bool cinema: layoutName === "cinema"
 
-    signal wordClicked(string word, point scenePos)
+    signal wordClicked(string word, point scenePos, int cueIndex)
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
     signal openSubtitlesRequested()
@@ -56,7 +56,7 @@ Item {
                     rounded: !view.cinema
                     overlaySubtitles: view.cinema
                     subtitlesVisible: view.subtitlesVisible
-                    onWordClicked: (word, pos) => view.wordClicked(word, pos)
+                    onWordClicked: (word, pos, cue) => view.wordClicked(word, pos, cue)
                     onToggleFullscreenRequested: view.toggleFullscreenRequested()
                     onLoadSubtitleRequested: view.loadSubtitleRequested()
                     onOpenSubtitlesRequested: view.openSubtitlesRequested()
@@ -81,7 +81,7 @@ Item {
                 visible: !view.cinema
                 session: view.session
                 subtitlesVisible: view.subtitlesVisible
-                onWordClicked: (word, pos) => view.wordClicked(word, pos)
+                onWordClicked: (word, pos, cue) => view.wordClicked(word, pos, cue)
             }
 
             RowLayout {
@@ -119,7 +119,7 @@ Item {
             Layout.fillHeight: true
             visible: view.layoutName === "study"
             session: view.session
-            onWordClicked: (word, pos) => view.wordClicked(word, pos)
+            onWordClicked: (word, pos, cue) => view.wordClicked(word, pos, cue)
         }
     }
 }

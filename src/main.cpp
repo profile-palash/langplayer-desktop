@@ -82,7 +82,8 @@ void scheduleScreenshot(QGuiApplication &app, QQmlApplicationEngine &engine, con
         QTimer::singleShot(800 + int(keys.size()) * 300, &app, [&engine, word] {
             QObject *root = engine.rootObjects().constFirst();
             const QPointF at(root->property("width").toReal() * 0.35, root->property("height").toReal() * 0.45);
-            QMetaObject::invokeMethod(root, "openWord", Q_ARG(QVariant, word), Q_ARG(QVariant, at));
+            QMetaObject::invokeMethod(root, "openWord", Q_ARG(QVariant, word), Q_ARG(QVariant, at),
+                                      Q_ARG(QVariant, -1));
         });
     }
     const int delay = qEnvironmentVariableIntValue("LANGPLAYER_SCREENSHOT_DELAY_MS");

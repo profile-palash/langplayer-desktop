@@ -44,17 +44,19 @@ app="$work/LangPlayer.app"
 rm -rf "$app"
 cp -R "$work/build/LangPlayer.app" "$app"
 
-# Database drivers ship with Qt SQL and need client libraries (ODBC, PostgreSQL, Mimer) that aren't
-# on the machine. LangPlayer has no database; hide them so macdeployqt doesn't print ERROR lines.
+# Qt SQL ships ODBC, PostgreSQL and Mimer drivers that need client libraries this app does not use.
+# Keep only QSQLITE, which stores saved words. The other drivers are moved aside so macdeployqt
+# does not try to copy them, then put back into the Qt installation.
 sql_drivers="$qt/plugins/sqldrivers"
 sql_stash=
 if [ -d "$sql_drivers" ]; then
-  sql_stash="$(mktemp -d)/sqldrivers"
-  mv "$sql_drivers" "$sql_stash"
+  sql_stash="$(mktemp -d)"
+  find "$sql_drivers" -type f ! -name 'libqsqlite*' -exec mv {} "$sql_stash/" \;
 fi
 restore_sql() {
   if [ -n "$sql_stash" ] && [ -d "$sql_stash" ]; then
-    mv "$sql_stash" "$sql_drivers"
+    find "$sql_stash" -type f -exec mv {} "$sql_drivers/" \;
+    rm -rf "$sql_stash"
     sql_stash=
   fi
 }
@@ -62,7 +64,9 @@ trap restore_sql EXIT
 
 # Copies Qt, the QML modules the app imports, libmpv and everything they link to into the bundle.
 "$qt/bin/macdeployqt" "$app" -qmldir="$root/qml" -always-overwrite -verbose=1 ${deploy_args[@]+"${deploy_args[@]}"}
-rm -rf "$app/Contents/PlugIns/sqldrivers"
+if [ -d "$app/Contents/PlugIns/sqldrivers" ]; then
+  find "$app/Contents/PlugIns/sqldrivers" -type f ! -name 'libqsqlite*' -delete
+fi
 restore_sql
 trap - EXIT
 

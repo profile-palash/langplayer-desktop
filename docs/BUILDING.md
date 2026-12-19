@@ -6,7 +6,7 @@ LangPlayer needs:
 |---|---|
 | C++ compiler | C++20: GCC 11+, Clang 14+, Apple Clang 15+, MinGW-w64 GCC 12+ |
 | CMake | 3.21+ |
-| Qt | 6.5+ with Qt Quick, Qt Quick Controls, Qt Quick Shapes, Qt Quick Dialogs, Qt Network, Qt OpenGL (and Qt Test for the tests) |
+| Qt | 6.5+ with Qt Quick, Qt Quick Controls, Qt Quick Shapes, Qt Quick Dialogs, Qt Network, Qt OpenGL, Qt Sql (and Qt Test for the tests) |
 | libmpv | client API 2.0+ (mpv 0.35 or newer) |
 | zlib | any |
 
@@ -141,6 +141,7 @@ bin/test -R mkvtap -V    # one test, with its output
 | `httpsource` | HTTP streaming against a local server: seeking, backpressure, dropped connections, servers without Range support, cancellation |
 | `session` | Active subtitle, delay, previous / repeat / next, track selection |
 | `ui` | Loads every QML file with no warnings, drives the keyboard shortcuts, layouts and dialogs |
+| `words` | Saved-word database, context window, MyMemory `de`, backup schedule, archive round-trip |
 
 The tests need no network, no display and no video files: Matroska test files are generated in
 memory by `tests/mkvbuilder.h`.

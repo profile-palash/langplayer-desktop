@@ -1,11 +1,15 @@
 #include "session.h"
 
 #include "appsettings.h"
+#include "backup.h"
+#include "contextprompt.h"
+#include "googleauth.h"
 #include "languages.h"
 #include "mkvtap.h"
 #include "mpvitem.h"
 #include "randomreader.h"
 #include "streamregistry.h"
+#include "wordstore.h"
 
 #include <QDir>
 #include <QFile>
@@ -63,6 +67,13 @@ Session::Session(QObject *parent)
     connect(settings, &AppSettings::translationProviderChanged, this, resetTranslations);
     connect(&m_openSubtitles, &OpenSubtitlesClient::subtitleReady, this,
             [this](const QString &name, const QString &text) { loadSubtitleData(name, text); });
+    connect(&m_lookup, &WordLookup::changed, this, &Session::rememberSavedDetails);
+    connect(&m_context, &ContextAi::changed, this, &Session::rememberSavedDetails);
+    // Construct the shared sign-in and backup scheduler with the session so a missed
+    // backup can run even if the user never opens Settings.
+    GoogleAuth::instance();
+    BackupService::instance();
+    WordStore::instance();
     connect(&m_asr, &AsrEngine::cuesReady, this, [this](const QVariantList &cues, bool replace) {
         CueList list;
         for (const QVariant &v : cues) {
@@ -921,14 +932,63 @@ QString Session::wordAt(const QString &text, int index) const
     return Subtitles::wordAt(text, index);
 }
 
-void Session::lookupWord(const QString &word)
+void Session::lookupWord(const QString &word, int cueIndex)
 {
     if (word.trimmed().isEmpty())
         return;
+    if (cueIndex < 0 || cueIndex >= m_cues.size())
+        cueIndex = m_activeIndex;
+    QStringList texts;
+    texts.reserve(m_cues.size());
+    for (const Cue &cue : m_cues)
+        texts << cue.text;
+    m_contextLines = ContextPrompt::contextWindow(texts, cueIndex);
+    m_contextCue = cueIndex;
+    emit contextLinesChanged();
+    if (!m_dictionaryOpen) {
+        m_dictionaryOpen = true;
+        emit dictionaryOpenChanged();
+    }
     if (m_player && !m_player->paused())
         m_player->setPaused(true);
     AppSettings *s = AppSettings::instance();
     m_lookup.lookup(word, s->studyLang(), s->nativeLang());
+    m_context.explain(word, m_contextLines, s->studyLang(), s->nativeLang());
+    m_savedId = WordStore::instance()->findId(word, m_contextLines);
+    const bool saved = m_savedId >= 0;
+    if (m_wordSaved != saved) {
+        m_wordSaved = saved;
+        emit wordSavedChanged();
+    }
+}
+
+void Session::closeDictionary()
+{
+    if (!m_dictionaryOpen)
+        return;
+    m_dictionaryOpen = false;
+    emit dictionaryOpenChanged();
+}
+
+void Session::saveCurrentWord()
+{
+    const QString word = m_lookup.word();
+    if (word.trimmed().isEmpty())
+        return;
+    m_savedId = WordStore::instance()->save(word, m_contextLines, m_lookup.definitionText(), m_context.text());
+    if (m_savedId < 0)
+        return;
+    if (!m_wordSaved) {
+        m_wordSaved = true;
+        emit wordSavedChanged();
+    }
+}
+
+void Session::rememberSavedDetails()
+{
+    if (!m_wordSaved || m_savedId < 0)
+        return;
+    WordStore::instance()->updateDetails(m_savedId, m_lookup.definitionText(), m_context.text());
 }
 
 void Session::generateSubtitlesLocal(int audioTrackId)

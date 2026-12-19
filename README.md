@@ -50,6 +50,7 @@ Download the latest build from the [releases page](https://github.com/profile-pa
 | Windows 10 and 11 (64-bit) | `LangPlayer-<version>-windows-x64-setup.exe` | Run the installer; Start Menu shortcut is created. Portable zip also available. |
 | macOS 12 or newer | `LangPlayer-<version>-macos-universal.dmg` (Apple silicon and Intel) | Not notarised yet: right-click the app and choose **Open** the first time. |
 | Linux | `LangPlayer-<version>-x86_64.AppImage` | `chmod +x` it and run it. |
+| Linux (Flatpak) | Build with [`packaging/linux/flatpak.sh`](packaging/linux/flatpak.sh) | See [Packaging](docs/PACKAGING.md#linux-flatpak). |
 | Arch Linux | [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) | `makepkg -si` in that folder. |
 
 Or [build it yourself](docs/BUILDING.md): it takes a C++ compiler, CMake, Qt 6.5+ and libmpv.

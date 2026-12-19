@@ -16,6 +16,7 @@ Dialog {
     width: Math.min(720, parent.width - 40)
     height: Math.min(560, parent.height - 40)
     modal: true
+    Overlay.modal: ModalDim {}
     focus: true
     title: qsTr("OpenSubtitles")
     standardButtons: Dialog.Cancel

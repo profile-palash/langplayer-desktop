@@ -26,6 +26,11 @@ cp "$work/build/langplayer.exe" "$dist/"
 windeployqt6 --release --qmldir "$root/qml" --no-translations --no-system-d3d-compiler --no-opengl-sw \
   "$dist/langplayer.exe"
 
+# Saved words use the SQLite driver only. The other Qt SQL plugins need client libraries we do not ship.
+if [ -d "$dist/sqldrivers" ]; then
+  find "$dist/sqldrivers" -type f ! -iname '*sqlite*' -delete
+fi
+
 # windeployqt only copies Qt. Everything else the exe and the Qt plugins load comes from the MSYS2
 # prefix: libmpv and its FFmpeg, libass, … dependencies, the MinGW runtime, ICU, zlib.
 prefix="$(cygpath -u "${MINGW_PREFIX:-/ucrt64}")/bin"

@@ -10,7 +10,7 @@ Rectangle {
     property Session session
     property real lastUserScroll: 0
 
-    signal wordClicked(string word, point scenePos)
+    signal wordClicked(string word, point scenePos, int cueIndex)
 
     color: Theme.panel
 
@@ -119,7 +119,7 @@ Rectangle {
                         source: row.cueText
                         color: Theme.text
                         font.pixelSize: 15
-                        onWordClicked: (word, pos) => panel.wordClicked(word, pos)
+                        onWordClicked: (word, pos) => panel.wordClicked(word, pos, row.index)
                     }
                     Label {
                         width: parent.width

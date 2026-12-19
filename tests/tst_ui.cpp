@@ -1,4 +1,6 @@
+#include "learning.h"
 #include "session.h"
+#include "wordstore.h"
 
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -144,24 +146,22 @@ private slots:
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
-    void studyKeysCloseDictionary()
+    void dictionaryOpensAsPopup()
     {
         CueList cues;
         cues << Cue{1, 1000, 2500, "Hello there"} << Cue{2, 4000, 6000, "How are you?"};
         m_session->setCuesForTesting(cues);
         m_session->updateTime(1.2);
         QMetaObject::invokeMethod(m_window, "openWord", Q_ARG(QVariant, QStringLiteral("Hello")),
-                                  Q_ARG(QVariant, QPointF(400, 400)));
-        QTRY_VERIFY(openPopups().size() >= 1);
-        // ApplicationShortcuts in Main dismiss the dictionary (no duplicate popup Shortcuts).
+                                  Q_ARG(QVariant, QPointF(400, 400)), Q_ARG(QVariant, -1));
+        QTRY_VERIFY(m_session->dictionaryOpen());
+        QTRY_COMPARE(openPopups().size(), 1);
+        QCOMPARE(m_session->contextLines().size(), 5);
+        QCOMPARE(m_session->contextLines().at(2), QStringLiteral("Hello there"));
+        // Space closes the popup and resumes, the same as before it was docked.
         key(Qt::Key_Space);
-        QTRY_VERIFY(openPopups().isEmpty());
-        QMetaObject::invokeMethod(m_window, "openWord", Q_ARG(QVariant, QStringLiteral("Hello")),
-                                  Q_ARG(QVariant, QPointF(400, 400)));
-        QTRY_VERIFY(openPopups().size() >= 1);
-        key(Qt::Key_D);
-        QTRY_VERIFY(openPopups().isEmpty());
-        QCOMPARE(m_session->activeIndex(), 1);
+        QTRY_VERIFY(!m_session->dictionaryOpen());
+        QTRY_COMPARE(openPopups(), QStringList());
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
@@ -188,6 +188,40 @@ private slots:
         const bool before = m_session->autoPause();
         key(Qt::Key_Q);
         QCOMPARE(m_session->autoPause(), !before);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    void learningScreenRenders()
+    {
+        WordStore *store = WordStore::instance();
+        for (int i = 0; i < 4; ++i) {
+            const QString word = QStringLiteral("uiword%1").arg(i);
+            const QStringList cues{QStringLiteral("before two"), QStringLiteral("before one"),
+                                   QStringLiteral("the %1 is here").arg(word), QStringLiteral("after one"),
+                                   QStringLiteral("after two")};
+            QVERIFY(store->save(word, cues, QStringLiteral("dict %1").arg(word), QStringLiteral("ai %1").arg(word)) >= 0);
+        }
+        QQuickItem *learning = m_window->findChild<QQuickItem *>(QStringLiteral("learningRoot"));
+        QVERIFY(learning);
+        LearningGame *game = learning->findChild<LearningGame *>();
+        QVERIFY(game);
+        QTRY_VERIFY(game->roundActive());
+        QCOMPARE(game->words().size(), 4);
+
+        m_window->setProperty("learningOpen", true);
+        QVERIFY(!m_window->grabWindow().isNull());
+        const QStringList tabs{QStringLiteral("recall"), QStringLiteral("list"), QStringLiteral("weak"),
+                               QStringLiteral("match")};
+        for (const QString &tab : tabs) {
+            QVERIFY(learning->setProperty("tab", tab));
+            QVERIFY(!m_window->grabWindow().isNull());
+        }
+        QTRY_VERIFY(learning->property("shownRows").toList().size() >= 4);
+        QVERIFY(learning->setProperty("detailRow", learning->property("shownRows").toList().constFirst()));
+        QVERIFY(learning->setProperty("page", QStringLiteral("detail")));
+        QVERIFY(!m_window->grabWindow().isNull());
+        QVERIFY(learning->setProperty("page", QStringLiteral("main")));
+        m_window->setProperty("learningOpen", false);
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 

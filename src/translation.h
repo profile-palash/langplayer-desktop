@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
+#include <QUrl>
 #include <QVariantList>
 
 #include <functional>
@@ -47,6 +48,9 @@ public:
     void setBaseUrlOverride(const QString &url) { m_baseOverride = url; }
 
     static QString deeplLanguage(const QString &code, bool target);
+
+    // Public so tests can check the MyMemory `de` parameter. An empty email omits `de`.
+    static QUrl myMemoryRequestUrl(const QString &query, const QString &from, const QString &to, const QString &email);
 
 private:
     struct Job {
@@ -97,6 +101,7 @@ class WordLookup : public QObject
     Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
     Q_PROPERTY(bool translating READ translating NOTIFY changed)
     Q_PROPERTY(bool lookingUp READ lookingUp NOTIFY changed)
+    Q_PROPERTY(QString definitionText READ definitionText NOTIFY changed)
 
 public:
     WordLookup(TranslationService *service, QObject *parent = nullptr);
@@ -106,6 +111,7 @@ public:
     QString audioUrl() const { return m_audioUrl; }
     QString translation() const { return m_translation; }
     QVariantList entries() const { return m_entries; }
+    QString definitionText() const;
     bool translating() const { return m_translating; }
     bool lookingUp() const { return m_lookingUp; }
 

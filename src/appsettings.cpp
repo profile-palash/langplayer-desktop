@@ -1,9 +1,11 @@
 #include "appsettings.h"
 
+#include "contextprompt.h"
 #include "languages.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QLocale>
 #include <QQmlEngine>
 #include <QUrl>
@@ -105,6 +107,70 @@ void AppSettings::setCacheBackMiB(int v) { store("playback/cacheBackMiB", v, &Ap
 QString AppSettings::asrModel() const { return m_settings.value("asr/model", "base").toString(); }
 void AppSettings::setAsrModel(const QString &v) { store("asr/model", v, &AppSettings::asrModelChanged); }
 
+QString AppSettings::contextProvider() const
+{
+    // Context AI is a client only. An older "llama" value falls back to Gemini.
+    const QString stored = m_settings.value(QStringLiteral("contextAi/provider"), QStringLiteral("gemini")).toString();
+    return stored == u"openai" ? stored : QStringLiteral("gemini");
+}
+void AppSettings::setContextProvider(const QString &v)
+{
+    store("contextAi/provider", v, &AppSettings::contextProviderChanged);
+}
+
+QString AppSettings::contextPrompt() const
+{
+    const QString stored = m_settings.value("contextAi/prompt").toString();
+    return stored.isEmpty() ? ContextPrompt::defaultTemplate() : stored;
+}
+void AppSettings::setContextPrompt(const QString &v)
+{
+    store("contextAi/prompt", v, &AppSettings::contextPromptChanged);
+}
+void AppSettings::resetContextPrompt()
+{
+    setContextPrompt(ContextPrompt::defaultTemplate());
+}
+
+QString AppSettings::googleClientId() const { return m_settings.value("google/clientId").toString(); }
+void AppSettings::setGoogleClientId(const QString &v)
+{
+    store("google/clientId", v, &AppSettings::googleClientIdChanged);
+}
+
+QString AppSettings::googleClientSecret() const { return m_settings.value("google/clientSecret").toString(); }
+void AppSettings::setGoogleClientSecret(const QString &v)
+{
+    store("google/clientSecret", v, &AppSettings::googleClientSecretChanged);
+}
+
+QString AppSettings::googleEmail() const { return m_settings.value("google/email").toString(); }
+void AppSettings::setGoogleEmail(const QString &v) { store("google/email", v, &AppSettings::googleEmailChanged); }
+
+QString AppSettings::googleRefreshToken() const { return m_settings.value("google/refreshToken").toString(); }
+void AppSettings::setGoogleRefreshToken(const QString &v)
+{
+    store("google/refreshToken", v, &AppSettings::googleRefreshTokenChanged);
+}
+
+QString AppSettings::backupSchedule() const { return m_settings.value("backup/schedule", "off").toString(); }
+void AppSettings::setBackupSchedule(const QString &v)
+{
+    store("backup/schedule", v, &AppSettings::backupScheduleChanged);
+}
+
+QString AppSettings::lastBackupAt() const { return m_settings.value("backup/lastAt").toString(); }
+void AppSettings::setLastBackupAt(const QString &v) { store("backup/lastAt", v, &AppSettings::lastBackupAtChanged); }
+
+qint64 AppSettings::lastBackupBytes() const { return m_settings.value("backup/lastBytes", 0).toLongLong(); }
+void AppSettings::setLastBackupBytes(qint64 v) { store("backup/lastBytes", v, &AppSettings::lastBackupBytesChanged); }
+
+QString AppSettings::lastBackupFileId() const { return m_settings.value("backup/lastFileId").toString(); }
+void AppSettings::setLastBackupFileId(const QString &v)
+{
+    store("backup/lastFileId", v, &AppSettings::lastBackupFileIdChanged);
+}
+
 QStringList AppSettings::recent() const
 {
     return m_settings.value("recent").toStringList().mid(0, 5);
@@ -146,4 +212,48 @@ QString AppSettings::recentLabel(const QString &location) const
 QVariantList AppSettings::languages() const
 {
     return Languages::model();
+}
+
+QJsonObject AppSettings::exportJson() const
+{
+    QJsonObject object;
+    const QStringList keys = m_settings.allKeys();
+    for (const QString &key : keys)
+        object.insert(key, QJsonValue::fromVariant(m_settings.value(key)));
+    if (!object.contains(QStringLiteral("contextAi/prompt")))
+        object.insert(QStringLiteral("contextAi/prompt"), contextPrompt());
+    return object;
+}
+
+void AppSettings::importJson(const QJsonObject &object)
+{
+    for (auto it = object.begin(); it != object.end(); ++it)
+        m_settings.setValue(it.key(), it.value().toVariant());
+    emit studyLangChanged();
+    emit nativeLangChanged();
+    emit layoutChanged();
+    emit volumeChanged();
+    emit translationProviderChanged();
+    emit apiKeyChanged();
+    emit openaiBaseUrlChanged();
+    emit openaiModelChanged();
+    emit subtitleScaleChanged();
+    emit autoPlayWordAudioChanged();
+    emit hwdecChanged();
+    emit streamEngineChanged();
+    emit prefetchTranscriptChanged();
+    emit cacheForwardMiBChanged();
+    emit cacheBackMiBChanged();
+    emit asrModelChanged();
+    emit contextProviderChanged();
+    emit contextPromptChanged();
+    emit googleClientIdChanged();
+    emit googleClientSecretChanged();
+    emit googleEmailChanged();
+    emit googleRefreshTokenChanged();
+    emit backupScheduleChanged();
+    emit lastBackupAtChanged();
+    emit lastBackupBytesChanged();
+    emit lastBackupFileIdChanged();
+    emit recentChanged();
 }

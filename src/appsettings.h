@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonObject>
 #include <QObject>
 #include <QSettings>
 #include <QStringList>
@@ -35,6 +36,18 @@ class AppSettings : public QObject
     Q_PROPERTY(int cacheForwardMiB READ cacheForwardMiB WRITE setCacheForwardMiB NOTIFY cacheForwardMiBChanged)
     Q_PROPERTY(int cacheBackMiB READ cacheBackMiB WRITE setCacheBackMiB NOTIFY cacheBackMiBChanged)
     Q_PROPERTY(QString asrModel READ asrModel WRITE setAsrModel NOTIFY asrModelChanged)
+    Q_PROPERTY(QString contextProvider READ contextProvider WRITE setContextProvider NOTIFY contextProviderChanged)
+    Q_PROPERTY(QString contextPrompt READ contextPrompt WRITE setContextPrompt NOTIFY contextPromptChanged)
+    Q_PROPERTY(QString googleClientId READ googleClientId WRITE setGoogleClientId NOTIFY googleClientIdChanged)
+    Q_PROPERTY(
+        QString googleClientSecret READ googleClientSecret WRITE setGoogleClientSecret NOTIFY googleClientSecretChanged)
+    Q_PROPERTY(QString googleEmail READ googleEmail WRITE setGoogleEmail NOTIFY googleEmailChanged)
+    Q_PROPERTY(
+        QString googleRefreshToken READ googleRefreshToken WRITE setGoogleRefreshToken NOTIFY googleRefreshTokenChanged)
+    Q_PROPERTY(QString backupSchedule READ backupSchedule WRITE setBackupSchedule NOTIFY backupScheduleChanged)
+    Q_PROPERTY(QString lastBackupAt READ lastBackupAt WRITE setLastBackupAt NOTIFY lastBackupAtChanged)
+    Q_PROPERTY(qint64 lastBackupBytes READ lastBackupBytes WRITE setLastBackupBytes NOTIFY lastBackupBytesChanged)
+    Q_PROPERTY(QString lastBackupFileId READ lastBackupFileId WRITE setLastBackupFileId NOTIFY lastBackupFileIdChanged)
     Q_PROPERTY(QStringList recent READ recent NOTIFY recentChanged)
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)
 
@@ -77,6 +90,29 @@ public:
     void setCacheBackMiB(int v);
     QString asrModel() const;
     void setAsrModel(const QString &v);
+    QString contextProvider() const;
+    void setContextProvider(const QString &v);
+    QString contextPrompt() const;
+    void setContextPrompt(const QString &v);
+    Q_INVOKABLE void resetContextPrompt();
+    QString googleClientId() const;
+    void setGoogleClientId(const QString &v);
+    QString googleClientSecret() const;
+    void setGoogleClientSecret(const QString &v);
+    QString googleEmail() const;
+    void setGoogleEmail(const QString &v);
+    QString googleRefreshToken() const;
+    void setGoogleRefreshToken(const QString &v);
+    QString backupSchedule() const;
+    void setBackupSchedule(const QString &v);
+    QString lastBackupAt() const;
+    void setLastBackupAt(const QString &v);
+    qint64 lastBackupBytes() const;
+    void setLastBackupBytes(qint64 v);
+    QString lastBackupFileId() const;
+    void setLastBackupFileId(const QString &v);
+    QJsonObject exportJson() const;
+    void importJson(const QJsonObject &object);
     QStringList recent() const;
     QVariantList languages() const;
 
@@ -102,6 +138,16 @@ signals:
     void cacheForwardMiBChanged();
     void cacheBackMiBChanged();
     void asrModelChanged();
+    void contextProviderChanged();
+    void contextPromptChanged();
+    void googleClientIdChanged();
+    void googleClientSecretChanged();
+    void googleEmailChanged();
+    void googleRefreshTokenChanged();
+    void backupScheduleChanged();
+    void lastBackupAtChanged();
+    void lastBackupBytesChanged();
+    void lastBackupFileIdChanged();
     void recentChanged();
 
 private:

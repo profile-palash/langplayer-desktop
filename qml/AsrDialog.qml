@@ -16,6 +16,7 @@ Dialog {
     anchors.centerIn: parent
     width: Math.min(480, parent.width - 40)
     modal: true
+    Overlay.modal: ModalDim {}
     focus: true
     title: qsTr("Generate subtitles (local)")
     standardButtons: Dialog.Close

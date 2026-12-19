@@ -15,7 +15,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 option(LANGPLAYER_BUILD_TESTS "Build the test suite" ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network OpenGL Qml Quick QuickControls2 TextToSpeech Concurrent)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network OpenGL Qml Quick QuickControls2 TextToSpeech Concurrent Sql)
 find_package(Mpv 2.0 REQUIRED)
 find_package(ZLIB REQUIRED)
 include(Whisper)
@@ -41,6 +41,10 @@ set(langplayer_qml
   qml/CueStrip.qml
   qml/TranscriptPanel.qml
   qml/DictionaryPopup.qml
+  qml/ModalDim.qml
+  qml/HoverPause.qml
+  qml/LearningView.qml
+  qml/SignInDialog.qml
   qml/OpenSubtitlesDialog.qml
   qml/AsrDialog.qml
   qml/SettingsDialog.qml
@@ -57,8 +61,16 @@ qt_add_qml_module(langplayer_core
   VERSION 1.0
   OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/LangPlayer"
   SOURCES
+    src/apppaths.cpp src/apppaths.h
     src/appsettings.cpp src/appsettings.h
+    src/archive.cpp src/archive.h
     src/asr.cpp src/asr.h
+    src/backup.cpp src/backup.h
+    src/contextai.cpp src/contextai.h
+    src/contextprompt.cpp src/contextprompt.h
+    src/googleauth.cpp src/googleauth.h
+    src/learning.cpp src/learning.h
+    src/wordstore.cpp src/wordstore.h
     src/bytesource.cpp src/bytesource.h
     src/cuemodel.cpp src/cuemodel.h
     src/languages.cpp src/languages.h
@@ -80,7 +92,7 @@ qt_add_qml_module(langplayer_core
 target_include_directories(langplayer_core PUBLIC src)
 target_link_libraries(langplayer_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::OpenGL Qt6::Qml Qt6::Quick Qt6::QuickControls2
-  Qt6::TextToSpeech Qt6::Concurrent
+  Qt6::TextToSpeech Qt6::Concurrent Qt6::Sql
   Mpv::Mpv ZLIB::ZLIB whisper)
 target_compile_definitions(langplayer_core PUBLIC LANGPLAYER_VERSION="${PROJECT_VERSION}")
 if(MSVC)
@@ -116,7 +128,7 @@ endif()
 if(LANGPLAYER_BUILD_TESTS)
   enable_testing()
   find_package(Qt6 REQUIRED COMPONENTS Test)
-  foreach(name subtitles mkvtap httpsource session ui)
+  foreach(name subtitles mkvtap httpsource session ui words)
     qt_add_executable(tst_${name} tests/tst_${name}.cpp tests/mkvbuilder.h)
     target_include_directories(tst_${name} PRIVATE src tests)
     target_link_libraries(tst_${name} PRIVATE langplayer_core langplayer_coreplugin Qt6::Test)
@@ -133,6 +145,11 @@ install(TARGETS langplayer
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(UNIX AND NOT APPLE)
   install(FILES packaging/linux/langplayer.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES packaging/linux/io.github.profile_palash.LangPlayer.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES resources/langplayer.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+    RENAME io.github.profile_palash.LangPlayer.svg)
   install(FILES packaging/linux/io.github.profile_palash.LangPlayer.metainfo.xml
     DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
   install(FILES resources/langplayer.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)

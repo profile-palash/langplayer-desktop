@@ -2,16 +2,33 @@
 option(LANGPLAYER_FETCH_WHISPER "Download whisper.cpp when no system library is found" ON)
 
 find_path(WHISPER_INCLUDE_DIR whisper.h
-  PATHS /usr/include /usr/local/include
+  PATHS /usr/include /usr/local/include /app/include
   PATH_SUFFIXES whisper)
 find_library(WHISPER_LIBRARY NAMES whisper
-  PATHS /usr/lib /usr/local/lib /usr/lib64)
+  PATHS /usr/lib /usr/local/lib /usr/lib64 /app/lib)
 
 if(WHISPER_INCLUDE_DIR AND WHISPER_LIBRARY)
+  # Static libwhisper (Arch whisper-cpp) does not carry its ggml dependencies.
+  find_library(GGML_LIBRARY NAMES ggml PATHS /usr/lib /usr/local/lib /usr/lib64 /app/lib)
+  find_library(GGML_BASE_LIBRARY NAMES ggml-base PATHS /usr/lib /usr/local/lib /usr/lib64 /app/lib)
+  find_library(GGML_CPU_LIBRARY NAMES ggml-cpu PATHS /usr/lib /usr/local/lib /usr/lib64 /app/lib)
+  set(_whisper_deps)
+  foreach(_lib IN ITEMS GGML_LIBRARY GGML_BASE_LIBRARY GGML_CPU_LIBRARY)
+    if(${_lib})
+      list(APPEND _whisper_deps "${${_lib}}")
+    endif()
+  endforeach()
   add_library(whisper UNKNOWN IMPORTED)
   set_target_properties(whisper PROPERTIES
     IMPORTED_LOCATION "${WHISPER_LIBRARY}"
     INTERFACE_INCLUDE_DIRECTORIES "${WHISPER_INCLUDE_DIR}")
+  find_package(OpenMP)
+  if(OpenMP_CXX_FOUND)
+    list(APPEND _whisper_deps OpenMP::OpenMP_CXX)
+  endif()
+  if(_whisper_deps)
+    target_link_libraries(whisper INTERFACE ${_whisper_deps})
+  endif()
   message(STATUS "Using system whisper: ${WHISPER_LIBRARY}")
 elseif(LANGPLAYER_FETCH_WHISPER)
   include(FetchContent)

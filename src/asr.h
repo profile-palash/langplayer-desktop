@@ -91,8 +91,7 @@ private:
 
     void startDownload(const ModelInfo &info);
     void startTranscription(const QString &mediaPath, double startSeconds, double durationSeconds,
-                            const QString &language, const QString &modelFile, int audioTrackId,
-                            bool streaming);
+                            const QString &language, const QString &modelFile, int audioTrackId, bool streaming);
     void transcribeNextChunk();
     void runChunk(double chunkStart, double span);
     // Returns how many seconds from `from` are safely available (buffered or already played).
@@ -104,8 +103,7 @@ private:
     double skipCovered(double t) const;
     bool isCovered(double from, double to) const;
     void onPlayerSeekSettled();
-    CueList runWhisper(const QString &modelFile, const QVector<float> &pcm, double offsetSec,
-                       const QString &language);
+    CueList runWhisper(const QString &modelFile, const QVector<float> &pcm, double offsetSec, const QString &language);
     QVector<float> extractPcm(const QString &mediaPath, double startSec, double durationSec, int audioTrackId);
 
     struct Interval {
