@@ -19,6 +19,8 @@ ToolBar {
     signal openRequested()
     signal cycleLayoutRequested()
     signal settingsRequested()
+    signal learningRequested()
+    signal translateRequested()
     signal shortcutsRequested()
 
     Material.background: Theme.bg
@@ -157,10 +159,21 @@ ToolBar {
 
             IconButton {
                 iconName: "translate"
-                text: qsTr("Translate")
                 active: bar.session.translateEnabled
                 tip: qsTr("Show a translation under each subtitle (T)")
-                onClicked: bar.session.translateEnabled = !bar.session.translateEnabled
+                onClicked: bar.translateRequested()
+            }
+            IconButton {
+                iconName: "signal"
+                tip: {
+                    const provider = Settings.translationProvider === "gtx" ? qsTr("Channel 1")
+                                     : Settings.translationProvider === "mymemory" ? qsTr("Channel 2")
+                                     : Settings.translationProvider
+                    return GoogleAuth.signedIn
+                           ? qsTr("%1 · %2").arg(provider).arg(GoogleAuth.email)
+                           : qsTr("%1 · not signed in").arg(provider)
+                }
+                onClicked: bar.settingsRequested()
             }
             IconButton {
                 iconName: "layout"
@@ -169,9 +182,9 @@ ToolBar {
                 onClicked: bar.cycleLayoutRequested()
             }
             IconButton {
-                iconName: "folder"
-                tip: qsTr("Open a video (Ctrl+O)")
-                onClicked: bar.openRequested()
+                iconName: "school"
+                tip: qsTr("Learning")
+                onClicked: bar.learningRequested()
             }
             IconButton {
                 iconName: "keyboard"

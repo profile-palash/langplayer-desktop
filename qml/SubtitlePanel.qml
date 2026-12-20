@@ -11,7 +11,12 @@ Item {
     property Session session
     property bool subtitlesVisible: true
 
-    signal wordClicked(string word, point scenePos)
+    signal wordClicked(string word, point scenePos, int cueIndex)
+
+    HoverPause {
+        id: hoverPause
+        player: panel.session ? panel.session.player : null
+    }
 
     implicitHeight: Math.round(132 * Math.max(1, Settings.subtitleScale))
 
@@ -45,7 +50,8 @@ Item {
                     color: Theme.text
                     font.pixelSize: Math.round(24 * Settings.subtitleScale)
                     horizontalAlignment: Text.AlignHCenter
-                    onWordClicked: (word, pos) => panel.wordClicked(word, pos)
+                    onWordClicked: (word, pos) => panel.wordClicked(word, pos, panel.session.activeIndex)
+                    onTextHoverChanged: inside => hoverPause.setInside(inside)
                 }
                 Label {
                     Layout.fillWidth: true

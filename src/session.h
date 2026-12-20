@@ -1,6 +1,7 @@
 #pragma once
 
 #include "asr.h"
+#include "contextai.h"
 #include "cuemodel.h"
 #include "mpvitem.h"
 #include "opensubtitles.h"
@@ -40,6 +41,10 @@ class Session : public QObject
     Q_PROPERTY(MpvItem *player READ player WRITE setPlayer NOTIFY playerChanged)
     Q_PROPERTY(CueModel *cues READ cues CONSTANT)
     Q_PROPERTY(WordLookup *lookup READ lookup CONSTANT)
+    Q_PROPERTY(ContextAi *contextAi READ contextAi CONSTANT)
+    Q_PROPERTY(bool dictionaryOpen READ dictionaryOpen NOTIFY dictionaryOpenChanged)
+    Q_PROPERTY(bool wordSaved READ wordSaved NOTIFY wordSavedChanged)
+    Q_PROPERTY(QStringList contextLines READ contextLines NOTIFY contextLinesChanged)
     Q_PROPERTY(OpenSubtitlesClient *openSubtitles READ openSubtitles CONSTANT)
     Q_PROPERTY(AsrEngine *asr READ asr CONSTANT)
     Q_PROPERTY(bool hasMedia READ hasMedia NOTIFY mediaChanged)
@@ -69,6 +74,10 @@ public:
     void setPlayer(MpvItem *player);
     CueModel *cues() { return &m_cueModel; }
     WordLookup *lookup() { return &m_lookup; }
+    ContextAi *contextAi() { return &m_context; }
+    bool dictionaryOpen() const { return m_dictionaryOpen; }
+    bool wordSaved() const { return m_wordSaved; }
+    QStringList contextLines() const { return m_contextLines; }
     OpenSubtitlesClient *openSubtitles() { return &m_openSubtitles; }
     AsrEngine *asr() { return &m_asr; }
     bool hasMedia() const { return m_hasMedia; }
@@ -115,7 +124,10 @@ public:
     Q_INVOKABLE int cueIndexAt(double mediaMs) const;
     Q_INVOKABLE QString wordHtml(const QString &text, int hoveredIndex, const QColor &color) const;
     Q_INVOKABLE QString wordAt(const QString &text, int index) const;
-    Q_INVOKABLE void lookupWord(const QString &word);
+    // cueIndex < 0 uses the active subtitle. The clicked cue is line 3 of the context window.
+    Q_INVOKABLE void lookupWord(const QString &word, int cueIndex = -1);
+    Q_INVOKABLE void closeDictionary();
+    Q_INVOKABLE void saveCurrentWord();
     Q_INVOKABLE QString formatTime(double seconds) const;
     // Progressive local ASR from the current playhead (or 0 near the start).
     // audioTrackId is mpv's aid; 0 means the currently selected / default track.
@@ -136,6 +148,9 @@ signals:
     void syncOffsetMsChanged();
     void tracksChanged();
     void subtitleStatusChanged();
+    void dictionaryOpenChanged();
+    void wordSavedChanged();
+    void contextLinesChanged();
     // A short message for the on-screen display.
     void osd(const QString &message);
     // Media time to seek to, for tests and anything without a player.
@@ -183,6 +198,7 @@ private:
     CueModel m_cueModel;
     TranslationService m_translation;
     WordLookup m_lookup;
+    ContextAi m_context;
     OpenSubtitlesClient m_openSubtitles;
     AsrEngine m_asr;
     int m_asrExternalIndex = -1;
@@ -222,4 +238,11 @@ private:
     bool m_translateEnabled = false;
     bool m_autoPause = false;
     int m_syncOffsetMs = 0;
+    bool m_dictionaryOpen = false;
+    bool m_wordSaved = false;
+    qint64 m_savedId = -1;
+    QStringList m_contextLines;
+    int m_contextCue = -1;
+
+    void rememberSavedDetails();
 };

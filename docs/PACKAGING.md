@@ -73,8 +73,29 @@ package, copy it, set `sha256sums` (`updpkgsums`), and generate `.SRCINFO`
 Runtime dependencies: Qt 6 Base, Qt 6 Declarative (the QtQuick, Controls, Layouts, Shapes and
 Dialogs QML modules), libmpv, zlib. Recommend the Qt Wayland plugin.
 
-A Flatpak would be welcome. It needs the KDE runtime (6.8+) and an mpv module; the app ID is
-`io.github.profile_palash.LangPlayer`.
+## Linux: Flatpak
+
+The manifest is `packaging/linux/io.github.profile_palash.LangPlayer.yml`. It pins the KDE 6.8
+runtime and builds libass, FFmpeg 7.1, libmpv 0.39, whisper.cpp 1.7.5 and
+LangPlayer. The sandbox can open videos through the file portal, use the GPU (`--device=dri`),
+play audio (`--socket=pulseaudio`) and download models (`--share=network`). It does not get blanket
+access to the home directory.
+
+Saved words, downloaded models and backup scratch files use `QStandardPaths::AppDataLocation`.
+Inside Flatpak that is `~/.var/app/io.github.profile_palash.LangPlayer/data`, so an update does not
+wipe them.
+
+```sh
+flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install --user -y flathub org.kde.Platform//6.8 org.kde.Sdk//6.8
+packaging/linux/flatpak.sh
+flatpak install --user build-flatpak/LangPlayer.flatpak
+```
+
+A Google Cloud OAuth desktop client is not baked into the package. Add the client ID under
+Settings → Google account, or set `LANGPLAYER_GOOGLE_CLIENT_ID` (and optionally
+`LANGPLAYER_GOOGLE_CLIENT_SECRET`) in the environment. Publishing on Flathub still needs a review
+of this manifest; the app ID is `io.github.profile_palash.LangPlayer`.
 
 ## Windows
 

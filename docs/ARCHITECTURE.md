@@ -63,6 +63,11 @@ flowchart LR
 | `src/randomreader.*` | Random-access reads for the scanner (file or parallel HTTP Range requests) |
 | `src/translation.*` | `TranslationService` (line translation, caching), `WordLookup` (dictionary card) |
 | `src/appsettings.*` | `AppSettings` (QML singleton `Settings`), stored with `QSettings` |
+| `src/wordstore.*` | Saved words in SQLite (`QStandardPaths::AppDataLocation`) |
+| `src/contextai.*` | Context AI client (Gemini or an OpenAI-compatible API) |
+| `src/googleauth.*` | Shared Google OAuth session (email + Drive `appDataFolder`) |
+| `src/backup.*` | Scheduled Drive backups of the database, settings and prompt |
+| `src/learning.*` | Four-pair matching game over saved words |
 | `src/languages.*` | The language list and ISO 639-1 / 639-2 matching |
 | `qml/` | The interface. `Main.qml` is the window and holds every keyboard shortcut. |
 | `tests/` | Qt Test programs; `mkvbuilder.h` writes Matroska files, `rangeserver.h` is an HTTP server |

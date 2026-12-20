@@ -1,6 +1,7 @@
 #include "translation.h"
 
 #include "appsettings.h"
+#include "googleauth.h"
 #include "languages.h"
 
 #include <QDir>
@@ -89,6 +90,19 @@ QUrl TranslationService::endpoint(const QString &real) const
     return url;
 }
 
+QUrl TranslationService::myMemoryRequestUrl(const QString &query, const QString &from, const QString &to,
+                                            const QString &email)
+{
+    QUrl url(QStringLiteral("https://api.mymemory.translated.net/get"));
+    QList<std::pair<QString, QString>> fields{{QStringLiteral("q"), query},
+                                              {QStringLiteral("langpair"), from + u'|' + to}};
+    // Signed out: the query is exactly q and langpair. `de` is only added for a signed-in email.
+    if (!email.trimmed().isEmpty())
+        fields.append({QStringLiteral("de"), email.trimmed()});
+    url.setQuery(QString::fromLatin1(formEncode(fields)));
+    return url;
+}
+
 QString TranslationService::deeplLanguage(const QString &code, bool target)
 {
     const QString base = code.section(u'-', 0, 0).toUpper();
@@ -151,9 +165,8 @@ QStringList TranslationService::parseNumbered(const QString &body, int expected)
 void TranslationService::translate(const QString &input, const QString &from, const QString &to, QObject *context,
                                    TranslateCallback callback)
 {
-    translateMany({input}, from, to, context, [callback](const QStringList &results, const QString &error) {
-        callback(results.value(0), error);
-    });
+    translateMany({input}, from, to, context,
+                  [callback](const QStringList &results, const QString &error) { callback(results.value(0), error); });
 }
 
 void TranslationService::translateMany(const QStringList &texts, const QString &from, const QString &to,
@@ -184,8 +197,12 @@ void TranslationService::translateMany(const QStringList &texts, const QString &
     const QString apiKey = settings->apiKey().trimmed();
     const bool needsKey = provider == u"gemini" || provider == u"openai" || provider == u"deepl";
     if (needsKey && apiKey.isEmpty()) {
-        deliver(QStringList(trimmed.size(), QString()),
-                tr("This translation provider needs an API key (Settings)."));
+        deliver(QStringList(trimmed.size(), QString()), tr("This translation provider needs an API key (Settings)."));
+        return;
+    }
+    // Channel 1 (Google Translate free) and Channel 2 (MyMemory) stay off until Google sign-in.
+    if ((provider == u"gtx" || provider == u"mymemory") && !GoogleAuth::instance()->signedIn()) {
+        deliver(QStringList(trimmed.size(), QString()), tr("Sign in with Google to use this translation channel."));
         return;
     }
 
@@ -312,8 +329,11 @@ void TranslationService::dispatch(Job job)
 
     if (provider == u"mymemory") {
         // Keep GET under ~500 bytes: one short batch payload.
-        QUrl url = endpoint(QStringLiteral("https://api.mymemory.translated.net/get"));
-        url.setQuery(QString::fromLatin1(formEncode({{"q", numbered}, {"langpair", from + u'|' + to}})));
+        // `de` is the signed-in email. Signed out (or Channel 1) never sends it.
+        const QString email = GoogleAuth::instance()->signedIn() ? GoogleAuth::instance()->email() : QString();
+        QUrl url = myMemoryRequestUrl(numbered, from, to, email);
+        if (!m_baseOverride.isEmpty())
+            url = endpoint(url.toString());
         reply = m_nam.get(QNetworkRequest(url));
         parse = [this, n = texts.size()](const QJsonDocument &d) {
             const QString raw = d.object().value("responseData").toObject().value("translatedText").toString();
@@ -356,22 +376,16 @@ void TranslationService::dispatch(Job job)
             {"messages",
              QJsonArray{
                  QJsonObject{{"role", "system"},
-                             {"content",
-                              QStringLiteral("Translate numbered lines from %1 to %2. "
-                                             "Reply with the same numbering only.")
-                                  .arg(Languages::displayName(from), Languages::displayName(to))}},
+                             {"content", QStringLiteral("Translate numbered lines from %1 to %2. "
+                                                        "Reply with the same numbering only.")
+                                             .arg(Languages::displayName(from), Languages::displayName(to))}},
                  QJsonObject{{"role", "user"}, {"content", numbered}},
              }},
         };
         reply = m_nam.post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
         parse = [this, n = texts.size()](const QJsonDocument &d) {
-            const QString raw = d.object()["choices"]
-                                    .toArray()
-                                    .at(0)
-                                    .toObject()["message"]
-                                    .toObject()["content"]
-                                    .toString()
-                                    .trimmed();
+            const QString raw =
+                d.object()["choices"].toArray().at(0).toObject()["message"].toObject()["content"].toString().trimmed();
             return parseNumbered(raw, n);
         };
     } else if (provider == u"deepl") {
@@ -411,10 +425,9 @@ void TranslationService::dispatch(Job job)
         const QByteArray body = reply->readAll();
         const QJsonDocument doc = QJsonDocument::fromJson(body);
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status == 429
-            || (reply->error() != QNetworkReply::NoError
-                && (reply->errorString().contains(QStringLiteral("429"))
-                    || body.contains("Too Many Requests")))) {
+        if (status == 429 ||
+            (reply->error() != QNetworkReply::NoError &&
+             (reply->errorString().contains(QStringLiteral("429")) || body.contains("Too Many Requests")))) {
             int retryAfter = 0;
             const QByteArray ra = reply->rawHeader("Retry-After");
             if (!ra.isEmpty())
@@ -712,6 +725,25 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
         emit changed();
         emit pronunciationReady();
     });
+}
+
+QString WordLookup::definitionText() const
+{
+    QStringList blocks;
+    for (const QVariant &value : m_entries) {
+        const QVariantMap map = value.toMap();
+        const QString pos = map.value(QStringLiteral("pos")).toString();
+        const QStringList defs = map.value(QStringLiteral("defs")).toStringList();
+        QString block = pos;
+        for (int i = 0; i < defs.size(); ++i) {
+            if (!block.isEmpty())
+                block += u'\n';
+            block += QString::number(i + 1) + QStringLiteral(". ") + defs.at(i);
+        }
+        if (!block.isEmpty())
+            blocks << block;
+    }
+    return blocks.join(QStringLiteral("\n"));
 }
 
 QString WordLookup::wiktionaryUrl() const

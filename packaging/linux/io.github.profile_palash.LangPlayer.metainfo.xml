@@ -16,14 +16,15 @@
     </p>
     <ul>
       <li>Previous, repeat and next subtitle with A, S and D; pause after each line with Q</li>
-      <li>Click any word for a translation and dictionary definitions</li>
+      <li>Click any word for a translation, dictionary definitions and a short context explanation</li>
+      <li>Save words locally and review them in a matching game</li>
       <li>Full transcript of embedded MKV subtitles, even while streaming over HTTP</li>
       <li>Line-by-line translation with free or API-key providers</li>
       <li>External .srt, .vtt and .ass files, and subtitle delay with Z and X</li>
       <li>Clean, Study and Cinema layouts, mpv-style keyboard shortcuts</li>
     </ul>
   </description>
-  <launchable type="desktop-id">langplayer.desktop</launchable>
+  <launchable type="desktop-id">io.github.profile_palash.LangPlayer.desktop</launchable>
   <url type="homepage">https://github.com/profile-palash/langplayer-desktop</url>
   <url type="bugtracker">https://github.com/profile-palash/langplayer-desktop/issues</url>
   <screenshots>

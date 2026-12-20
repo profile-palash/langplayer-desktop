@@ -98,9 +98,27 @@ jobs:
             build-windows/LangPlayer-*-windows-x64.zip
             build-windows/LangPlayer-*-windows-x64-setup.exe
 
+  flatpak:
+    name: Linux Flatpak
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.8
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: LangPlayer.flatpak
+          manifest-path: packaging/linux/io.github.profile_palash.LangPlayer.yml
+          cache-key: flatpak-kde-6.8
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak
+          path: LangPlayer.flatpak
+
   publish:
     name: Draft release
-    needs: [appimage, macos, windows]
+    needs: [appimage, macos, windows, flatpak]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     steps:

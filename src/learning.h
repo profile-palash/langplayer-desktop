@@ -1,0 +1,155 @@
+#pragma once
+
+#include "wordstore.h"
+
+#include <QObject>
+#include <QtQml/qqmlregistration.h>
+#include <QVariantList>
+#include <QVariantMap>
+
+// Learning screen model: a four-pair match round, a four-card recall round, and the saved-word
+// library the list pages read. Match meanings follow the selected source (mixed prefers the
+// Context AI text, then the dictionary). Recall always prefers Context AI, then the dictionary.
+class LearningGame : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QString range READ range WRITE setRange NOTIFY changed)
+    Q_PROPERTY(QString meaningSource READ meaningSource WRITE setMeaningSource NOTIFY changed)
+    Q_PROPERTY(int poolCount READ poolCount NOTIFY changed)
+    Q_PROPERTY(int totalSaved READ totalSaved NOTIFY changed)
+    Q_PROPERTY(int countNew READ countNew NOTIFY changed)
+    Q_PROPERTY(int countLearning READ countLearning NOTIFY changed)
+    Q_PROPERTY(int countMastered READ countMastered NOTIFY changed)
+    Q_PROPERTY(bool matchReady READ matchReady NOTIFY changed)
+    Q_PROPERTY(bool recallReady READ recallReady NOTIFY changed)
+    Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
+    Q_PROPERTY(bool roundActive READ roundActive NOTIFY changed)
+    Q_PROPERTY(bool roundComplete READ roundComplete NOTIFY changed)
+    Q_PROPERTY(int roundNumber READ roundNumber NOTIFY changed)
+    Q_PROPERTY(int pairedCount READ pairedCount NOTIFY changed)
+    Q_PROPERTY(int score READ score NOTIFY changed)
+    Q_PROPERTY(int streak READ streak NOTIFY changed)
+    Q_PROPERTY(int attempts READ attempts NOTIFY changed)
+    Q_PROPERTY(double accuracy READ accuracy NOTIFY changed)
+    Q_PROPERTY(QVariantList words READ words NOTIFY changed)
+    Q_PROPERTY(QVariantList meanings READ meanings NOTIFY changed)
+    Q_PROPERTY(qint64 selectedWordId READ selectedWordId NOTIFY changed)
+    Q_PROPERTY(bool wrongFlash READ wrongFlash NOTIFY changed)
+    Q_PROPERTY(qint64 wrongWordId READ wrongWordId NOTIFY changed)
+    Q_PROPERTY(qint64 wrongMeaningId READ wrongMeaningId NOTIFY changed)
+    Q_PROPERTY(int lastPoints READ lastPoints NOTIFY changed)
+    Q_PROPERTY(QVariantList library READ library NOTIFY changed)
+    Q_PROPERTY(bool recallActive READ recallActive NOTIFY changed)
+    Q_PROPERTY(bool recallComplete READ recallComplete NOTIFY changed)
+    Q_PROPERTY(bool recallRevealed READ recallRevealed NOTIFY changed)
+    Q_PROPERTY(int recallIndex READ recallIndex NOTIFY changed)
+    Q_PROPERTY(int recallCount READ recallCount NOTIFY changed)
+    Q_PROPERTY(int recallPick READ recallPick NOTIFY changed)
+    Q_PROPERTY(QVariantMap recallCard READ recallCard NOTIFY changed)
+    Q_PROPERTY(QVariantList recallChoices READ recallChoices NOTIFY changed)
+
+public:
+    explicit LearningGame(QObject *parent = nullptr);
+
+    QString range() const { return m_range; }
+    void setRange(const QString &range);
+    QString meaningSource() const { return m_meaningSource; }
+    void setMeaningSource(const QString &source);
+
+    int poolCount() const { return m_pool; }
+    int totalSaved() const { return m_total; }
+    int countNew() const { return m_new; }
+    int countLearning() const { return m_learning; }
+    int countMastered() const { return m_mastered; }
+    bool matchReady() const { return m_matchReady; }
+    bool recallReady() const { return m_recallReady; }
+    bool canStart() const { return m_matchReady; }
+    bool roundActive() const { return m_roundActive; }
+    bool roundComplete() const { return m_roundComplete; }
+    int roundNumber() const { return m_roundNumber; }
+    int pairedCount() const;
+    int score() const { return m_score; }
+    int streak() const { return m_streak; }
+    int attempts() const { return m_attempts; }
+    double accuracy() const;
+    QVariantList words() const { return m_words; }
+    QVariantList meanings() const { return m_meanings; }
+    qint64 selectedWordId() const { return m_selectedWord; }
+    bool wrongFlash() const { return m_wrongFlash; }
+    qint64 wrongWordId() const { return m_wrongWord; }
+    qint64 wrongMeaningId() const { return m_wrongMeaning; }
+    int lastPoints() const { return m_lastPoints; }
+    QVariantList library() const { return m_library; }
+
+    bool recallActive() const { return m_recallActive; }
+    bool recallComplete() const { return m_recallComplete; }
+    bool recallRevealed() const { return m_recallRevealed; }
+    int recallIndex() const { return m_recallIndex; }
+    int recallCount() const { return int(m_recallDeck.size()); }
+    int recallPick() const { return m_recallPick; }
+    QVariantMap recallCard() const;
+    QVariantList recallChoices() const { return m_choices; }
+
+    Q_INVOKABLE void reload();
+    Q_INVOKABLE void startRound();
+    Q_INVOKABLE void nextRound();
+    Q_INVOKABLE void selectWord(qint64 id);
+    Q_INVOKABLE void selectMeaning(qint64 id);
+    Q_INVOKABLE void dropWord(qint64 wordId, qint64 meaningId);
+    Q_INVOKABLE void startRecall();
+    Q_INVOKABLE void pickRecall(int index);
+    Q_INVOKABLE void confirmRecall();
+    Q_INVOKABLE void nextRecallRound();
+
+signals:
+    void changed();
+
+private:
+    void refreshCounts();
+    void refreshLibrary();
+    void syncLive();
+    void clearMatch();
+    void clearRecall();
+    void deal(const QList<qint64> &avoid);
+    void evaluate(qint64 wordId, qint64 meaningId);
+    void buildChoices();
+    QList<WordStore::Row> eligibleRows(const QString &mode) const;
+    QVariantMap toVariant(const WordStore::Row &row) const;
+
+    QString m_range = QStringLiteral("all");
+    QString m_meaningSource = QStringLiteral("mixed");
+    int m_pool = 0;
+    int m_total = 0;
+    int m_new = 0;
+    int m_learning = 0;
+    int m_mastered = 0;
+    bool m_matchReady = false;
+    bool m_recallReady = false;
+    bool m_roundActive = false;
+    bool m_roundComplete = false;
+    int m_roundNumber = 0;
+    int m_score = 0;
+    int m_streak = 0;
+    int m_attempts = 0;
+    int m_correct = 0;
+    int m_lastPoints = 0;
+    bool m_wrongFlash = false;
+    qint64 m_selectedWord = -1;
+    qint64 m_wrongWord = -1;
+    qint64 m_wrongMeaning = -1;
+    QVariantList m_words;
+    QVariantList m_meanings;
+    QVariantList m_library;
+    QList<qint64> m_lastIds;
+
+    bool m_recallActive = false;
+    bool m_recallComplete = false;
+    bool m_recallRevealed = false;
+    int m_recallIndex = 0;
+    int m_recallPick = -1;
+    int m_recallToken = 0;
+    QList<WordStore::Row> m_recallDeck;
+    QVariantList m_choices;
+    QList<qint64> m_recallLastIds;
+};

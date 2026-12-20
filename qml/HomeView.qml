@@ -139,14 +139,4 @@ Item {
         }
     }
 
-    Label {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 14
-        color: Theme.muted
-        font.pixelSize: 11
-        text: (home.player && home.player.mpvVersion.length > 0 ? home.player.mpvVersion : qsTr("mpv unavailable"))
-              + "  ·  " + qsTr("hardware decoding: %1").arg(Settings.hwdec)
-              + "  ·  LangPlayer " + Qt.application.version
-    }
 }

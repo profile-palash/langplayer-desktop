@@ -26,7 +26,9 @@ ApplicationWindow {
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     readonly property bool playerKeys: appSession.hasMedia && !typing && !settingsDialog.opened
                                        && !openSubtitlesDialog.opened && !asrDialog.opened
+                                       && !signInDialog.opened && !learningOpen
     property bool subtitlesVisible: true
+    property bool learningOpen: false
     property bool hadMedia: false
     readonly property var layouts: ["clean", "study", "cinema"]
     readonly property var speeds: [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
@@ -93,9 +95,34 @@ ApplicationWindow {
         playerView.showOsd(subtitlesVisible ? qsTr("Subtitles visible") : qsTr("Subtitles hidden"))
     }
 
-    function openWord(word, scenePos) {
+    function openWord(word, scenePos, cueIndex) {
         if (word.length > 0)
-            dictionary.openAt(word, scenePos)
+            dictionary.openAt(word, scenePos, cueIndex === undefined ? -1 : cueIndex)
+    }
+
+    function freeChannelNeedsSignIn() {
+        const provider = Settings.translationProvider
+        return (provider === "gtx" || provider === "mymemory") && !GoogleAuth.signedIn
+    }
+
+    function toggleTranslate() {
+        if (!appSession.translateEnabled && freeChannelNeedsSignIn()) {
+            signInDialog.ask("translate", Settings.translationProvider)
+            return
+        }
+        appSession.translateEnabled = !appSession.translateEnabled
+        playerView.showOsd(appSession.translateEnabled ? qsTr("Translation on") : qsTr("Translation off"))
+    }
+
+    function applySignIn(purpose, key) {
+        if (purpose === "provider" && key.length > 0)
+            Settings.translationProvider = key
+        else if (purpose === "translate")
+            appSession.translateEnabled = true
+        else if (purpose === "backup-schedule" && key.length > 0)
+            Settings.backupSchedule = key
+        else if (purpose === "backup")
+            BackupService.backupNow()
     }
 
     // Popups opened while studying close when playback continues, so Space / A / S / D stay on the
@@ -104,6 +131,26 @@ ApplicationWindow {
         dictionary.close()
         shortcuts.close()
         openSubtitlesDialog.close()
+    }
+
+    // Logo and Ctrl+W always land on the file-input home view.
+    function goHome() {
+        dismissStudyPopups()
+        learningOpen = false
+        if (appSession.hasMedia)
+            appSession.close()
+        else
+            homeView.focusLinkField()
+    }
+
+    onLearningOpenChanged: {
+        if (learningOpen)
+            return
+        // A hidden search field would keep keyboard focus and swallow player shortcuts.
+        if (appSession.hasMedia)
+            playerView.forceActiveFocus()
+        else
+            homeView.focusLinkField()
     }
 
     Connections {
@@ -115,19 +162,23 @@ ApplicationWindow {
     }
 
     header: TopBar {
-        visible: !window.fullscreen
+        visible: !window.fullscreen && !window.learningOpen
+        // Learning is its own full-window screen; a hidden header must not keep a gap.
+        height: window.learningOpen ? 0 : implicitHeight
         session: appSession
-        onHomeRequested: appSession.close()
+        onHomeRequested: window.goHome()
         onOpenRequested: videoDialog.open()
         onCycleLayoutRequested: window.cycleLayout()
         onSettingsRequested: settingsDialog.open()
+        onLearningRequested: window.learningOpen = !window.learningOpen
+        onTranslateRequested: window.toggleTranslate()
         onShortcutsRequested: shortcuts.open()
     }
 
     HomeView {
         id: homeView
         anchors.fill: parent
-        visible: !appSession.hasMedia
+        visible: !appSession.hasMedia && !window.learningOpen
         session: appSession
         player: window.player
         onOpenFileRequested: videoDialog.open()
@@ -136,11 +187,11 @@ ApplicationWindow {
     PlayerView {
         id: playerView
         anchors.fill: parent
-        visible: appSession.hasMedia
+        visible: appSession.hasMedia && !window.learningOpen
         session: appSession
         fullscreen: window.fullscreen
         subtitlesVisible: window.subtitlesVisible
-        onWordClicked: (word, pos) => window.openWord(word, pos)
+        onWordClicked: (word, pos, cue) => window.openWord(word, pos, cue)
         onToggleFullscreenRequested: window.toggleFullscreen()
         onLoadSubtitleRequested: subtitleDialog.open()
         onOpenSubtitlesRequested: openSubtitlesDialog.open()
@@ -161,6 +212,14 @@ ApplicationWindow {
         }
     }
 
+    LearningView {
+        id: learningView
+        anchors.fill: parent
+        visible: window.learningOpen
+        session: appSession
+        onBackRequested: window.learningOpen = false
+    }
+
     DictionaryPopup {
         id: dictionary
         session: appSession
@@ -171,6 +230,12 @@ ApplicationWindow {
         id: settingsDialog
         session: appSession
         onShortcutsRequested: shortcuts.open()
+        onSignInRequested: (purpose, key) => signInDialog.ask(purpose, key)
+    }
+
+    SignInDialog {
+        id: signInDialog
+        onAcceptedSignIn: window.applySignIn(purpose, pendingKey)
     }
 
     ShortcutsOverlay {
@@ -264,10 +329,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "T"
         enabled: window.playerKeys
-        onActivated: {
-            appSession.translateEnabled = !appSession.translateEnabled
-            playerView.showOsd(appSession.translateEnabled ? qsTr("Translation on") : qsTr("Translation off"))
-        }
+        onActivated: window.toggleTranslate()
     }
     Shortcut { sequence: "Z"; enabled: window.playerKeys; onActivated: appSession.adjustSync(-100) }
     Shortcut { sequence: "X"; enabled: window.playerKeys; onActivated: appSession.adjustSync(100) }
@@ -296,18 +358,16 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         enabled: window.fullscreen && !dictionary.opened && !settingsDialog.opened && !shortcuts.opened
-                 && !openSubtitlesDialog.opened && !asrDialog.opened
+                 && !openSubtitlesDialog.opened && !asrDialog.opened && !signInDialog.opened
+                 && !window.learningOpen
         onActivated: window.showNormal()
     }
     Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; onActivated: videoDialog.open() }
     Shortcut {
         sequence: "Ctrl+W"
         context: Qt.ApplicationShortcut
-        enabled: appSession.hasMedia
-        onActivated: {
-            window.dismissStudyPopups()
-            appSession.close()
-        }
+        enabled: appSession.hasMedia || window.learningOpen
+        onActivated: window.goHome()
     }
     Shortcut { sequence: "Ctrl+,"; context: Qt.ApplicationShortcut; onActivated: settingsDialog.open() }
     Shortcut { sequences: ["?", "F1"]; enabled: !window.typing; onActivated: shortcuts.open() }

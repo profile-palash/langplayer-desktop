@@ -37,6 +37,14 @@ cd "$work"
 "$tools/linuxdeploy" --appdir AppDir \
   --desktop-file "$root/packaging/linux/langplayer.desktop" \
   --icon-file "$root/resources/langplayer.svg" \
-  --plugin qt --output appimage
+  --plugin qt
+
+# Saved words need QSQLITE. Drop the other Qt SQL drivers so the AppImage does not depend on ODBC or Postgres.
+while IFS= read -r -d '' dir; do
+  find "$dir" -type f \( -name 'libqsqlodbc*' -o -name 'libqsqlpsql*' -o -name 'libqsqlmimer*' \
+    -o -name 'libqsqlmysql*' -o -name 'libqsqloci*' -o -name 'libqsqlibase*' \) -delete
+done < <(find "$work/AppDir" -type d -name sqldrivers -print0)
+
+"$tools/linuxdeploy" --appdir AppDir --output appimage
 
 echo "Built: $(ls "$work"/LangPlayer-*.AppImage)"

@@ -11,14 +11,37 @@ Popup {
     property Session session
     property var player
     readonly property WordLookup lookup: session ? session.lookup : null
+    readonly property ContextAi contextAi: session ? session.contextAi : null
 
-    function openAt(word, scenePos) {
-        session.lookupWord(word)
-        const p = Overlay.overlay
-        x = Math.max(8, Math.min(p.width - width - 8, scenePos.x - width / 2))
-        const below = scenePos.y + 18
-        y = below + 300 < p.height ? below : Math.max(8, scenePos.y - 18 - Math.min(implicitHeight, 360))
+    property point anchorPos
+
+    function openAt(word, scenePos, cueIndex) {
+        anchorPos = scenePos
+        session.lookupWord(word, cueIndex === undefined ? -1 : cueIndex)
+        place()
         open()
+        Qt.callLater(place)
+    }
+
+    // Keep the card on screen. Clicked words sit on the bottom subtitle, so open upward when
+    // there is no room below. Height follows the text until it hits the screen, then the body scrolls.
+    function place() {
+        const p = Overlay.overlay
+        if (!p)
+            return
+        const margin = 8
+        width = Math.min(420, p.width - margin * 2)
+        const natural = column.implicitHeight + topPadding + bottomPadding
+        height = Math.max(160, Math.min(natural, p.height - margin * 2))
+        x = Math.max(margin, Math.min(p.width - width - margin, anchorPos.x - width / 2))
+        const below = anchorPos.y + 14
+        const above = anchorPos.y - 14 - height
+        if (below + height <= p.height - margin)
+            y = below
+        else if (above >= margin)
+            y = above
+        else
+            y = margin
     }
 
     function playAudio() {
@@ -27,11 +50,11 @@ Popup {
     }
 
     parent: Overlay.overlay
-    width: 360
-    height: Math.min(implicitHeight, 420)
+    width: 420
     padding: 16
     modal: false
     focus: true
+    clip: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     // Playback keys (Space/K/A/S/D) live only in Main as ApplicationShortcuts so they are not
     // ambiguous while this popup has focus.
@@ -42,37 +65,59 @@ Popup {
         border.color: Theme.border
     }
 
+    onClosed: {
+        if (popup.session)
+            popup.session.closeDictionary()
+    }
+
     Connections {
         target: popup.lookup
+        function onChanged() { if (popup.opened) Qt.callLater(popup.place) }
         function onPronunciationReady() {
             if (popup.opened && Settings.autoPlayWordAudio)
                 popup.playAudio()
         }
     }
 
+    Connections {
+        target: popup.contextAi
+        function onChanged() { if (popup.opened) Qt.callLater(popup.place) }
+    }
+
     contentItem: ColumnLayout {
+        id: column
         spacing: 8
 
+        Label {
+            Layout.fillWidth: true
+            text: popup.lookup ? popup.lookup.word : ""
+            font.pixelSize: 22
+            font.bold: true
+            color: Theme.cyan
+            wrapMode: Text.Wrap
+        }
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
-            ColumnLayout {
+            Label {
                 Layout.fillWidth: true
-                spacing: 0
-                Label {
-                    Layout.fillWidth: true
-                    text: popup.lookup ? popup.lookup.word : ""
-                    font.pixelSize: 22
-                    font.bold: true
-                    color: Theme.cyan
-                    elide: Text.ElideRight
-                }
-                Label {
-                    visible: text.length > 0
-                    text: popup.lookup ? popup.lookup.phonetic : ""
-                    color: Theme.muted
-                    font.family: Theme.mono
-                }
+                visible: text.length > 0
+                text: popup.lookup ? popup.lookup.phonetic : ""
+                color: Theme.muted
+                font.family: Theme.mono
+                elide: Text.ElideRight
+            }
+            Item {
+                Layout.fillWidth: true
+                visible: !(popup.lookup && popup.lookup.phonetic.length > 0)
+            }
+            Button {
+                id: saveButton
+                flat: true
+                focusPolicy: Qt.NoFocus
+                text: popup.session && popup.session.wordSaved ? qsTr("Saved") : qsTr("Save word")
+                enabled: popup.lookup && popup.lookup.word.length > 0 && !(popup.session && popup.session.wordSaved)
+                onClicked: popup.session.saveCurrentWord()
             }
             IconButton {
                 iconName: "volume"
@@ -138,15 +183,19 @@ Popup {
         }
 
         ScrollView {
+            id: scroller
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.preferredHeight: Math.min(defs.implicitHeight, 260)
+            implicitHeight: Math.min(body.implicitHeight + 8, 280)
+            Layout.preferredHeight: implicitHeight
+            Layout.maximumHeight: 280
             contentWidth: availableWidth
             clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             ColumnLayout {
-                id: defs
-                width: parent.width
+                id: body
+                width: scroller.availableWidth > 0 ? scroller.availableWidth
+                       : popup.width - popup.leftPadding - popup.rightPadding
                 spacing: 8
 
                 Label {
@@ -187,6 +236,41 @@ Popup {
                             }
                         }
                     }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    implicitHeight: 1
+                    color: Theme.border
+                }
+                Label {
+                    text: qsTr("Context AI")
+                    color: Theme.cyan
+                    font.bold: true
+                    font.pixelSize: 13
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: popup.contextAi && popup.contextAi.busy
+                    text: qsTr("Explaining…")
+                    color: Theme.muted
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: popup.contextAi && popup.contextAi.error.length > 0 && !popup.contextAi.busy
+                    text: popup.contextAi ? popup.contextAi.error : ""
+                    color: Theme.red
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: popup.contextAi && popup.contextAi.text.length > 0
+                    text: popup.contextAi ? popup.contextAi.text : ""
+                    color: Theme.text
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 14
                 }
             }
         }
