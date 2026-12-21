@@ -53,6 +53,20 @@ modules:
         tag: n7.1
         commit: b08d7969c550a804a59511c7b83f2dd8cc0499b8
 
+  - name: libplacebo
+    buildsystem: meson
+    config-opts:
+      - -Dvulkan=disabled
+      - -Dopengl=disabled
+      - -Dd3d11=disabled
+      - -Ddemos=false
+      - -Dtests=false
+    sources:
+      - type: git
+        url: https://github.com/haasn/libplacebo.git
+        tag: v6.338.2
+        commit: 64c1954570f1cd57f8570a57e51fb0249b57bb90
+
   - name: mpv
     buildsystem: meson
     config-opts:

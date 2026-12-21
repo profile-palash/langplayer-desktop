@@ -53,11 +53,26 @@ if [ -d "$sql_drivers" ]; then
   sql_stash="$(mktemp -d)"
   find "$sql_drivers" -type f ! -name 'libqsqlite*' -exec mv {} "$sql_stash/" \;
 fi
+
+# Qt Multimedia ships FFmpeg 7 as unversioned dylibs. libmpv was built against FFmpeg 6 and uses the
+# same names, so macdeployqt can replace libmpv's libraries and the app aborts on the version check.
+# Move Qt's copies aside while macdeployqt runs. Speech uses the system voice, not Qt Multimedia.
+qt_ffmpeg_stash=
+if [ -d "$qt/lib" ]; then
+  qt_ffmpeg_stash="$(mktemp -d)"
+  find "$qt/lib" -maxdepth 1 -type f \( -name 'libav*.dylib' -o -name 'libswscale*.dylib' -o -name 'libswresample*.dylib' \) \
+    -exec mv {} "$qt_ffmpeg_stash/" \;
+fi
 restore_sql() {
   if [ -n "$sql_stash" ] && [ -d "$sql_stash" ]; then
     find "$sql_stash" -type f -exec mv {} "$sql_drivers/" \;
     rm -rf "$sql_stash"
     sql_stash=
+  fi
+  if [ -n "$qt_ffmpeg_stash" ] && [ -d "$qt_ffmpeg_stash" ]; then
+    find "$qt_ffmpeg_stash" -type f -exec mv {} "$qt/lib/" \;
+    rm -rf "$qt_ffmpeg_stash"
+    qt_ffmpeg_stash=
   fi
 }
 trap restore_sql EXIT
@@ -69,17 +84,6 @@ if [ -d "$app/Contents/PlugIns/sqldrivers" ]; then
 fi
 restore_sql
 trap - EXIT
-
-# Qt Multimedia bundles FFmpeg 7. libmpv from fetch-libmpv.sh was built against FFmpeg 6 and aborts
-# at startup if it loads a different libavutil ("libavutil: 58.2.100 -> 59.39.100").
-if [ -n "${MPV_ROOT:-}" ]; then
-  frameworks="$app/Contents/Frameworks"
-  for lib in libavutil.dylib libavcodec.dylib libavformat.dylib libavfilter.dylib libswscale.dylib libswresample.dylib; do
-    if [ -f "$mpv_root/lib/$lib" ]; then
-      cp -f "$mpv_root/lib/$lib" "$frameworks/$lib"
-    fi
-  done
-fi
 
 codesign --force --deep --sign - "$app"
 
