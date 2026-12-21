@@ -58,7 +58,6 @@ modules:
     config-opts:
       - -Dlibmpv=true
       - -Dcplayer=false
-      - -Dlibplacebo=disabled
       - -Dlua=disabled
       - -Djavascript=disabled
       - -Dmanpage-build=disabled

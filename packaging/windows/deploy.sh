@@ -80,7 +80,8 @@ find_iscc() {
 
 if iscc="$(find_iscc)"; then
   rm -f "$work/LangPlayer-$version-windows-x64-setup.exe"
-  "$iscc" "/DMyAppVersion=$version" "$root/packaging/windows/langplayer.iss"
+  # MSYS converts a leading /D into a Windows path, and Inno then reports two script filenames.
+  "$iscc" "//DMyAppVersion=$version" "$root/packaging/windows/langplayer.iss"
   echo "Built: $work/LangPlayer-$version-windows-x64-setup.exe"
 else
   echo "Inno Setup (iscc) not found; skipping installer. Install from https://jrsoftware.org/isinfo.php"

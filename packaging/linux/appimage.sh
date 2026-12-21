@@ -33,17 +33,39 @@ export QML_SOURCES_PATHS="$root/qml"
 export APPIMAGE_EXTRACT_AND_RUN=1
 export LINUXDEPLOY_OUTPUT_VERSION="$version"
 
+# Saved words need QSQLITE. The other Qt SQL drivers need client libraries we do not ship
+# (libqsqlmimer wants libmimerapi.so), and the Qt plugin fails if it tries to bundle them.
+# Move them aside before linuxdeploy runs, then put them back into the Qt installation.
+qt_plugins="$("$QMAKE" -query QT_INSTALL_PLUGINS)"
+sql_drivers="$qt_plugins/sqldrivers"
+sql_stash=
+if [ -d "$sql_drivers" ]; then
+  sql_stash="$(mktemp -d)"
+  find "$sql_drivers" -type f ! -name 'libqsqlite*' -exec mv {} "$sql_stash/" \;
+fi
+restore_sql() {
+  if [ -n "$sql_stash" ] && [ -d "$sql_stash" ]; then
+    find "$sql_stash" -type f -exec mv {} "$sql_drivers/" \;
+    rm -rf "$sql_stash"
+    sql_stash=
+  fi
+}
+trap restore_sql EXIT
+
 cd "$work"
 "$tools/linuxdeploy" --appdir AppDir \
   --desktop-file "$root/packaging/linux/langplayer.desktop" \
   --icon-file "$root/resources/langplayer.svg" \
   --plugin qt
 
-# Saved words need QSQLITE. Drop the other Qt SQL drivers so the AppImage does not depend on ODBC or Postgres.
-while IFS= read -r -d '' dir; do
-  find "$dir" -type f \( -name 'libqsqlodbc*' -o -name 'libqsqlpsql*' -o -name 'libqsqlmimer*' \
-    -o -name 'libqsqlmysql*' -o -name 'libqsqloci*' -o -name 'libqsqlibase*' \) -delete
-done < <(find "$work/AppDir" -type d -name sqldrivers -print0)
+restore_sql
+trap - EXIT
+
+if [ -d "$work/AppDir" ]; then
+  while IFS= read -r -d '' dir; do
+    find "$dir" -type f ! -name 'libqsqlite*' -delete
+  done < <(find "$work/AppDir" -type d -name sqldrivers -print0)
+fi
 
 "$tools/linuxdeploy" --appdir AppDir --output appimage
 

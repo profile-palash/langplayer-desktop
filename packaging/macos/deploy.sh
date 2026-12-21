@@ -70,6 +70,17 @@ fi
 restore_sql
 trap - EXIT
 
+# Qt Multimedia bundles FFmpeg 7. libmpv from fetch-libmpv.sh was built against FFmpeg 6 and aborts
+# at startup if it loads a different libavutil ("libavutil: 58.2.100 -> 59.39.100").
+if [ -n "${MPV_ROOT:-}" ]; then
+  frameworks="$app/Contents/Frameworks"
+  for lib in libavutil.dylib libavcodec.dylib libavformat.dylib libavfilter.dylib libswscale.dylib libswresample.dylib; do
+    if [ -f "$mpv_root/lib/$lib" ]; then
+      cp -f "$mpv_root/lib/$lib" "$frameworks/$lib"
+    fi
+  done
+fi
+
 codesign --force --deep --sign - "$app"
 
 dmg="$work/LangPlayer-$version-macos-$label.dmg"
