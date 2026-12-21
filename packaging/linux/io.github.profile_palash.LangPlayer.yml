@@ -96,6 +96,9 @@ modules:
         url: https://github.com/ggml-org/whisper.cpp.git
         tag: v1.7.5
         commit: 51c6961c7b64b406833f4b6a4a20e67142f69225
+      # GCC 14 no longer ships libstdc++fs; filesystem support is in libstdc++.
+      - type: patch
+        path: patches/whisper-no-stdc++fs.patch
 
   - name: langplayer
     buildsystem: cmake-ninja
