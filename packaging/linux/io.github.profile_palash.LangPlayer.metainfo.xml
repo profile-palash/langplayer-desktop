@@ -51,7 +51,6 @@
   <url type="bugtracker">https://github.com/profile-palash/langplayer-desktop/issues</url>
   <url type="help">https://github.com/profile-palash/langplayer-desktop/blob/main/docs/USER_GUIDE.md</url>
   <url type="vcs-browser">https://github.com/profile-palash/langplayer-desktop</url>
-  <url type="privacy">https://langplayer.palashh.com.bd/privacy.html</url>
   <!-- Screenshot URLs are pinned to the v0.1.1 tag, not the main branch. -->
   <screenshots>
     <screenshot type="default">
