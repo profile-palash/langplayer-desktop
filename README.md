@@ -85,6 +85,8 @@ picked) and to look up a word (the word goes to Wiktionary or dictionaryapi.dev)
 cached on your computer. API keys are stored in the app's settings file, in plain text, on your
 computer only.
 
+Full policy: [Privacy](https://langplayer.palashh.com.bd/privacy.html) · [Terms](https://langplayer.palashh.com.bd/terms.html)
+
 ## Credits
 
 LangPlayer stands on [mpv](https://mpv.io) and [Qt](https://www.qt.io). Definitions come from
