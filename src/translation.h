@@ -26,7 +26,6 @@ public:
     };
     struct DictResult {
         QString phonetic;
-        QString audioUrl; // Pronunciation from the free dictionary API, when it provides one.
         QVector<DictEntry> entries;
     };
     using TranslateCallback = std::function<void(const QString &translation, const QString &error)>;
@@ -47,7 +46,6 @@ public:
 
     // For tests: requests go here instead of the real services.
     void setBaseUrlOverride(const QString &url) { m_baseOverride = url; }
-    QNetworkAccessManager *network() { return &m_nam; }
 
     static QString deeplLanguage(const QString &code, bool target);
 
@@ -98,13 +96,12 @@ class WordLookup : public QObject
     QML_UNCREATABLE("Owned by Session")
     Q_PROPERTY(QString word READ word NOTIFY changed)
     Q_PROPERTY(QString phonetic READ phonetic NOTIFY changed)
-    Q_PROPERTY(QString audioUrl READ audioUrl NOTIFY changed)
     Q_PROPERTY(QString translation READ translation NOTIFY changed)
     Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
     Q_PROPERTY(bool translating READ translating NOTIFY changed)
     Q_PROPERTY(bool lookingUp READ lookingUp NOTIFY changed)
     Q_PROPERTY(QString definitionText READ definitionText NOTIFY changed)
-    // Why the chosen speech source could not speak the last word (empty when it spoke).
+    // Why Qt text-to-speech could not speak the last word (empty when it spoke).
     Q_PROPERTY(QString speechError READ speechError NOTIFY speechErrorChanged)
 
 public:
@@ -112,7 +109,6 @@ public:
 
     QString word() const { return m_word; }
     QString phonetic() const { return m_phonetic; }
-    QString audioUrl() const { return m_audioUrl; }
     QString translation() const { return m_translation; }
     QVariantList entries() const { return m_entries; }
     QString definitionText() const;
@@ -122,11 +118,9 @@ public:
 
     Q_INVOKABLE void lookup(const QString &word, const QString &studyLang, const QString &nativeLang);
     Q_INVOKABLE QString wiktionaryUrl() const;
-    // Speaks with exactly the source chosen in Settings → Dictionary. Never falls back to
-    // another source; a failure is reported through speechError.
+    // Speaks the current word with Qt text-to-speech; a failure is reported through speechError.
     Q_INVOKABLE void speak();
-    // Speaks another word (learning screens) with the source chosen in Settings.
-    // Sources that need the dictionary audio or IPA look the word up first.
+    // Speaks another word (learning screens) with Qt text-to-speech.
     Q_INVOKABLE void speakWord(const QString &word, const QString &studyLang);
     // Alias for speak(); kept for existing QML call sites.
     Q_INVOKABLE void playAudio() { speak(); }
@@ -134,28 +128,18 @@ public:
 signals:
     void changed();
     void speechErrorChanged();
-    // Fired once after a lookup finishes (auto-play uses speak cascade).
+    // Fired once after a lookup finishes (auto-play speaks the word then).
     void pronunciationReady();
 
 private:
     void setSpeechError(const QString &text);
     bool speakWithTts();
-    void speakWithEspeak();
-    void speakWithGoogle();
-    void speakWithAzure();
-    void speakWithPolly();
-    void speakWithCustomApi();
-    // Plays audio bytes (mp3/ogg/wav) returned by a speech API.
-    void playAudioData(const QByteArray &bytes, const QString &suffix);
-
 
     TranslationService *m_service;
     QString m_word;
     QString m_lang;
     QString m_phonetic;
-    QString m_audioUrl;
     QString m_speechError;
-    bool m_speakWhenLookedUp = false;
     QString m_translation;
     QVariantList m_entries;
     bool m_translating = false;

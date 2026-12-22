@@ -330,7 +330,7 @@ Item {
         }
     }
 
-    // Speak action shown right beside a word. Uses the pronunciation source chosen in Settings.
+    // Speak action shown right beside a word. Uses Qt text-to-speech.
     component SpeakButton: IconButton {
         id: speakButton
         property string word: ""
@@ -496,37 +496,6 @@ Item {
                         target: game
                         function onChanged() { languageBox.syncIndex() }
                     }
-                    contentItem: Text {
-                        leftPadding: 12
-                        rightPadding: 24
-                        text: languageBox.displayText
-                        color: Theme.text
-                        font.pixelSize: 13
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
-                    }
-                    indicator: Canvas {
-                        x: languageBox.width - width - 10
-                        y: (languageBox.height - height) / 2
-                        width: 10
-                        height: 6
-                        onPaint: {
-                            const ctx = getContext("2d")
-                            ctx.reset()
-                            ctx.fillStyle = Theme.muted
-                            ctx.beginPath()
-                            ctx.moveTo(0, 0)
-                            ctx.lineTo(width, 0)
-                            ctx.lineTo(width / 2, height)
-                            ctx.closePath()
-                            ctx.fill()
-                        }
-                    }
-                    background: Rectangle {
-                        radius: 8
-                        color: Theme.panel
-                        border.color: Theme.border
-                    }
                 }
                 Row {
                     visible: view.matchPage
@@ -552,37 +521,6 @@ Item {
                         textRole: "label"
                         Component.onCompleted: currentIndex = Math.max(0, model.findIndex(m => m.key === game.range))
                         onActivated: index => game.range = rangeBox.model[index].key
-                        contentItem: Text {
-                            leftPadding: 12
-                            rightPadding: 24
-                            text: rangeBox.displayText
-                            color: Theme.text
-                            font.pixelSize: 13
-                            verticalAlignment: Text.AlignVCenter
-                            elide: Text.ElideRight
-                        }
-                        indicator: Canvas {
-                            x: rangeBox.width - width - 10
-                            y: (rangeBox.height - height) / 2
-                            width: 10
-                            height: 6
-                            onPaint: {
-                                const ctx = getContext("2d")
-                                ctx.reset()
-                                ctx.fillStyle = Theme.muted
-                                ctx.beginPath()
-                                ctx.moveTo(0, 0)
-                                ctx.lineTo(width, 0)
-                                ctx.lineTo(width / 2, height)
-                                ctx.closePath()
-                                ctx.fill()
-                            }
-                        }
-                        background: Rectangle {
-                            radius: 8
-                            color: Theme.panel
-                            border.color: Theme.border
-                        }
                     }
                 }
                 Label {
@@ -1335,40 +1273,9 @@ Item {
                         focusPolicy: Qt.NoFocus
                         implicitWidth: 196
                         implicitHeight: 36
-                        model: [qsTr("Recently Saved"), qsTr("Word")]
+                        model: [qsTr("Sort: Recently Saved"), qsTr("Sort: Word")]
                         currentIndex: view.listSort === "word" ? 1 : 0
                         onActivated: index => view.listSort = index === 1 ? "word" : "saved"
-                        contentItem: Text {
-                            leftPadding: 12
-                            rightPadding: 24
-                            text: qsTr("Sort: %1").arg(sortBox.displayText)
-                            color: Theme.text
-                            font.pixelSize: 13
-                            verticalAlignment: Text.AlignVCenter
-                            elide: Text.ElideRight
-                        }
-                        indicator: Canvas {
-                            x: sortBox.width - width - 10
-                            y: (sortBox.height - height) / 2
-                            width: 10
-                            height: 6
-                            onPaint: {
-                                const ctx = getContext("2d")
-                                ctx.reset()
-                                ctx.fillStyle = Theme.muted
-                                ctx.beginPath()
-                                ctx.moveTo(0, 0)
-                                ctx.lineTo(width, 0)
-                                ctx.lineTo(width / 2, height)
-                                ctx.closePath()
-                                ctx.fill()
-                            }
-                        }
-                        background: Rectangle {
-                            radius: 8
-                            color: Theme.panel
-                            border.color: Theme.border
-                        }
                     }
                     Rectangle {
                         visible: view.tab === "weak"

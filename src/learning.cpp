@@ -1,9 +1,8 @@
 #include "learning.h"
 
-#include "wordstore.h"
-
 #include "appsettings.h"
 #include "languages.h"
+#include "wordstore.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -203,11 +202,9 @@ QVariantList LearningGame::languageChoices() const
     }
     for (const QString &code : codes) {
         const QString name = Languages::displayName(code);
-        out << QVariantMap{{QStringLiteral("code"), code},
-                           {QStringLiteral("name"), name.isEmpty() ? code : name}};
+        out << QVariantMap{{QStringLiteral("code"), code}, {QStringLiteral("name"), name.isEmpty() ? code : name}};
     }
-    out << QVariantMap{{QStringLiteral("code"), QStringLiteral("all")},
-                       {QStringLiteral("name"), tr("All languages")}};
+    out << QVariantMap{{QStringLiteral("code"), QStringLiteral("all")}, {QStringLiteral("name"), tr("All languages")}};
     return out;
 }
 
@@ -693,9 +690,8 @@ void LearningGame::buildChoices()
         if (distractors.size() == 2)
             break;
     }
-    m_choices.append(QVariantMap{{QStringLiteral("id"), card.id},
-                                 {QStringLiteral("text"), correct.text},
-                                 {QStringLiteral("correct"), true}});
+    m_choices.append(QVariantMap{
+        {QStringLiteral("id"), card.id}, {QStringLiteral("text"), correct.text}, {QStringLiteral("correct"), true}});
     for (const WordStore::Row &row : distractors) {
         m_choices.append(QVariantMap{{QStringLiteral("id"), row.id},
                                      {QStringLiteral("text"), meaningText(row, QStringLiteral("mixed")).text},

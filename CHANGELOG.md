@@ -10,15 +10,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Windows one-click installer (`LangPlayer-<version>-windows-x64-setup.exe`) built with Inno Setup,
   alongside the portable zip.
 - Pronunciation in the dictionary popup: a speaker button, and optional auto-play when a word is
-  clicked (Settings → Dictionary), using free audio from the dictionary API when it provides one.
+  clicked (Settings → Dictionary), spoken with Qt text-to-speech.
 - Context AI under each dictionary entry, a local word list (SQLite), a four-pair matching game,
   Google sign-in for the free translation channels, and scheduled Drive backups.
 - A Flatpak manifest (`packaging/linux/flatpak.sh`) that bundles mpv, FFmpeg and whisper.cpp.
 
 ### Changed
 
-- Top bar language controls and buttons are quieter while a video is open: smaller type, no boxes
-  around the language menus, muted colour.
+- Dropdowns use the default Qt Quick Controls look again, without the custom flat styling.
 - The dictionary stays docked above the subtitle. Shortcuts still close when you press
   <kbd>Space</kbd> / <kbd>A</kbd> / <kbd>S</kbd> / <kbd>D</kbd>.
 - The free translators are labeled Channel 1 and Channel 2 and require a Google sign-in.

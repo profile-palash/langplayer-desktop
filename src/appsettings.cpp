@@ -5,18 +5,18 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
-#include <QUuid>
 #include <QHash>
-#include <QJsonDocument>
 #include <QJsonArray>
-#include <QLocale>
-#include <QQmlEngine>
-#include <QUrl>
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QQmlEngine>
+#include <QUrl>
 #include <QUrlQuery>
+#include <QUuid>
 
 namespace {
 AppSettings *g_instance = nullptr;
@@ -43,12 +43,18 @@ void AppSettings::migrate()
     m_settings.remove(QStringLiteral("google/clientId"));
     m_settings.remove(QStringLiteral("google/clientSecret"));
 
+    // Speaking a word uses Qt text-to-speech only. Drop the old speech-source settings
+    // (including any API keys stored for them) so they are ignored and do not linger.
+    m_settings.remove(QStringLiteral("speech"));
+
     // AI API keys used to be one shared key under Translation. Give it to the AI APIs that
     // used it: the translation provider if that needed a key, otherwise Context AI's provider.
     if (!m_settings.value(QStringLiteral("ai/migrated"), false).toBool()) {
         const QString oldKey = m_settings.value(QStringLiteral("translation/apiKey")).toString().trimmed();
-        const QString translation = m_settings.value(QStringLiteral("translation/provider"), QStringLiteral("gtx")).toString();
-        const QString context = m_settings.value(QStringLiteral("contextAi/provider"), QStringLiteral("gemini")).toString();
+        const QString translation =
+            m_settings.value(QStringLiteral("translation/provider"), QStringLiteral("gtx")).toString();
+        const QString context =
+            m_settings.value(QStringLiteral("contextAi/provider"), QStringLiteral("gemini")).toString();
         const auto keyed = [](const QString &p) { return p == u"deepl" || p == u"gemini" || p == u"openai"; };
         if (!oldKey.isEmpty()) {
             QStringList targets;
@@ -62,12 +68,12 @@ void AppSettings::migrate()
                     m_settings.setValue(slot, oldKey);
             }
         }
-        if (m_settings.contains(QStringLiteral("translation/openaiBaseUrl"))
-            && !m_settings.contains(QStringLiteral("ai/openaiBaseUrl")))
+        if (m_settings.contains(QStringLiteral("translation/openaiBaseUrl")) &&
+            !m_settings.contains(QStringLiteral("ai/openaiBaseUrl")))
             m_settings.setValue(QStringLiteral("ai/openaiBaseUrl"),
                                 m_settings.value(QStringLiteral("translation/openaiBaseUrl")));
-        if (m_settings.contains(QStringLiteral("translation/openaiModel"))
-            && !m_settings.contains(QStringLiteral("ai/openaiModel")))
+        if (m_settings.contains(QStringLiteral("translation/openaiModel")) &&
+            !m_settings.contains(QStringLiteral("ai/openaiModel")))
             m_settings.setValue(QStringLiteral("ai/openaiModel"),
                                 m_settings.value(QStringLiteral("translation/openaiModel")));
         m_settings.remove(QStringLiteral("translation/apiKey"));
@@ -84,9 +90,11 @@ void AppSettings::migrateAiList()
         return;
     QJsonArray list;
     QHash<QString, QString> idByType;
-    const auto add = [&](const QString &type, const QString &name, const QString &key, const QString &base, const QString &model) {
+    const auto add = [&](const QString &type, const QString &name, const QString &key, const QString &base,
+                         const QString &model) {
         const QString id = type;
-        QJsonObject entry{{"id", id}, {"name", name}, {"type", type}, {"apiKey", key}, {"baseUrl", base}, {"model", model}};
+        QJsonObject entry{{"id", id},      {"name", name},    {"type", type},
+                          {"apiKey", key}, {"baseUrl", base}, {"model", model}};
         list.append(entry);
         idByType.insert(type, id);
     };
@@ -100,14 +108,18 @@ void AppSettings::migrateAiList()
         add(QStringLiteral("gemini"), QStringLiteral("Gemini"), gemini, {}, QStringLiteral("gemini-2.5-flash"));
     if (hasOpenai)
         add(QStringLiteral("openai"), QStringLiteral("OpenAI-compatible"), openai,
-            m_settings.value(QStringLiteral("ai/openaiBaseUrl"), QStringLiteral("https://api.openai.com/v1")).toString(),
+            m_settings.value(QStringLiteral("ai/openaiBaseUrl"), QStringLiteral("https://api.openai.com/v1"))
+                .toString(),
             m_settings.value(QStringLiteral("ai/openaiModel"), QStringLiteral("gpt-4o-mini")).toString());
-    m_settings.setValue(QStringLiteral("ai/list"), QString::fromUtf8(QJsonDocument(list).toJson(QJsonDocument::Compact)));
+    m_settings.setValue(QStringLiteral("ai/list"),
+                        QString::fromUtf8(QJsonDocument(list).toJson(QJsonDocument::Compact)));
 
-    const QString translation = m_settings.value(QStringLiteral("translation/provider"), QStringLiteral("gtx")).toString();
+    const QString translation =
+        m_settings.value(QStringLiteral("translation/provider"), QStringLiteral("gtx")).toString();
     if (translation != u"gtx" && translation != u"mymemory") {
         if (idByType.contains(translation))
-            m_settings.setValue(QStringLiteral("translation/provider"), QStringLiteral("api:") + idByType.value(translation));
+            m_settings.setValue(QStringLiteral("translation/provider"),
+                                QStringLiteral("api:") + idByType.value(translation));
         else
             m_settings.setValue(QStringLiteral("translation/provider"), QStringLiteral("gtx"));
     }
@@ -117,7 +129,8 @@ void AppSettings::migrateAiList()
     if (idByType.contains(context))
         m_settings.setValue(QStringLiteral("contextAi/provider"), QStringLiteral("api:") + idByType.value(context));
     else if (!list.isEmpty())
-        m_settings.setValue(QStringLiteral("contextAi/provider"), QStringLiteral("api:") + list.first().toObject().value("id").toString());
+        m_settings.setValue(QStringLiteral("contextAi/provider"),
+                            QStringLiteral("api:") + list.first().toObject().value("id").toString());
     m_settings.setValue(QStringLiteral("ai/listMigrated"), true);
 }
 
@@ -214,54 +227,63 @@ void AppSettings::setSubtitleScale(double v) { store("subtitles/scale", v, &AppS
 bool AppSettings::autoPlayWordAudio() const { return m_settings.value("dictionary/autoPlayAudio", true).toBool(); }
 void AppSettings::setAutoPlayWordAudio(bool v) { store("dictionary/autoPlayAudio", v, &AppSettings::autoPlayWordAudioChanged); }
 
-// clang-format off
-QString AppSettings::speechSource() const { return m_settings.value("speech/source", "dictionary").toString(); }
-void AppSettings::setSpeechSource(const QString &v) { store("speech/source", v, &AppSettings::speechChanged); }
-QString AppSettings::speechGoogleKey() const { return m_settings.value("speech/googleKey").toString(); }
-void AppSettings::setSpeechGoogleKey(const QString &v) { store("speech/googleKey", v, &AppSettings::speechChanged); }
-QString AppSettings::speechAzureKey() const { return m_settings.value("speech/azureKey").toString(); }
-void AppSettings::setSpeechAzureKey(const QString &v) { store("speech/azureKey", v, &AppSettings::speechChanged); }
-QString AppSettings::speechAzureRegion() const { return m_settings.value("speech/azureRegion").toString(); }
-void AppSettings::setSpeechAzureRegion(const QString &v) { store("speech/azureRegion", v, &AppSettings::speechChanged); }
-QString AppSettings::speechAzureVoice() const { return m_settings.value("speech/azureVoice").toString(); }
-void AppSettings::setSpeechAzureVoice(const QString &v) { store("speech/azureVoice", v, &AppSettings::speechChanged); }
-QString AppSettings::speechPollyAccessKey() const { return m_settings.value("speech/pollyAccessKey").toString(); }
-void AppSettings::setSpeechPollyAccessKey(const QString &v) { store("speech/pollyAccessKey", v, &AppSettings::speechChanged); }
-QString AppSettings::speechPollySecretKey() const { return m_settings.value("speech/pollySecretKey").toString(); }
-void AppSettings::setSpeechPollySecretKey(const QString &v) { store("speech/pollySecretKey", v, &AppSettings::speechChanged); }
-QString AppSettings::speechPollyRegion() const { return m_settings.value("speech/pollyRegion", "us-east-1").toString(); }
-void AppSettings::setSpeechPollyRegion(const QString &v) { store("speech/pollyRegion", v, &AppSettings::speechChanged); }
-QString AppSettings::speechPollyVoice() const { return m_settings.value("speech/pollyVoice", "Joanna").toString(); }
-void AppSettings::setSpeechPollyVoice(const QString &v) { store("speech/pollyVoice", v, &AppSettings::speechChanged); }
-QString AppSettings::speechCustomUrl() const { return m_settings.value("speech/customUrl").toString(); }
-void AppSettings::setSpeechCustomUrl(const QString &v) { store("speech/customUrl", v, &AppSettings::speechChanged); }
-QString AppSettings::speechCustomMethod() const { return m_settings.value("speech/customMethod", "GET").toString(); }
-void AppSettings::setSpeechCustomMethod(const QString &v) { store("speech/customMethod", v, &AppSettings::speechChanged); }
-QString AppSettings::speechCustomHeaders() const { return m_settings.value("speech/customHeaders").toString(); }
-void AppSettings::setSpeechCustomHeaders(const QString &v) { store("speech/customHeaders", v, &AppSettings::speechChanged); }
-QString AppSettings::speechCustomBody() const { return m_settings.value("speech/customBody").toString(); }
-void AppSettings::setSpeechCustomBody(const QString &v) { store("speech/customBody", v, &AppSettings::speechChanged); }
 QString AppSettings::themeMode() const { return m_settings.value("appearance/theme", "system").toString(); }
 void AppSettings::setThemeMode(const QString &v) { store("appearance/theme", v, &AppSettings::themeModeChanged); }
 // clang-format on
 
-QString AppSettings::hwdec() const { return m_settings.value("playback/hwdec", "auto-safe").toString(); }
-void AppSettings::setHwdec(const QString &v) { store("playback/hwdec", v, &AppSettings::hwdecChanged); }
+QString AppSettings::hwdec() const
+{
+    return m_settings.value("playback/hwdec", "auto-safe").toString();
+}
+void AppSettings::setHwdec(const QString &v)
+{
+    store("playback/hwdec", v, &AppSettings::hwdecChanged);
+}
 
-bool AppSettings::streamEngine() const { return m_settings.value("playback/streamEngine", true).toBool(); }
-void AppSettings::setStreamEngine(bool v) { store("playback/streamEngine", v, &AppSettings::streamEngineChanged); }
+bool AppSettings::streamEngine() const
+{
+    return m_settings.value("playback/streamEngine", true).toBool();
+}
+void AppSettings::setStreamEngine(bool v)
+{
+    store("playback/streamEngine", v, &AppSettings::streamEngineChanged);
+}
 
-bool AppSettings::prefetchTranscript() const { return m_settings.value("subtitles/prefetch", true).toBool(); }
-void AppSettings::setPrefetchTranscript(bool v) { store("subtitles/prefetch", v, &AppSettings::prefetchTranscriptChanged); }
+bool AppSettings::prefetchTranscript() const
+{
+    return m_settings.value("subtitles/prefetch", true).toBool();
+}
+void AppSettings::setPrefetchTranscript(bool v)
+{
+    store("subtitles/prefetch", v, &AppSettings::prefetchTranscriptChanged);
+}
 
-int AppSettings::cacheForwardMiB() const { return m_settings.value("playback/cacheForwardMiB", 64).toInt(); }
-void AppSettings::setCacheForwardMiB(int v) { store("playback/cacheForwardMiB", v, &AppSettings::cacheForwardMiBChanged); }
+int AppSettings::cacheForwardMiB() const
+{
+    return m_settings.value("playback/cacheForwardMiB", 64).toInt();
+}
+void AppSettings::setCacheForwardMiB(int v)
+{
+    store("playback/cacheForwardMiB", v, &AppSettings::cacheForwardMiBChanged);
+}
 
-int AppSettings::cacheBackMiB() const { return m_settings.value("playback/cacheBackMiB", 32).toInt(); }
-void AppSettings::setCacheBackMiB(int v) { store("playback/cacheBackMiB", v, &AppSettings::cacheBackMiBChanged); }
+int AppSettings::cacheBackMiB() const
+{
+    return m_settings.value("playback/cacheBackMiB", 32).toInt();
+}
+void AppSettings::setCacheBackMiB(int v)
+{
+    store("playback/cacheBackMiB", v, &AppSettings::cacheBackMiBChanged);
+}
 
-QString AppSettings::asrModel() const { return m_settings.value("asr/model", "base").toString(); }
-void AppSettings::setAsrModel(const QString &v) { store("asr/model", v, &AppSettings::asrModelChanged); }
+QString AppSettings::asrModel() const
+{
+    return m_settings.value("asr/model", "base").toString();
+}
+void AppSettings::setAsrModel(const QString &v)
+{
+    store("asr/model", v, &AppSettings::asrModelChanged);
+}
 
 QString AppSettings::contextProvider() const
 {
@@ -293,28 +315,55 @@ void AppSettings::resetContextPrompt()
     setContextPrompt(ContextPrompt::defaultTemplate());
 }
 
-QString AppSettings::googleEmail() const { return m_settings.value("google/email").toString(); }
-void AppSettings::setGoogleEmail(const QString &v) { store("google/email", v, &AppSettings::googleEmailChanged); }
+QString AppSettings::googleEmail() const
+{
+    return m_settings.value("google/email").toString();
+}
+void AppSettings::setGoogleEmail(const QString &v)
+{
+    store("google/email", v, &AppSettings::googleEmailChanged);
+}
 
-QString AppSettings::googleRefreshToken() const { return m_settings.value("google/refreshToken").toString(); }
+QString AppSettings::googleRefreshToken() const
+{
+    return m_settings.value("google/refreshToken").toString();
+}
 void AppSettings::setGoogleRefreshToken(const QString &v)
 {
     store("google/refreshToken", v, &AppSettings::googleRefreshTokenChanged);
 }
 
-QString AppSettings::backupSchedule() const { return m_settings.value("backup/schedule", "off").toString(); }
+QString AppSettings::backupSchedule() const
+{
+    return m_settings.value("backup/schedule", "off").toString();
+}
 void AppSettings::setBackupSchedule(const QString &v)
 {
     store("backup/schedule", v, &AppSettings::backupScheduleChanged);
 }
 
-QString AppSettings::lastBackupAt() const { return m_settings.value("backup/lastAt").toString(); }
-void AppSettings::setLastBackupAt(const QString &v) { store("backup/lastAt", v, &AppSettings::lastBackupAtChanged); }
+QString AppSettings::lastBackupAt() const
+{
+    return m_settings.value("backup/lastAt").toString();
+}
+void AppSettings::setLastBackupAt(const QString &v)
+{
+    store("backup/lastAt", v, &AppSettings::lastBackupAtChanged);
+}
 
-qint64 AppSettings::lastBackupBytes() const { return m_settings.value("backup/lastBytes", 0).toLongLong(); }
-void AppSettings::setLastBackupBytes(qint64 v) { store("backup/lastBytes", v, &AppSettings::lastBackupBytesChanged); }
+qint64 AppSettings::lastBackupBytes() const
+{
+    return m_settings.value("backup/lastBytes", 0).toLongLong();
+}
+void AppSettings::setLastBackupBytes(qint64 v)
+{
+    store("backup/lastBytes", v, &AppSettings::lastBackupBytesChanged);
+}
 
-QString AppSettings::lastBackupFileId() const { return m_settings.value("backup/lastFileId").toString(); }
+QString AppSettings::lastBackupFileId() const
+{
+    return m_settings.value("backup/lastFileId").toString();
+}
 void AppSettings::setLastBackupFileId(const QString &v)
 {
     store("backup/lastFileId", v, &AppSettings::lastBackupFileIdChanged);
@@ -367,8 +416,11 @@ QJsonObject AppSettings::exportJson() const
 {
     QJsonObject object;
     const QStringList keys = m_settings.allKeys();
-    for (const QString &key : keys)
+    for (const QString &key : keys) {
+        if (key.startsWith(QStringLiteral("speech/")))
+            continue;
         object.insert(key, QJsonValue::fromVariant(m_settings.value(key)));
+    }
     if (!object.contains(QStringLiteral("contextAi/prompt")))
         object.insert(QStringLiteral("contextAi/prompt"), contextPrompt());
     return object;
@@ -376,11 +428,15 @@ QJsonObject AppSettings::exportJson() const
 
 void AppSettings::importJson(const QJsonObject &object)
 {
-    for (auto it = object.begin(); it != object.end(); ++it)
+    for (auto it = object.begin(); it != object.end(); ++it) {
+        // Backups from older versions may carry speech-source settings and API keys; ignore them.
+        if (it.key().startsWith(QStringLiteral("speech/")))
+            continue;
         m_settings.setValue(it.key(), it.value().toVariant());
+    }
     // A backup from an older version still has the old key layout.
-    if (object.contains(QStringLiteral("translation/apiKey")) || object.contains(QStringLiteral("google/clientSecret"))
-        || object.contains(QStringLiteral("google/clientId"))) {
+    if (object.contains(QStringLiteral("translation/apiKey")) ||
+        object.contains(QStringLiteral("google/clientSecret")) || object.contains(QStringLiteral("google/clientId"))) {
         m_settings.setValue(QStringLiteral("ai/migrated"), false);
         migrate();
     }
@@ -416,7 +472,8 @@ QJsonArray AppSettings::aiList() const
 
 void AppSettings::setAiList(const QJsonArray &list)
 {
-    m_settings.setValue(QStringLiteral("ai/list"), QString::fromUtf8(QJsonDocument(list).toJson(QJsonDocument::Compact)));
+    m_settings.setValue(QStringLiteral("ai/list"),
+                        QString::fromUtf8(QJsonDocument(list).toJson(QJsonDocument::Compact)));
     ++m_aiApisRevision;
     emit aiApisChanged();
 }
@@ -452,8 +509,12 @@ QString AppSettings::addAiApi(const QString &name, const QString &type)
     } else if (type == u"anthropic") {
         model = QStringLiteral("claude-3-5-haiku-latest");
     }
-    list.append(QJsonObject{{"id", id}, {"name", name.trimmed().isEmpty() ? type : name.trimmed()}, {"type", type},
-                            {"apiKey", ""}, {"baseUrl", base}, {"model", model}});
+    list.append(QJsonObject{{"id", id},
+                            {"name", name.trimmed().isEmpty() ? type : name.trimmed()},
+                            {"type", type},
+                            {"apiKey", ""},
+                            {"baseUrl", base},
+                            {"model", model}});
     setAiList(list);
     return id;
 }
@@ -595,7 +656,8 @@ void AppSettings::refreshContextModels()
             return;
         }
         QStringList models;
-        const QJsonArray list = root.value(type == u"gemini" ? QStringLiteral("models") : QStringLiteral("data")).toArray();
+        const QJsonArray list =
+            root.value(type == u"gemini" ? QStringLiteral("models") : QStringLiteral("data")).toArray();
         for (const QJsonValue &v : list) {
             const QJsonObject o = v.toObject();
             if (type == u"gemini") {

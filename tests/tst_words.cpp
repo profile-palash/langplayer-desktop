@@ -378,7 +378,6 @@ private slots:
         QCOMPARE(game.recallPick(), -1);
     }
 
-
     void savedWordsKeepTheirStudyLanguage()
     {
         WordStore *store = WordStore::instance();
@@ -427,17 +426,19 @@ private slots:
             db.setDatabaseName(path);
             QVERIFY(db.open());
             QSqlQuery q(db);
-            QVERIFY(q.exec(QStringLiteral("CREATE TABLE saved_words ("
-                                          "id INTEGER PRIMARY KEY, word TEXT NOT NULL, word_norm TEXT NOT NULL,"
-                                          "cues TEXT NOT NULL DEFAULT '[]', dict_definition TEXT NOT NULL DEFAULT '',"
-                                          "ai_context_definition TEXT NOT NULL DEFAULT '', saved_at TEXT NOT NULL,"
-                                          "correct_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0,"
-                                          "consecutive_correct INTEGER NOT NULL DEFAULT 0,"
-                                          "status TEXT NOT NULL DEFAULT 'new', context_key TEXT NOT NULL DEFAULT '')")));
+            QVERIFY(q.exec(
+                QStringLiteral("CREATE TABLE saved_words ("
+                               "id INTEGER PRIMARY KEY, word TEXT NOT NULL, word_norm TEXT NOT NULL,"
+                               "cues TEXT NOT NULL DEFAULT '[]', dict_definition TEXT NOT NULL DEFAULT '',"
+                               "ai_context_definition TEXT NOT NULL DEFAULT '', saved_at TEXT NOT NULL,"
+                               "correct_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0,"
+                               "consecutive_correct INTEGER NOT NULL DEFAULT 0,"
+                               "status TEXT NOT NULL DEFAULT 'new', context_key TEXT NOT NULL DEFAULT '')")));
             for (const QString &word : {QStringLiteral("un"), QStringLiteral("deux")}) {
                 const QStringList cues{QString(), QString(), word, QString(), QString()};
-                QVERIFY(q.prepare(QStringLiteral("INSERT INTO saved_words (word, word_norm, cues, saved_at, context_key) "
-                                                 "VALUES (?, ?, '[]', '2026-12-19T00:00:00.000Z', ?)")));
+                QVERIFY(
+                    q.prepare(QStringLiteral("INSERT INTO saved_words (word, word_norm, cues, saved_at, context_key) "
+                                             "VALUES (?, ?, '[]', '2026-12-19T00:00:00.000Z', ?)")));
                 q.addBindValue(word);
                 q.addBindValue(word);
                 q.addBindValue(WordStore::contextKey(word, cues));
@@ -479,17 +480,19 @@ private slots:
             db.setDatabaseName(other);
             QVERIFY(db.open());
             QSqlQuery q(db);
-            QVERIFY(q.exec(QStringLiteral("CREATE TABLE saved_words ("
-                                          "id INTEGER PRIMARY KEY, word TEXT NOT NULL, word_norm TEXT NOT NULL,"
-                                          "cues TEXT NOT NULL DEFAULT '[]', dict_definition TEXT NOT NULL DEFAULT '',"
-                                          "ai_context_definition TEXT NOT NULL DEFAULT '', saved_at TEXT NOT NULL,"
-                                          "correct_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0,"
-                                          "consecutive_correct INTEGER NOT NULL DEFAULT 0,"
-                                          "status TEXT NOT NULL DEFAULT 'new', context_key TEXT NOT NULL DEFAULT '',"
-                                          "language TEXT NOT NULL DEFAULT '')")));
+            QVERIFY(q.exec(
+                QStringLiteral("CREATE TABLE saved_words ("
+                               "id INTEGER PRIMARY KEY, word TEXT NOT NULL, word_norm TEXT NOT NULL,"
+                               "cues TEXT NOT NULL DEFAULT '[]', dict_definition TEXT NOT NULL DEFAULT '',"
+                               "ai_context_definition TEXT NOT NULL DEFAULT '', saved_at TEXT NOT NULL,"
+                               "correct_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0,"
+                               "consecutive_correct INTEGER NOT NULL DEFAULT 0,"
+                               "status TEXT NOT NULL DEFAULT 'new', context_key TEXT NOT NULL DEFAULT '',"
+                               "language TEXT NOT NULL DEFAULT '')")));
             const QStringList esCues{QString(), QString(), QStringLiteral("gato"), QString(), QString()};
-            QVERIFY(q.prepare(QStringLiteral("INSERT INTO saved_words (word, word_norm, saved_at, context_key, language) "
-                                             "VALUES ('gato', 'gato', '2026-12-19T00:00:00.000Z', ?, 'es')")));
+            QVERIFY(
+                q.prepare(QStringLiteral("INSERT INTO saved_words (word, word_norm, saved_at, context_key, language) "
+                                         "VALUES ('gato', 'gato', '2026-12-19T00:00:00.000Z', ?, 'es')")));
             q.addBindValue(WordStore::contextKey(QStringLiteral("gato"), esCues));
             QVERIFY(q.exec());
             db.close();
@@ -506,13 +509,14 @@ private slots:
             db.setDatabaseName(older);
             QVERIFY(db.open());
             QSqlQuery q(db);
-            QVERIFY(q.exec(QStringLiteral("CREATE TABLE saved_words ("
-                                          "id INTEGER PRIMARY KEY, word TEXT NOT NULL, word_norm TEXT NOT NULL,"
-                                          "cues TEXT NOT NULL DEFAULT '[]', dict_definition TEXT NOT NULL DEFAULT '',"
-                                          "ai_context_definition TEXT NOT NULL DEFAULT '', saved_at TEXT NOT NULL,"
-                                          "correct_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0,"
-                                          "consecutive_correct INTEGER NOT NULL DEFAULT 0,"
-                                          "status TEXT NOT NULL DEFAULT 'new', context_key TEXT NOT NULL DEFAULT '')")));
+            QVERIFY(q.exec(
+                QStringLiteral("CREATE TABLE saved_words ("
+                               "id INTEGER PRIMARY KEY, word TEXT NOT NULL, word_norm TEXT NOT NULL,"
+                               "cues TEXT NOT NULL DEFAULT '[]', dict_definition TEXT NOT NULL DEFAULT '',"
+                               "ai_context_definition TEXT NOT NULL DEFAULT '', saved_at TEXT NOT NULL,"
+                               "correct_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0,"
+                               "consecutive_correct INTEGER NOT NULL DEFAULT 0,"
+                               "status TEXT NOT NULL DEFAULT 'new', context_key TEXT NOT NULL DEFAULT '')")));
             const QStringList oldCues{QString(), QString(), QStringLiteral("old"), QString(), QString()};
             QVERIFY(q.prepare(QStringLiteral("INSERT INTO saved_words (word, word_norm, saved_at, context_key) "
                                              "VALUES ('old', 'old', '2026-12-19T00:00:00.000Z', ?)")));
@@ -547,7 +551,6 @@ private slots:
         }
         QSqlDatabase::removeDatabase(QStringLiteral("snap-lang"));
     }
-
 
     void vacuumBackupReplaces()
     {

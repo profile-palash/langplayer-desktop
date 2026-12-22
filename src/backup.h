@@ -3,9 +3,9 @@
 #include <QDateTime>
 #include <QObject>
 #include <QString>
-#include <QUrl>
 #include <QStringList>
 #include <QtQml/qqmlregistration.h>
+#include <QUrl>
 #include <QVariantList>
 
 class QJSEngine;
@@ -70,8 +70,8 @@ private:
     bool applyArchive(const QString &path, QString *error);
     // After a successful upload: delete every older LangPlayer backup in the Drive app folder.
     void pruneOldBackups(const QString &token, const QString &keepId);
-    void listBackupsForPrune(const QString &token, const QString &keepId, const QString &pageToken,
-                             QStringList found, bool keepSeen);
+    void listBackupsForPrune(const QString &token, const QString &keepId, const QString &pageToken, QStringList found,
+                             bool keepSeen);
 
     bool m_busy = false;
     QString m_status;

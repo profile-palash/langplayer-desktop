@@ -231,7 +231,8 @@ bool WordStore::ensureSchema()
                 return false;
             }
             QSqlQuery mark(m_db);
-            mark.prepare(QStringLiteral("INSERT OR REPLACE INTO schema_meta(key, value) VALUES('language_backfill', ?)"));
+            mark.prepare(
+                QStringLiteral("INSERT OR REPLACE INTO schema_meta(key, value) VALUES('language_backfill', ?)"));
             mark.addBindValue(lang);
             if (!mark.exec()) {
                 m_error = mark.lastError().text();
@@ -437,8 +438,8 @@ bool WordStore::recordResult(qint64 id, bool correct)
     if (!m_db.isOpen() && !openDatabase())
         return false;
     QSqlQuery read(m_db);
-    read.prepare(
-        QStringLiteral("SELECT correct_count, wrong_count, consecutive_correct, status, context_key FROM saved_words WHERE id = ?"));
+    read.prepare(QStringLiteral(
+        "SELECT correct_count, wrong_count, consecutive_correct, status, context_key FROM saved_words WHERE id = ?"));
     read.addBindValue(id);
     if (!read.exec() || !read.next())
         return false;
@@ -536,10 +537,9 @@ QList<WordStore::Row> WordStore::rowsInRange(const QString &rangeKey) const
     if (!m_db.isOpen())
         return rows;
     QSqlQuery q(m_db);
-    q.exec(QStringLiteral(
-        "SELECT id, word, word_norm, cues, dict_definition, ai_context_definition, saved_at, "
-        "correct_count, wrong_count, consecutive_correct, status, translation, ipa, language "
-        "FROM saved_words ORDER BY saved_at DESC"));
+    q.exec(QStringLiteral("SELECT id, word, word_norm, cues, dict_definition, ai_context_definition, saved_at, "
+                          "correct_count, wrong_count, consecutive_correct, status, translation, ipa, language "
+                          "FROM saved_words ORDER BY saved_at DESC"));
     const QDateTime now = QDateTime::currentDateTime();
     while (q.next()) {
         Row row = rowFromQuery(q);
@@ -672,20 +672,24 @@ bool WordStore::mergeDatabase(const QString &otherPath, int *added, QString *err
             *error = QStringLiteral("That file is not a LangPlayer word database");
         return false;
     }
-    const QString translationExpr = otherColumns.contains(QStringLiteral("translation"))
-                                        ? QStringLiteral("o.translation") : QStringLiteral("''");
-    const QString ipaExpr = otherColumns.contains(QStringLiteral("ipa")) ? QStringLiteral("o.ipa") : QStringLiteral("''");
+    const QString translationExpr =
+        otherColumns.contains(QStringLiteral("translation")) ? QStringLiteral("o.translation") : QStringLiteral("''");
+    const QString ipaExpr =
+        otherColumns.contains(QStringLiteral("ipa")) ? QStringLiteral("o.ipa") : QStringLiteral("''");
     const QString languageExpr =
         otherColumns.contains(QStringLiteral("language")) ? QStringLiteral("o.language") : QStringLiteral("''");
     int inserted = 0;
     m_db.transaction();
     QSqlQuery ins(m_db);
-    const QString sql = QStringLiteral(
-        "INSERT OR IGNORE INTO saved_words (word, word_norm, cues, dict_definition, ai_context_definition, saved_at, "
-        "correct_count, wrong_count, consecutive_correct, status, context_key, translation, ipa, language) "
-        "SELECT o.word, o.word_norm, o.cues, o.dict_definition, o.ai_context_definition, o.saved_at, "
-        "o.correct_count, o.wrong_count, o.consecutive_correct, o.status, o.context_key, %1, %2, %3 "
-        "FROM other.saved_words o").arg(translationExpr, ipaExpr, languageExpr);
+    const QString sql =
+        QStringLiteral(
+            "INSERT OR IGNORE INTO saved_words (word, word_norm, cues, dict_definition, ai_context_definition, "
+            "saved_at, "
+            "correct_count, wrong_count, consecutive_correct, status, context_key, translation, ipa, language) "
+            "SELECT o.word, o.word_norm, o.cues, o.dict_definition, o.ai_context_definition, o.saved_at, "
+            "o.correct_count, o.wrong_count, o.consecutive_correct, o.status, o.context_key, %1, %2, %3 "
+            "FROM other.saved_words o")
+            .arg(translationExpr, ipaExpr, languageExpr);
     if (!ins.exec(sql)) {
         m_db.rollback();
         const QString message = ins.lastError().text();
@@ -696,21 +700,34 @@ bool WordStore::mergeDatabase(const QString &otherPath, int *added, QString *err
     }
     inserted = ins.numRowsAffected();
     QSqlQuery merge(m_db);
-    const QString mergeSql = QStringLiteral(
-        "UPDATE saved_words SET "
-        "correct_count = MAX(correct_count, (SELECT o.correct_count FROM other.saved_words o WHERE o.context_key = saved_words.context_key)), "
-        "wrong_count = MAX(wrong_count, (SELECT o.wrong_count FROM other.saved_words o WHERE o.context_key = saved_words.context_key)), "
-        "consecutive_correct = MAX(consecutive_correct, (SELECT o.consecutive_correct FROM other.saved_words o WHERE o.context_key = saved_words.context_key)), "
-        "status = CASE "
-        "  WHEN status = 'mastered' OR (SELECT o.status FROM other.saved_words o WHERE o.context_key = saved_words.context_key) = 'mastered' THEN 'mastered' "
-        "  WHEN status = 'learning' OR (SELECT o.status FROM other.saved_words o WHERE o.context_key = saved_words.context_key) = 'learning' THEN 'learning' "
-        "  ELSE status END, "
-        "dict_definition = CASE WHEN dict_definition = '' THEN COALESCE((SELECT o.dict_definition FROM other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE dict_definition END, "
-        "ai_context_definition = CASE WHEN ai_context_definition = '' THEN COALESCE((SELECT o.ai_context_definition FROM other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE ai_context_definition END, "
-        "translation = CASE WHEN translation = '' THEN COALESCE((SELECT %1 FROM other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE translation END, "
-        "ipa = CASE WHEN ipa = '' THEN COALESCE((SELECT %2 FROM other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE ipa END, "
-        "language = CASE WHEN language = '' THEN COALESCE((SELECT %3 FROM other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE language END "
-        "WHERE context_key IN (SELECT context_key FROM other.saved_words)").arg(translationExpr, ipaExpr, languageExpr);
+    const QString mergeSql =
+        QStringLiteral(
+            "UPDATE saved_words SET "
+            "correct_count = MAX(correct_count, (SELECT o.correct_count FROM other.saved_words o WHERE o.context_key = "
+            "saved_words.context_key)), "
+            "wrong_count = MAX(wrong_count, (SELECT o.wrong_count FROM other.saved_words o WHERE o.context_key = "
+            "saved_words.context_key)), "
+            "consecutive_correct = MAX(consecutive_correct, (SELECT o.consecutive_correct FROM other.saved_words o "
+            "WHERE o.context_key = saved_words.context_key)), "
+            "status = CASE "
+            "  WHEN status = 'mastered' OR (SELECT o.status FROM other.saved_words o WHERE o.context_key = "
+            "saved_words.context_key) = 'mastered' THEN 'mastered' "
+            "  WHEN status = 'learning' OR (SELECT o.status FROM other.saved_words o WHERE o.context_key = "
+            "saved_words.context_key) = 'learning' THEN 'learning' "
+            "  ELSE status END, "
+            "dict_definition = CASE WHEN dict_definition = '' THEN COALESCE((SELECT o.dict_definition FROM "
+            "other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE dict_definition END, "
+            "ai_context_definition = CASE WHEN ai_context_definition = '' THEN COALESCE((SELECT "
+            "o.ai_context_definition FROM other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE "
+            "ai_context_definition END, "
+            "translation = CASE WHEN translation = '' THEN COALESCE((SELECT %1 FROM other.saved_words o WHERE "
+            "o.context_key = saved_words.context_key), '') ELSE translation END, "
+            "ipa = CASE WHEN ipa = '' THEN COALESCE((SELECT %2 FROM other.saved_words o WHERE o.context_key = "
+            "saved_words.context_key), '') ELSE ipa END, "
+            "language = CASE WHEN language = '' THEN COALESCE((SELECT %3 FROM other.saved_words o WHERE o.context_key "
+            "= saved_words.context_key), '') ELSE language END "
+            "WHERE context_key IN (SELECT context_key FROM other.saved_words)")
+            .arg(translationExpr, ipaExpr, languageExpr);
     if (!merge.exec(mergeSql)) {
         m_db.rollback();
         const QString message = merge.lastError().text();
@@ -722,7 +739,8 @@ bool WordStore::mergeDatabase(const QString &otherPath, int *added, QString *err
     {
         QSqlQuery has(m_db);
         bool otherHasAttempts = false;
-        if (has.exec(QStringLiteral("SELECT 1 FROM other.sqlite_master WHERE type = 'table' AND name = 'match_attempts'")))
+        if (has.exec(
+                QStringLiteral("SELECT 1 FROM other.sqlite_master WHERE type = 'table' AND name = 'match_attempts'")))
             otherHasAttempts = has.next();
         if (otherHasAttempts) {
             QSqlQuery copy(m_db);

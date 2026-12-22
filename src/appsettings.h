@@ -35,23 +35,8 @@ class AppSettings : public QObject
     // type is openai | gemini | deepl | anthropic.
     Q_PROPERTY(QVariantList aiApis READ aiApis NOTIFY aiApisChanged)
     Q_PROPERTY(double subtitleScale READ subtitleScale WRITE setSubtitleScale NOTIFY subtitleScaleChanged)
-    // Play the free dictionary pronunciation when a word is clicked.
+    // Speak a word with Qt text-to-speech when it is clicked.
     Q_PROPERTY(bool autoPlayWordAudio READ autoPlayWordAudio WRITE setAutoPlayWordAudio NOTIFY autoPlayWordAudioChanged)
-    // Pronunciation source: dictionary | tts | espeak | google | azure | polly | custom.
-    Q_PROPERTY(QString speechSource READ speechSource WRITE setSpeechSource NOTIFY speechChanged)
-    Q_PROPERTY(QString speechGoogleKey READ speechGoogleKey WRITE setSpeechGoogleKey NOTIFY speechChanged)
-    Q_PROPERTY(QString speechAzureKey READ speechAzureKey WRITE setSpeechAzureKey NOTIFY speechChanged)
-    Q_PROPERTY(QString speechAzureRegion READ speechAzureRegion WRITE setSpeechAzureRegion NOTIFY speechChanged)
-    Q_PROPERTY(QString speechAzureVoice READ speechAzureVoice WRITE setSpeechAzureVoice NOTIFY speechChanged)
-    Q_PROPERTY(QString speechPollyAccessKey READ speechPollyAccessKey WRITE setSpeechPollyAccessKey NOTIFY speechChanged)
-    Q_PROPERTY(QString speechPollySecretKey READ speechPollySecretKey WRITE setSpeechPollySecretKey NOTIFY speechChanged)
-    Q_PROPERTY(QString speechPollyRegion READ speechPollyRegion WRITE setSpeechPollyRegion NOTIFY speechChanged)
-    Q_PROPERTY(QString speechPollyVoice READ speechPollyVoice WRITE setSpeechPollyVoice NOTIFY speechChanged)
-    // Generic custom API: URL may contain {word}, {lang} and {ipa}.
-    Q_PROPERTY(QString speechCustomUrl READ speechCustomUrl WRITE setSpeechCustomUrl NOTIFY speechChanged)
-    Q_PROPERTY(QString speechCustomMethod READ speechCustomMethod WRITE setSpeechCustomMethod NOTIFY speechChanged)
-    Q_PROPERTY(QString speechCustomHeaders READ speechCustomHeaders WRITE setSpeechCustomHeaders NOTIFY speechChanged)
-    Q_PROPERTY(QString speechCustomBody READ speechCustomBody WRITE setSpeechCustomBody NOTIFY speechChanged)
     // light | dark | system
     Q_PROPERTY(QString themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
     Q_PROPERTY(QString hwdec READ hwdec WRITE setHwdec NOTIFY hwdecChanged)
@@ -131,32 +116,6 @@ public:
     void setSubtitleScale(double v);
     bool autoPlayWordAudio() const;
     void setAutoPlayWordAudio(bool v);
-    QString speechSource() const;
-    void setSpeechSource(const QString &v);
-    QString speechGoogleKey() const;
-    void setSpeechGoogleKey(const QString &v);
-    QString speechAzureKey() const;
-    void setSpeechAzureKey(const QString &v);
-    QString speechAzureRegion() const;
-    void setSpeechAzureRegion(const QString &v);
-    QString speechAzureVoice() const;
-    void setSpeechAzureVoice(const QString &v);
-    QString speechPollyAccessKey() const;
-    void setSpeechPollyAccessKey(const QString &v);
-    QString speechPollySecretKey() const;
-    void setSpeechPollySecretKey(const QString &v);
-    QString speechPollyRegion() const;
-    void setSpeechPollyRegion(const QString &v);
-    QString speechPollyVoice() const;
-    void setSpeechPollyVoice(const QString &v);
-    QString speechCustomUrl() const;
-    void setSpeechCustomUrl(const QString &v);
-    QString speechCustomMethod() const;
-    void setSpeechCustomMethod(const QString &v);
-    QString speechCustomHeaders() const;
-    void setSpeechCustomHeaders(const QString &v);
-    QString speechCustomBody() const;
-    void setSpeechCustomBody(const QString &v);
     QString themeMode() const;
     void setThemeMode(const QString &v);
     QString hwdec() const;
@@ -207,7 +166,6 @@ signals:
     void aiApisChanged();
     void subtitleScaleChanged();
     void autoPlayWordAudioChanged();
-    void speechChanged();
     void themeModeChanged();
     void hwdecChanged();
     void streamEngineChanged();

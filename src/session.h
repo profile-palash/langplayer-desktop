@@ -8,13 +8,13 @@
 #include "subtitles.h"
 #include "translation.h"
 
-#include <QColor>
 #include <QByteArray>
-#include <QList>
-#include <QPair>
+#include <QColor>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QList>
 #include <QObject>
+#include <QPair>
 #include <QPointer>
 #include <QSet>
 #include <QThread>
