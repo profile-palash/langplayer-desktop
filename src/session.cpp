@@ -594,7 +594,6 @@ bool Session::loadSubtitleData(const QString &name, const QString &text)
     return true;
 }
 
-
 // ── Auto-generated captions for online videos ───────────────────────────────
 //
 // mpv plays YouTube (and other sites) through its yt-dlp hook, which runs the yt-dlp installed on
@@ -604,7 +603,6 @@ bool Session::loadSubtitleData(const QString &name, const QString &text)
 // auto-generated caption URLs, so they can be fetched without running yt-dlp again.
 
 namespace {
-
 
 QString captionBase(QString code)
 {
@@ -664,8 +662,8 @@ void Session::maybeLoadAutoCaptions()
     m_autoCaptionsChecked = true;
 
     QJsonObject info = QJsonDocument::fromJson(json).object();
-    if (info.value(QStringLiteral("automatic_captions")).toObject().isEmpty()
-        && info.value(QStringLiteral("entries")).isArray()) {
+    if (info.value(QStringLiteral("automatic_captions")).toObject().isEmpty() &&
+        info.value(QStringLiteral("entries")).isArray()) {
         const QJsonArray entries = info.value(QStringLiteral("entries")).toArray();
         if (!entries.isEmpty())
             info = entries.first().toObject();
@@ -759,7 +757,8 @@ void Session::onAutoCaptionFetched(QNetworkReply *reply, int generation, const Q
     if (generation != m_autoCaptionGeneration || !m_hasMedia)
         return;
     const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
-    CueList cues = bytes.isEmpty() ? CueList() : Subtitles::parse(Subtitles::decode(bytes), name + QStringLiteral(".srt"));
+    CueList cues =
+        bytes.isEmpty() ? CueList() : Subtitles::parse(Subtitles::decode(bytes), name + QStringLiteral(".srt"));
     if (cues.isEmpty()) {
         fetchAutoCaption(generation); // try the next URL, if any
         return;
@@ -1199,9 +1198,9 @@ void Session::saveCurrentWord()
     const QString word = m_lookup.word();
     if (word.trimmed().isEmpty())
         return;
-    m_savedId = WordStore::instance()->save(word, m_contextLines, m_lookup.definitionText(), m_context.text(),
-                                            m_lookup.translation(), m_lookup.phonetic(),
-                                            AppSettings::instance()->studyLang());
+    m_savedId =
+        WordStore::instance()->save(word, m_contextLines, m_lookup.definitionText(), m_context.text(),
+                                    m_lookup.translation(), m_lookup.phonetic(), AppSettings::instance()->studyLang());
     if (m_savedId < 0)
         return;
     if (!m_wordSaved) {
@@ -1214,8 +1213,8 @@ void Session::rememberSavedDetails()
 {
     if (!m_wordSaved || m_savedId < 0)
         return;
-    WordStore::instance()->updateDetails(m_savedId, m_lookup.definitionText(), m_context.text(),
-                                         m_lookup.translation(), m_lookup.phonetic());
+    WordStore::instance()->updateDetails(m_savedId, m_lookup.definitionText(), m_context.text(), m_lookup.translation(),
+                                         m_lookup.phonetic());
 }
 
 void Session::generateSubtitlesLocal(int audioTrackId)

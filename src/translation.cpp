@@ -3,10 +3,10 @@
 #include "appsettings.h"
 #include "languages.h"
 
-#include <QFileInfo>
-#include <QHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -213,7 +213,8 @@ void TranslationService::translateMany(const QStringList &texts, const QString &
     const QVariantMap api = settings->translationApi();
     const QString apiKey = api.value(QStringLiteral("apiKey")).toString();
     if (provider.startsWith(QStringLiteral("api:")) && api.isEmpty()) {
-        deliver(QStringList(trimmed.size(), QString()), tr("The AI API chosen for translation no longer exists (Settings)."));
+        deliver(QStringList(trimmed.size(), QString()),
+                tr("The AI API chosen for translation no longer exists (Settings)."));
         return;
     }
     const bool needsKey = !api.isEmpty();
@@ -393,8 +394,9 @@ void TranslationService::dispatch(Job job)
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         req.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
         const QJsonObject body{
-            {"model", api.value(QStringLiteral("model")).toString().isEmpty() ? QStringLiteral("gpt-4o-mini")
-                                                                              : api.value(QStringLiteral("model")).toString()},
+            {"model", api.value(QStringLiteral("model")).toString().isEmpty()
+                          ? QStringLiteral("gpt-4o-mini")
+                          : api.value(QStringLiteral("model")).toString()},
             {"messages",
              QJsonArray{
                  QJsonObject{{"role", "system"},

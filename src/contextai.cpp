@@ -58,15 +58,17 @@ void ContextAi::explain(const QString &word, const QStringList &lines, const QSt
     const QString key = api.value(QStringLiteral("apiKey")).toString();
     const QString model = api.value(QStringLiteral("model")).toString();
     if (key.isEmpty() && type != u"openai") {
-        finish(serial, {}, tr("Add an API key for %1 under Settings → AI APIs.").arg(api.value(QStringLiteral("name")).toString()));
+        finish(serial, {},
+               tr("Add an API key for %1 under Settings → AI APIs.").arg(api.value(QStringLiteral("name")).toString()));
         return;
     }
 
     if (type == u"gemini") {
         const QJsonObject body{
             {"contents", QJsonArray{QJsonObject{{"parts", QJsonArray{QJsonObject{{"text", prompt}}}}}}}};
-        QNetworkRequest req{QUrl(QStringLiteral("https://generativelanguage.googleapis.com/v1beta/models/%1:generateContent")
-                                     .arg(model.isEmpty() ? QStringLiteral("gemini-2.5-flash") : model))};
+        QNetworkRequest req{
+            QUrl(QStringLiteral("https://generativelanguage.googleapis.com/v1beta/models/%1:generateContent")
+                     .arg(model.isEmpty() ? QStringLiteral("gemini-2.5-flash") : model))};
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         req.setRawHeader("x-goog-api-key", key.toUtf8());
         QNetworkReply *reply = m_nam->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
@@ -155,5 +157,7 @@ void ContextAi::explain(const QString &word, const QStringList &lines, const QSt
         return;
     }
 
-    finish(serial, {}, tr("DeepL translates text and cannot explain a word in context. Choose another AI API under Settings → Context AI."));
+    finish(serial, {},
+           tr("DeepL translates text and cannot explain a word in context. Choose another AI API under Settings → "
+              "Context AI."));
 }

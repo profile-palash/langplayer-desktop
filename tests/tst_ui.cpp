@@ -199,7 +199,8 @@ private slots:
             const QStringList cues{QStringLiteral("before two"), QStringLiteral("before one"),
                                    QStringLiteral("the %1 is here").arg(word), QStringLiteral("after one"),
                                    QStringLiteral("after two")};
-            QVERIFY(store->save(word, cues, QStringLiteral("dict %1").arg(word), QStringLiteral("ai %1").arg(word)) >= 0);
+            QVERIFY(store->save(word, cues, QStringLiteral("dict %1").arg(word), QStringLiteral("ai %1").arg(word)) >=
+                    0);
         }
         QQuickItem *learning = m_window->findChild<QQuickItem *>(QStringLiteral("learningRoot"));
         QVERIFY(learning);

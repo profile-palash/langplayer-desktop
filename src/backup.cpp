@@ -21,8 +21,8 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
-#include <QUrlQuery>
 #include <QUrl>
+#include <QUrlQuery>
 
 #include <memory>
 
@@ -348,7 +348,6 @@ void BackupService::backupNow()
         });
 }
 
-
 namespace {
 // Only files LangPlayer itself uploads: langplayer-backup-<UTC stamp>.tar.
 bool isLangPlayerBackup(const QString &name)
@@ -364,7 +363,7 @@ void BackupService::pruneOldBackups(const QString &token, const QString &keepId)
 }
 
 void BackupService::listBackupsForPrune(const QString &token, const QString &keepId, const QString &pageToken,
-                                       QStringList found, bool keepSeen)
+                                        QStringList found, bool keepSeen)
 {
     QUrl url(QStringLiteral("https://www.googleapis.com/drive/v3/files"));
     QUrlQuery query;
@@ -378,8 +377,7 @@ void BackupService::listBackupsForPrune(const QString &token, const QString &kee
     QNetworkRequest req{url};
     req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
     QNetworkReply *reply = nam()->get(req);
-    connect(reply, &QNetworkReply::finished, this,
-            [this, reply, token, keepId, found, keepSeen]() mutable {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, token, keepId, found, keepSeen]() mutable {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
             // Listing failed: keep every existing backup rather than guess.
@@ -578,7 +576,8 @@ void BackupService::mergeDriveBackups()
         query.addQueryItem(QStringLiteral("spaces"), QStringLiteral("appDataFolder"));
         query.addQueryItem(QStringLiteral("pageSize"), QStringLiteral("100"));
         query.addQueryItem(QStringLiteral("fields"), QStringLiteral("files(id,name)"));
-        query.addQueryItem(QStringLiteral("q"), QStringLiteral("name contains 'langplayer-backup-' and trashed = false"));
+        query.addQueryItem(QStringLiteral("q"),
+                           QStringLiteral("name contains 'langplayer-backup-' and trashed = false"));
         url.setQuery(query);
         QNetworkRequest req{url};
         req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
@@ -588,7 +587,8 @@ void BackupService::mergeDriveBackups()
             if (reply->error() != QNetworkReply::NoError)
                 return;
             QStringList ids;
-            const QJsonArray files = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("files")).toArray();
+            const QJsonArray files =
+                QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("files")).toArray();
             static const QRegularExpression pattern(QStringLiteral("^langplayer-backup-\\d{8}T\\d{6}Z\\.tar$"));
             for (const QJsonValue &value : files) {
                 const QJsonObject obj = value.toObject();
@@ -617,8 +617,9 @@ void BackupService::mergeDriveBackups()
                         for (const Archive::File &f : files) {
                             if (f.first != u"words.sqlite")
                                 continue;
-                            const QString snapshot = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-                                + QStringLiteral("/langplayer-merge-%1.sqlite").arg(QString::number(quintptr(d), 16));
+                            const QString snapshot =
+                                QStandardPaths::writableLocation(QStandardPaths::TempLocation) +
+                                QStringLiteral("/langplayer-merge-%1.sqlite").arg(QString::number(quintptr(d), 16));
                             QFile out(snapshot);
                             if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
                                 out.write(f.second);
@@ -631,7 +632,9 @@ void BackupService::mergeDriveBackups()
                         }
                     }
                     if (--*remaining == 0) {
-                        setStatus(tr("Drive backups merged. %1 word(s) added; words already on this computer were kept.").arg(*addedTotal));
+                        setStatus(
+                            tr("Drive backups merged. %1 word(s) added; words already on this computer were kept.")
+                                .arg(*addedTotal));
                         refreshArchives();
                     }
                 });

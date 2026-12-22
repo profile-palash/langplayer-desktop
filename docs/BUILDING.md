@@ -6,7 +6,7 @@ LangPlayer needs:
 |---|---|
 | C++ compiler | C++20: GCC 11+, Clang 14+, Apple Clang 15+, MinGW-w64 GCC 12+ |
 | CMake | 3.21+ |
-| Qt | 6.5+ with Qt Quick, Qt Quick Controls, Qt Quick Shapes, Qt Quick Dialogs, Qt Network, Qt OpenGL, Qt Sql (and Qt Test for the tests) |
+| Qt | 6.5+ with Qt Quick, Qt Quick Controls, Qt Quick Shapes, Qt Quick Dialogs, Qt Network, Qt OpenGL, Qt Sql, Qt TextToSpeech (and Qt Test for the tests) |
 | libmpv | client API 2.0+ (mpv 0.35 or newer) |
 | zlib | any |
 
@@ -25,7 +25,7 @@ Install the dependencies:
 
 ```sh
 # Arch Linux, Manjaro, EndeavourOS
-sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-declarative mpv zlib
+sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-declarative qt6-speech mpv zlib
 
 # Fedora 40+
 sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtdeclarative-devel mpv-libs-devel zlib-devel
@@ -77,7 +77,7 @@ packages.
 
    ```sh
    pacman -Syu
-   pacman -S --needed git zip mingw-w64-ucrt-x86_64-{toolchain,cmake,ninja,qt6-base,qt6-declarative,qt6-tools,mpv,zlib}
+   pacman -S --needed git zip mingw-w64-ucrt-x86_64-{toolchain,cmake,ninja,qt6-base,qt6-declarative,qt6-speech,qt6-tools,mpv,zlib}
    ```
 
 3. Build:
