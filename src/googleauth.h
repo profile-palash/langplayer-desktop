@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
@@ -9,6 +10,17 @@
 class QJSEngine;
 class QQmlEngine;
 class QTcpServer;
+
+namespace GoogleApi {
+
+// Turns a Google API / OAuth error response into a message worth showing the user:
+// "Google request failed (HTTP 401, authError): Invalid Credentials". Falls back to the
+// network error text when the body carries no usable detail. Never includes tokens.
+QString errorMessage(int httpStatus, const QByteArray &body, const QString &fallback);
+// True when an OAuth token response says the refresh token is dead (revoked/expired).
+bool isInvalidGrant(const QByteArray &body);
+
+} // namespace GoogleApi
 
 // One Google account for Translation Free channels and Drive backups.
 // Scopes requested together so the user signs in once:
@@ -46,8 +58,12 @@ public:
     // Re-read tokens after a backup restore.
     void reload();
 
-    // Refreshes the access token when it is missing or close to expiry.
-    void withAccessToken(const std::function<void(const QString &token, const QString &error)> &callback);
+    // Refreshes the access token when it is missing or close to expiry. With forceRefresh the
+    // cached token is dropped first (used to recover from a Drive 401).
+    void withAccessToken(const std::function<void(const QString &token, const QString &error)> &callback,
+                         bool forceRefresh = false);
+    // Drops the cached access token so the next withAccessToken() refreshes it.
+    void invalidateAccessToken();
 
 signals:
     void signedInChanged();

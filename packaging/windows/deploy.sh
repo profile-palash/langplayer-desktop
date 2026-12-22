@@ -16,7 +16,10 @@ work="$root/build-windows"
 dist="$work/LangPlayer"
 version="$(sed -n '/^project(langplayer/,/)/s/.*VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")"
 
-cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF
+require_secret=ON
+[ -n "${LANGPLAYER_ALLOW_NO_GOOGLE_SECRET:-}" ] && require_secret=OFF
+cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF \
+  -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="$require_secret"
 cmake --build "$work/build"
 
 rm -rf "$dist"

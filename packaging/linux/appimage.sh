@@ -21,8 +21,10 @@ fetch() {
 fetch linuxdeploy "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
 fetch linuxdeploy-plugin-qt "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage"
 
+require_secret=ON
+[ -n "${LANGPLAYER_ALLOW_NO_GOOGLE_SECRET:-}" ] && require_secret=OFF
 cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-  -DLANGPLAYER_BUILD_TESTS=OFF
+  -DLANGPLAYER_BUILD_TESTS=OFF -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="$require_secret"
 cmake --build "$work/build"
 rm -rf "$work/AppDir"
 DESTDIR="$work/AppDir" cmake --install "$work/build"

@@ -735,6 +735,11 @@ Dialog {
             text: GoogleAuth.signedIn ? qsTr("Signed in as %1").arg(GoogleAuth.email) : qsTr("Not signed in")
             color: GoogleAuth.signedIn ? Theme.green : Theme.muted
         }
+        Hint {
+            visible: GoogleAuth.error.length > 0
+            text: GoogleAuth.error
+            color: Theme.red
+        }
         RowLayout {
             Button {
                 text: qsTr("Sign in")
@@ -813,6 +818,7 @@ Dialog {
                 text: qsTr("Refresh list")
                 flat: true
                 focusPolicy: Qt.NoFocus
+                enabled: !BackupService.busy
                 onClicked: BackupService.refreshArchives()
             }
         }
@@ -867,6 +873,7 @@ Dialog {
                     text: qsTr("Restore")
                     flat: true
                     focusPolicy: Qt.NoFocus
+                    enabled: !BackupService.busy
                     onClicked: host.askRestore(modelData.id, modelData.name)
                 }
             }

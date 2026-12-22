@@ -24,6 +24,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Google Drive backup Refresh no longer fails silently: errors are shown with their HTTP status
+  and reason, an empty list says so, an expired access token is refreshed and retried once, and
+  the macOS bundle now explicitly includes Qt's TLS backend so HTTPS works in the release app.
 - macOS packaging no longer prints ERROR lines about missing SQL client libraries (ODBC,
   PostgreSQL, Mimer) that LangPlayer does not use.
 
