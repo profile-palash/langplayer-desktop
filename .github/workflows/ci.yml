@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          pacman -Syu --noconfirm --needed base-devel git cmake ninja qt6-base qt6-declarative mpv zlib \
+          pacman -Syu --noconfirm --needed base-devel git cmake ninja qt6-base qt6-declarative qt6-speech mpv zlib \
             desktop-file-utils appstream clang
       - uses: actions/checkout@v7
       - name: Check C++ formatting
@@ -67,7 +67,7 @@ jobs:
           update: true
           install: zip
           pacboy: >-
-            toolchain:p cmake:p ninja:p qt6-base:p qt6-declarative:p qt6-tools:p mpv:p zlib:p
+            toolchain:p cmake:p ninja:p qt6-base:p qt6-declarative:p qt6-speech:p qt6-tools:p mpv:p zlib:p
       - name: Build
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
