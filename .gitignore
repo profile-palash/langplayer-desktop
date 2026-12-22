@@ -16,3 +16,6 @@ compile_commands.json
 *.swp
 .DS_Store
 Thumbs.db
+
+# Google Desktop OAuth client secret for local builds (never commit)
+/.google-client-secret

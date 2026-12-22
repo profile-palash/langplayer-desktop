@@ -1,9 +1,14 @@
 #include "translation.h"
 
 #include "appsettings.h"
-#include "googleauth.h"
 #include "languages.h"
 
+#include <QProcess>
+#include <QFileInfo>
+#include <QMessageAuthenticationCode>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QHash>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -27,6 +32,25 @@
 #include <memory>
 
 namespace {
+
+// When none of the shown definitions has an example, show up to two examples taken from later
+// definitions of the same meaning, after the per-definition examples (the popup lists those below).
+void appendLaterExamples(TranslationService::DictEntry &e, const QStringList &laterExamples)
+{
+    for (const QString &example : e.examples) {
+        if (!example.isEmpty())
+            return;
+    }
+    int added = 0;
+    for (const QString &example : laterExamples) {
+        if (added >= 2)
+            break;
+        if (example.isEmpty() || e.examples.contains(example))
+            continue;
+        e.examples << example;
+        ++added;
+    }
+}
 
 constexpr int kMaxCache = 4000;
 
@@ -194,17 +218,19 @@ void TranslationService::translateMany(const QStringList &texts, const QString &
 
     AppSettings *settings = AppSettings::instance();
     const QString provider = settings->translationProvider();
-    const QString apiKey = settings->apiKey().trimmed();
-    const bool needsKey = provider == u"gemini" || provider == u"openai" || provider == u"deepl";
+    const QVariantMap api = settings->translationApi();
+    const QString apiKey = api.value(QStringLiteral("apiKey")).toString();
+    if (provider.startsWith(QStringLiteral("api:")) && api.isEmpty()) {
+        deliver(QStringList(trimmed.size(), QString()), tr("The AI API chosen for translation no longer exists (Settings)."));
+        return;
+    }
+    const bool needsKey = !api.isEmpty();
     if (needsKey && apiKey.isEmpty()) {
         deliver(QStringList(trimmed.size(), QString()), tr("This translation provider needs an API key (Settings)."));
         return;
     }
-    // Channel 1 (Google Translate free) and Channel 2 (MyMemory) stay off until Google sign-in.
-    if ((provider == u"gtx" || provider == u"mymemory") && !GoogleAuth::instance()->signedIn()) {
-        deliver(QStringList(trimmed.size(), QString()), tr("Sign in with Google to use this translation channel."));
-        return;
-    }
+    // Channel 1 (Google Translate free) and Channel 2 (MyMemory) need no sign-in.
+    // Google sign-in is only for Drive backups.
 
     QStringList results(trimmed.size());
     QStringList missing;
@@ -312,7 +338,9 @@ void TranslationService::dispatch(Job job)
 {
     AppSettings *settings = AppSettings::instance();
     const QString provider = settings->translationProvider();
-    const QString apiKey = settings->apiKey().trimmed();
+    const QVariantMap api = settings->translationApi();
+    const QString apiKey = api.value(QStringLiteral("apiKey")).toString();
+    const QString apiType = api.value(QStringLiteral("type")).toString();
     const QString from = job.from;
     const QString to = job.to;
     const QStringList &texts = job.texts;
@@ -329,9 +357,8 @@ void TranslationService::dispatch(Job job)
 
     if (provider == u"mymemory") {
         // Keep GET under ~500 bytes: one short batch payload.
-        // `de` is the signed-in email. Signed out (or Channel 1) never sends it.
-        const QString email = GoogleAuth::instance()->signedIn() ? GoogleAuth::instance()->email() : QString();
-        QUrl url = myMemoryRequestUrl(numbered, from, to, email);
+        // No Google email is sent to MyMemory; sign-in is only for Drive backups.
+        QUrl url = myMemoryRequestUrl(numbered, from, to, QString());
         if (!m_baseOverride.isEmpty())
             url = endpoint(url.toString());
         reply = m_nam.get(QNetworkRequest(url));
@@ -339,7 +366,7 @@ void TranslationService::dispatch(Job job)
             const QString raw = d.object().value("responseData").toObject().value("translatedText").toString();
             return parseNumbered(raw, n);
         };
-    } else if (provider == u"gemini") {
+    } else if (apiType == u"gemini") {
         QNetworkRequest req(endpoint(QStringLiteral(
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")));
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
@@ -364,15 +391,18 @@ void TranslationService::dispatch(Job job)
                                     .trimmed();
             return parseNumbered(raw, n);
         };
-    } else if (provider == u"openai") {
-        QString base = settings->openaiBaseUrl().trimmed();
+    } else if (apiType == u"openai") {
+        QString base = api.value(QStringLiteral("baseUrl")).toString().trimmed();
+        if (base.isEmpty())
+            base = QStringLiteral("https://api.openai.com/v1");
         while (base.endsWith(u'/'))
             base.chop(1);
         QNetworkRequest req(endpoint(base + QStringLiteral("/chat/completions")));
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         req.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
         const QJsonObject body{
-            {"model", settings->openaiModel()},
+            {"model", api.value(QStringLiteral("model")).toString().isEmpty() ? QStringLiteral("gpt-4o-mini")
+                                                                              : api.value(QStringLiteral("model")).toString()},
             {"messages",
              QJsonArray{
                  QJsonObject{{"role", "system"},
@@ -388,7 +418,27 @@ void TranslationService::dispatch(Job job)
                 d.object()["choices"].toArray().at(0).toObject()["message"].toObject()["content"].toString().trimmed();
             return parseNumbered(raw, n);
         };
-    } else if (provider == u"deepl") {
+    } else if (apiType == u"anthropic") {
+        const QString model = api.value(QStringLiteral("model")).toString();
+        QNetworkRequest req(endpoint(QStringLiteral("https://api.anthropic.com/v1/messages")));
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        req.setRawHeader("x-api-key", apiKey.toUtf8());
+        req.setRawHeader("anthropic-version", "2023-06-01");
+        const QJsonObject body{
+            {"model", model.isEmpty() ? QStringLiteral("claude-3-5-haiku-latest") : model},
+            {"max_tokens", 4096},
+            {"system", QStringLiteral("Translate numbered lines from %1 to %2. Reply with the same numbering only.")
+                           .arg(Languages::displayName(from), Languages::displayName(to))},
+            {"messages", QJsonArray{QJsonObject{{"role", "user"}, {"content", numbered}}}},
+        };
+        reply = m_nam.post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+        parse = [this, n = texts.size()](const QJsonDocument &d) {
+            QString raw;
+            for (const QJsonValue &part : d.object()["content"].toArray())
+                raw += part.toObject()["text"].toString();
+            return parseNumbered(raw.trimmed(), n);
+        };
+    } else if (apiType == u"deepl") {
         const QString host = apiKey.endsWith(QStringLiteral(":fx")) ? QStringLiteral("https://api-free.deepl.com")
                                                                     : QStringLiteral("https://api.deepl.com");
         QNetworkRequest req(endpoint(host + QStringLiteral("/v2/translate")));
@@ -399,7 +449,7 @@ void TranslationService::dispatch(Job job)
         for (const QString &t : texts)
             fields.append({"text", t});
         reply = m_nam.post(req, formEncode(fields));
-        parse = [n = texts.size()](const QJsonDocument &d) {
+        parse = [this, n = texts.size()](const QJsonDocument &d) {
             QStringList out;
             for (const QJsonValue &v : d.object()["translations"].toArray())
                 out << v.toObject()["text"].toString();
@@ -536,11 +586,19 @@ void TranslationService::lookup(const QString &input, const QString &lang, QObje
                     break;
                 DictEntry e;
                 e.partOfSpeech = m.toObject().value("partOfSpeech").toString();
+                QStringList laterExamples;
                 for (const QJsonValue &d : m.toObject().value("definitions").toArray()) {
-                    if (e.definitions.size() >= 2)
-                        break;
-                    e.definitions << d.toObject().value("definition").toString();
+                    const QString example = d.toObject().value("example").toString().trimmed();
+                    if (e.definitions.size() < 2) {
+                        e.definitions << d.toObject().value("definition").toString();
+                        e.examples << example;
+                    } else if (!example.isEmpty()) {
+                        // Shown definitions are capped at 2; keep examples from later definitions
+                        // so they can be shown when the shown ones have none.
+                        laterExamples << example;
+                    }
                 }
+                appendLaterExamples(e, laterExamples);
                 result.entries << e;
             }
         }
@@ -576,13 +634,26 @@ void TranslationService::wiktionary(const QString &word, const QString &lang, QO
                 break;
             DictEntry e;
             e.partOfSpeech = item.toObject().value("partOfSpeech").toString();
+            QStringList laterExamples;
             for (const QJsonValue &d : item.toObject().value("definitions").toArray()) {
-                if (e.definitions.size() >= 2)
-                    break;
-                const QString def = d.toObject().value("definition").toString().remove(tags).trimmed();
-                if (!def.isEmpty())
+                const QJsonObject defObj = d.toObject();
+                const QString def = defObj.value("definition").toString().remove(tags).trimmed();
+                if (def.isEmpty())
+                    continue;
+                QStringList examples;
+                for (const QJsonValue &ex : defObj.value("parsedExamples").toArray())
+                    examples << ex.toObject().value("example").toString().remove(tags).trimmed();
+                for (const QJsonValue &ex : defObj.value("examples").toArray())
+                    examples << ex.toString().remove(tags).trimmed();
+                examples.removeAll(QString());
+                if (e.definitions.size() < 2) {
                     e.definitions << def;
+                    e.examples << examples.value(0);
+                } else {
+                    laterExamples << examples;
+                }
             }
+            appendLaterExamples(e, laterExamples);
             if (!e.definitions.isEmpty())
                 result.entries << e;
         }
@@ -720,9 +791,13 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
         m_phonetic = r.phonetic;
         m_audioUrl = r.audioUrl;
         for (const auto &e : r.entries)
-            m_entries << QVariantMap{{"pos", e.partOfSpeech}, {"defs", e.definitions}};
+            m_entries << QVariantMap{{"pos", e.partOfSpeech}, {"defs", e.definitions}, {"examples", e.examples}};
         m_lookingUp = false;
         emit changed();
+        if (m_speakWhenLookedUp) {
+            m_speakWhenLookedUp = false;
+            speak();
+        }
         emit pronunciationReady();
     });
 }
@@ -753,18 +828,135 @@ QString WordLookup::wiktionaryUrl() const
         .arg(QString::fromLatin1(QUrl::toPercentEncoding(m_word.toLower())), name);
 }
 
+namespace {
+
+QString speechLangBase(const QString &lang)
+{
+    const QString base = lang.section(u'-', 0, 0).section(u'_', 0, 0).toLower();
+    return base.isEmpty() ? QStringLiteral("en") : base;
+}
+
+QString googleVoiceLanguage(const QString &lang)
+{
+    const QString base = speechLangBase(lang);
+    static const QHash<QString, QString> map{
+        {"en", "en-US"}, {"bn", "bn-IN"}, {"es", "es-ES"}, {"fr", "fr-FR"}, {"de", "de-DE"},
+        {"it", "it-IT"}, {"pt", "pt-BR"}, {"ru", "ru-RU"}, {"ja", "ja-JP"}, {"ko", "ko-KR"},
+        {"zh", "cmn-CN"}, {"hi", "hi-IN"}, {"ar", "ar-XA"}, {"tr", "tr-TR"}, {"nl", "nl-NL"},
+        {"pl", "pl-PL"}, {"sv", "sv-SE"}, {"id", "id-ID"}, {"vi", "vi-VN"}, {"th", "th-TH"},
+    };
+    return map.value(base, base);
+}
+
+QByteArray hmacSha256(const QByteArray &key, const QByteArray &data)
+{
+    return QMessageAuthenticationCode::hash(data, key, QCryptographicHash::Sha256);
+}
+
+QString xmlEscape(QString text)
+{
+    return text.replace(u'&', QStringLiteral("&amp;")).replace(u'<', QStringLiteral("&lt;"))
+        .replace(u'>', QStringLiteral("&gt;")).replace(u'"', QStringLiteral("&quot;"))
+        .replace(u'\'', QStringLiteral("&apos;"));
+}
+
+QString replyError(QNetworkReply *reply)
+{
+    const QByteArray body = reply->readAll();
+    const QJsonObject obj = QJsonDocument::fromJson(body).object();
+    QString message = obj.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString();
+    if (message.isEmpty())
+        message = obj.value(QStringLiteral("message")).toString();
+    if (message.isEmpty())
+        message = obj.value(QStringLiteral("Message")).toString();
+    return message.isEmpty() ? reply->errorString() : message;
+}
+
+} // namespace
+
+void WordLookup::setSpeechError(const QString &text)
+{
+    if (m_speechError == text)
+        return;
+    m_speechError = text;
+    emit speechErrorChanged();
+}
+
+void WordLookup::playAudioData(const QByteArray &bytes, const QString &suffix)
+{
+    if (bytes.isEmpty()) {
+        setSpeechError(tr("The speech service returned no audio."));
+        return;
+    }
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                         + QStringLiteral("/langplayer-speech.") + suffix;
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(bytes) != bytes.size()) {
+        setSpeechError(tr("Couldn't save the speech audio."));
+        return;
+    }
+    file.close();
+    Pronouncer::instance()->play(path);
+}
+
+void WordLookup::speakWord(const QString &word, const QString &studyLang)
+{
+    const QString trimmed = word.trimmed();
+    if (trimmed.isEmpty())
+        return;
+    const QString source = AppSettings::instance()->speechSource();
+    const bool needsDictionary = source == u"dictionary" || source == u"espeak"
+                                 || (source == u"custom"
+                                     && (AppSettings::instance()->speechCustomUrl().contains(QStringLiteral("{ipa}"))
+                                         || AppSettings::instance()->speechCustomBody().contains(QStringLiteral("{ipa}"))));
+    if (m_word == trimmed && (!needsDictionary || !m_lookingUp) && (m_lang.isEmpty() || m_lang == studyLang)) {
+        speak();
+        return;
+    }
+    if (!needsDictionary) {
+        ++m_serial;
+        m_speakWhenLookedUp = false;
+        m_word = trimmed;
+        m_lang = studyLang;
+        m_phonetic.clear();
+        m_audioUrl.clear();
+        m_lookingUp = false;
+        speak();
+        return;
+    }
+    m_speakWhenLookedUp = true;
+    lookup(trimmed, studyLang, studyLang);
+}
+
 void WordLookup::speak()
 {
     if (m_word.trimmed().isEmpty())
         return;
-    if (!m_audioUrl.isEmpty()) {
-        Pronouncer::instance()->play(m_audioUrl);
-        return;
+    setSpeechError({});
+    const QString source = AppSettings::instance()->speechSource();
+    if (source == u"tts") {
+        if (!speakWithTts())
+            setSpeechError(tr("Qt text-to-speech is not available on this computer."));
+    } else if (source == u"espeak") {
+        speakWithEspeak();
+    } else if (source == u"google") {
+        speakWithGoogle();
+    } else if (source == u"azure") {
+        speakWithAzure();
+    } else if (source == u"polly") {
+        speakWithPolly();
+    } else if (source == u"custom") {
+        speakWithCustomApi();
+    } else {
+        if (m_audioUrl.isEmpty())
+            setSpeechError(m_lookingUp ? tr("Still looking up the pronunciation.")
+                                       : tr("The dictionary has no audio for this word."));
+        else
+            Pronouncer::instance()->play(m_audioUrl);
     }
-    speakWithTts();
 }
 
-void WordLookup::speakWithTts()
+bool WordLookup::speakWithTts()
 {
     static QTextToSpeech *tts = nullptr;
     static bool tried = false;
@@ -773,36 +965,246 @@ void WordLookup::speakWithTts()
         if (!QTextToSpeech::availableEngines().isEmpty())
             tts = new QTextToSpeech();
     }
-    if (tts) {
-        const QString base = m_lang.section(u'-', 0, 0).section(u'_', 0, 0);
-        const QLocale locale(base.isEmpty() ? QStringLiteral("en") : base);
-        const QList<QVoice> voices = tts->availableVoices();
-        bool matched = false;
-        for (const QVoice &voice : voices) {
-            if (voice.locale().language() == locale.language()) {
-                tts->setLocale(voice.locale());
-                tts->setVoice(voice);
-                matched = true;
-                break;
-            }
+    if (!tts)
+        return false;
+    const QLocale locale(speechLangBase(m_lang));
+    const QList<QVoice> voices = tts->availableVoices();
+    bool matched = false;
+    for (const QVoice &voice : voices) {
+        if (voice.locale().language() == locale.language()) {
+            tts->setLocale(voice.locale());
+            tts->setVoice(voice);
+            matched = true;
+            break;
         }
-        if (!matched)
-            tts->setLocale(locale);
-        tts->say(m_word);
-        return;
     }
-    speakWithTranslateTts();
+    if (!matched)
+        tts->setLocale(locale);
+    tts->say(m_word);
+    return true;
 }
 
-void WordLookup::speakWithTranslateTts()
+void WordLookup::speakWithEspeak()
 {
-    const QString tl = m_lang.section(u'-', 0, 0).section(u'_', 0, 0);
-    QUrl url(QStringLiteral("https://translate.google.com/translate_tts"));
+    QString program = QStandardPaths::findExecutable(QStringLiteral("espeak-ng"));
+    if (program.isEmpty())
+        program = QStandardPaths::findExecutable(QStringLiteral("espeak"));
+    if (program.isEmpty()) {
+        setSpeechError(tr("espeak-ng is not installed."));
+        return;
+    }
+    QString ipa = m_phonetic.trimmed();
+    for (const QString &mark : {QStringLiteral("/"), QStringLiteral("["), QStringLiteral("]")})
+        ipa.remove(mark);
+    QStringList args;
+    QString text;
+    if (!ipa.isEmpty()) {
+        // espeak-ng reads IPA phonemes written between [[ ]].
+        args << QStringLiteral("-q");
+        text = QStringLiteral("[[") + ipa + QStringLiteral("]]");
+    } else {
+        args << QStringLiteral("-v") << speechLangBase(m_lang);
+        text = m_word;
+    }
+    const QString wav = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                        + QStringLiteral("/langplayer-espeak.wav");
+    args << QStringLiteral("-w") << wav << text;
+    auto *proc = new QProcess(this);
+    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            setSpeechError(tr("Couldn't start espeak-ng."));
+        proc->deleteLater();
+    });
+    connect(proc, &QProcess::finished, this, [this, proc, wav](int code, QProcess::ExitStatus status) {
+        proc->deleteLater();
+        if (status != QProcess::NormalExit || code != 0 || !QFileInfo::exists(wav)) {
+            setSpeechError(tr("espeak-ng could not speak this word."));
+            return;
+        }
+        Pronouncer::instance()->play(wav);
+    });
+    proc->start(program, args);
+}
+
+void WordLookup::speakWithGoogle()
+{
+    const QString key = AppSettings::instance()->speechGoogleKey().trimmed();
+    if (key.isEmpty()) {
+        setSpeechError(tr("Add a Google Cloud Text-to-Speech API key in Settings → Dictionary."));
+        return;
+    }
+    QUrl url(QStringLiteral("https://texttospeech.googleapis.com/v1/text:synthesize"));
     QUrlQuery query;
-    query.addQueryItem(QStringLiteral("ie"), QStringLiteral("UTF-8"));
-    query.addQueryItem(QStringLiteral("client"), QStringLiteral("tw-ob"));
-    query.addQueryItem(QStringLiteral("tl"), tl.isEmpty() ? QStringLiteral("en") : tl);
-    query.addQueryItem(QStringLiteral("q"), m_word.left(200));
+    query.addQueryItem(QStringLiteral("key"), key);
     url.setQuery(query);
-    Pronouncer::instance()->play(url.toString(QUrl::FullyEncoded));
+    const QString language = googleVoiceLanguage(m_lang);
+    const QJsonObject body{
+        {"input", QJsonObject{{"text", m_word}}},
+        {"voice", QJsonObject{{"languageCode", language}}},
+        {"audioConfig", QJsonObject{{"audioEncoding", "MP3"}}},
+    };
+    QNetworkRequest req{url};
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    QNetworkReply *reply = m_service->network()->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            setSpeechError(tr("Google Text-to-Speech: %1").arg(replyError(reply)));
+            return;
+        }
+        const QByteArray audio = QByteArray::fromBase64(
+            QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("audioContent")).toString().toLatin1());
+        playAudioData(audio, QStringLiteral("mp3"));
+    });
+}
+
+void WordLookup::speakWithAzure()
+{
+    AppSettings *settings = AppSettings::instance();
+    const QString key = settings->speechAzureKey().trimmed();
+    const QString region = settings->speechAzureRegion().trimmed();
+    if (key.isEmpty() || region.isEmpty()) {
+        setSpeechError(tr("Add the Azure Speech key and region in Settings → Dictionary."));
+        return;
+    }
+    QString voice = settings->speechAzureVoice().trimmed();
+    QString locale = googleVoiceLanguage(m_lang);
+    if (voice.isEmpty())
+        voice = locale + QStringLiteral("-Standard-A");
+    else
+        locale = voice.section(u'-', 0, 1);
+    const QString ssml = QStringLiteral("<speak version='1.0' xml:lang='%1'><voice name='%2'>%3</voice></speak>")
+                             .arg(xmlEscape(locale), xmlEscape(voice), xmlEscape(m_word));
+    QNetworkRequest req{QUrl(QStringLiteral("https://%1.tts.speech.microsoft.com/cognitiveservices/v1").arg(region))};
+    req.setRawHeader("Ocp-Apim-Subscription-Key", key.toUtf8());
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/ssml+xml"));
+    req.setRawHeader("X-Microsoft-OutputFormat", "audio-24khz-48kbitrate-mono-mp3");
+    req.setRawHeader("User-Agent", "LangPlayer");
+    QNetworkReply *reply = m_service->network()->post(req, ssml.toUtf8());
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            setSpeechError(tr("Azure Speech: %1").arg(replyError(reply)));
+            return;
+        }
+        playAudioData(reply->readAll(), QStringLiteral("mp3"));
+    });
+}
+
+void WordLookup::speakWithPolly()
+{
+    AppSettings *settings = AppSettings::instance();
+    const QString access = settings->speechPollyAccessKey().trimmed();
+    const QString secret = settings->speechPollySecretKey().trimmed();
+    QString region = settings->speechPollyRegion().trimmed();
+    QString voice = settings->speechPollyVoice().trimmed();
+    if (region.isEmpty())
+        region = QStringLiteral("us-east-1");
+    if (voice.isEmpty())
+        voice = QStringLiteral("Joanna");
+    if (access.isEmpty() || secret.isEmpty()) {
+        setSpeechError(tr("Add the Amazon Polly access key and secret key in Settings → Dictionary."));
+        return;
+    }
+    const QByteArray payload = QJsonDocument(QJsonObject{
+        {"Text", m_word}, {"OutputFormat", "mp3"}, {"VoiceId", voice}, {"Engine", "standard"},
+    }).toJson(QJsonDocument::Compact);
+    const QString host = QStringLiteral("polly.%1.amazonaws.com").arg(region);
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    const QByteArray amzDate = now.toString(QStringLiteral("yyyyMMdd'T'HHmmss'Z'")).toLatin1();
+    const QByteArray dateStamp = now.toString(QStringLiteral("yyyyMMdd")).toLatin1();
+    const QByteArray canonicalHeaders = "content-type:application/json\nhost:" + host.toLatin1()
+                                        + "\nx-amz-date:" + amzDate + "\n";
+    const QByteArray signedHeaders = "content-type;host;x-amz-date";
+    const QByteArray payloadHash = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
+    const QByteArray canonicalRequest = "POST\n/v1/speech\n\n" + canonicalHeaders + "\n" + signedHeaders + "\n" + payloadHash;
+    const QByteArray scope = dateStamp + "/" + region.toLatin1() + "/polly/aws4_request";
+    const QByteArray stringToSign = "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n"
+                                    + QCryptographicHash::hash(canonicalRequest, QCryptographicHash::Sha256).toHex();
+    QByteArray kDate = hmacSha256("AWS4" + secret.toUtf8(), dateStamp);
+    QByteArray kRegion = hmacSha256(kDate, region.toLatin1());
+    QByteArray kService = hmacSha256(kRegion, "polly");
+    QByteArray kSigning = hmacSha256(kService, "aws4_request");
+    const QByteArray signature = hmacSha256(kSigning, stringToSign).toHex();
+    const QByteArray authorization = "AWS4-HMAC-SHA256 Credential=" + access.toUtf8() + "/" + scope
+                                     + ", SignedHeaders=" + signedHeaders + ", Signature=" + signature;
+    QNetworkRequest req{QUrl(QStringLiteral("https://%1/v1/speech").arg(host))};
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setRawHeader("X-Amz-Date", amzDate);
+    req.setRawHeader("Authorization", authorization);
+    QNetworkReply *reply = m_service->network()->post(req, payload);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            setSpeechError(tr("Amazon Polly: %1").arg(replyError(reply)));
+            return;
+        }
+        playAudioData(reply->readAll(), QStringLiteral("mp3"));
+    });
+}
+
+void WordLookup::speakWithCustomApi()
+{
+    AppSettings *settings = AppSettings::instance();
+    QString urlText = settings->speechCustomUrl().trimmed();
+    if (urlText.isEmpty()) {
+        setSpeechError(tr("Add the custom speech API URL in Settings → Dictionary."));
+        return;
+    }
+    const auto fill = [&](QString text, bool encode) {
+        const auto value = [&](const QString &v) {
+            return encode ? QString::fromLatin1(QUrl::toPercentEncoding(v)) : v;
+        };
+        return text.replace(QStringLiteral("{word}"), value(m_word))
+            .replace(QStringLiteral("{lang}"), value(speechLangBase(m_lang)))
+            .replace(QStringLiteral("{ipa}"), value(m_phonetic));
+    };
+    QNetworkRequest req{QUrl(fill(urlText, true))};
+    for (const QString &line : settings->speechCustomHeaders().split(u'\n')) {
+        const int colon = line.indexOf(u':');
+        if (colon > 0)
+            req.setRawHeader(line.left(colon).trimmed().toUtf8(), line.mid(colon + 1).trimmed().toUtf8());
+    }
+    QNetworkReply *reply = nullptr;
+    if (settings->speechCustomMethod().trimmed().toUpper() == u"POST") {
+        QString body = fill(settings->speechCustomBody(), false);
+        if (!req.header(QNetworkRequest::ContentTypeHeader).isValid())
+            req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        reply = m_service->network()->post(req, body.toUtf8());
+    } else {
+        reply = m_service->network()->get(req);
+    }
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            setSpeechError(tr("Custom speech API: %1").arg(replyError(reply)));
+            return;
+        }
+        const QByteArray data = reply->readAll();
+        const QString type = reply->header(QNetworkRequest::ContentTypeHeader).toString();
+        if (type.contains(QStringLiteral("json"))) {
+            // Accept {"audioContent": "<base64>"} or {"audio_url": "..."} / {"url": "..."}.
+            const QJsonObject obj = QJsonDocument::fromJson(data).object();
+            const QString b64 = obj.value(QStringLiteral("audioContent")).toString();
+            if (!b64.isEmpty()) {
+                playAudioData(QByteArray::fromBase64(b64.toLatin1()), QStringLiteral("mp3"));
+                return;
+            }
+            QString link = obj.value(QStringLiteral("audio_url")).toString();
+            if (link.isEmpty())
+                link = obj.value(QStringLiteral("url")).toString();
+            if (!link.isEmpty()) {
+                Pronouncer::instance()->play(link);
+                return;
+            }
+            setSpeechError(tr("The custom speech API returned JSON without audio."));
+            return;
+        }
+        QString suffix = QStringLiteral("mp3");
+        if (type.contains(QStringLiteral("wav")))
+            suffix = QStringLiteral("wav");
+        else if (type.contains(QStringLiteral("ogg")))
+            suffix = QStringLiteral("ogg");
+        playAudioData(data, suffix);
+    });
 }

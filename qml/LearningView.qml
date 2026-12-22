@@ -25,6 +25,8 @@ Item {
     property real dragX: 0
     property real dragY: 0
     property var pendingMeaningId: -1
+    property bool pendingReturn: false
+    property var dragFromMeaning: -1
     property string replayHint: ""
 
     readonly property int colWord: 148
@@ -36,6 +38,7 @@ Item {
     readonly property bool matchPage: page === "main" && tab === "match"
     readonly property bool recallPage: page === "main" && tab === "recall"
     readonly property bool listPage: page === "main" && (tab === "list" || tab === "weak")
+    readonly property bool statsPage: page === "main" && tab === "stats"
     readonly property bool detailPage: page === "detail"
 
     LearningGame {
@@ -213,6 +216,7 @@ Item {
         property string iconName: ""
         property int iconSize: 16
         property string badge: ""
+        property int labelSize: 13
         focusPolicy: Qt.NoFocus
         hoverEnabled: true
         implicitHeight: 34
@@ -232,7 +236,7 @@ Item {
             Label {
                 text: pill.text
                 color: pill.labelColor
-                font.pixelSize: 13
+                font.pixelSize: pill.labelSize
                 anchors.verticalCenter: parent.verticalCenter
             }
             Label {
@@ -245,7 +249,7 @@ Item {
         }
         background: Rectangle {
             radius: 8
-            color: pill.fill.a === 0 && pill.hovered ? Qt.rgba(1, 1, 1, 0.05) : pill.fill
+            color: pill.fill.a === 0 && pill.hovered ? Theme.hoverWash : pill.fill
             border.width: pill.lineColor.a > 0 ? 1 : 0
             border.color: pill.lineColor
         }
@@ -288,6 +292,14 @@ Item {
             onClicked: tabs.picked("list")
         }
         PillButton {
+            text: qsTr("Stats")
+            iconName: "chart"
+            fill: tabs.styleFill("stats")
+            lineColor: tabs.styleLine("stats")
+            labelColor: tabs.styleText("stats")
+            onClicked: tabs.picked("stats")
+        }
+        PillButton {
             text: qsTr("Weakest Words")
             iconName: "chart"
             fill: tabs.styleFill("weak")
@@ -315,6 +327,20 @@ Item {
             color: statusPill.mastered ? Theme.cyan : statusPill.learning ? Theme.green : Theme.muted
             font.pixelSize: 11
             font.bold: true
+        }
+    }
+
+    // Speak action shown right beside a word. Uses the pronunciation source chosen in Settings.
+    component SpeakButton: IconButton {
+        id: speakButton
+        property string word: ""
+        iconName: "volume"
+        iconSize: 16
+        visible: word.length > 0
+        tip: qsTr("Speak")
+        onClicked: {
+            if (view.session && view.session.lookup)
+                view.session.lookup.speakWord(speakButton.word, Settings.studyLang)
         }
     }
 
@@ -433,7 +459,7 @@ Item {
             LearningTabs {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.verticalCenter: parent.verticalCenter
-                visible: view.page === "main" && view.tab !== "match"
+                visible: view.page === "main"
                 current: view.tab
                 savedCount: game.totalSaved
                 onPicked: name => view.tab = name
@@ -443,6 +469,65 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 14
+                ComboBox {
+                    id: languageBox
+                    visible: view.page === "main"
+                    focusPolicy: Qt.NoFocus
+                    implicitWidth: 160
+                    implicitHeight: 32
+                    anchors.verticalCenter: parent.verticalCenter
+                    model: game.languageChoices
+                    textRole: "name"
+                    valueRole: "code"
+                    function syncIndex() {
+                        const choices = game.languageChoices || []
+                        let idx = choices.findIndex(m => m.code === game.languageFilter)
+                        if (idx < 0)
+                            idx = 0
+                        currentIndex = idx
+                    }
+                    Component.onCompleted: syncIndex()
+                    onActivated: index => {
+                        const choices = game.languageChoices || []
+                        if (index >= 0 && index < choices.length)
+                            game.languageFilter = choices[index].code
+                    }
+                    Connections {
+                        target: game
+                        function onChanged() { languageBox.syncIndex() }
+                    }
+                    contentItem: Text {
+                        leftPadding: 12
+                        rightPadding: 24
+                        text: languageBox.displayText
+                        color: Theme.text
+                        font.pixelSize: 13
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+                    indicator: Canvas {
+                        x: languageBox.width - width - 10
+                        y: (languageBox.height - height) / 2
+                        width: 10
+                        height: 6
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.reset()
+                            ctx.fillStyle = Theme.muted
+                            ctx.beginPath()
+                            ctx.moveTo(0, 0)
+                            ctx.lineTo(width, 0)
+                            ctx.lineTo(width / 2, height)
+                            ctx.closePath()
+                            ctx.fill()
+                        }
+                    }
+                    background: Rectangle {
+                        radius: 8
+                        color: Theme.panel
+                        border.color: Theme.border
+                    }
+                }
                 Row {
                     visible: view.matchPage
                     spacing: 10
@@ -465,7 +550,7 @@ Item {
                             { key: "all", label: qsTr("All Time") }
                         ]
                         textRole: "label"
-                        currentIndex: 4
+                        Component.onCompleted: currentIndex = Math.max(0, model.findIndex(m => m.key === game.range))
                         onActivated: index => game.range = rangeBox.model[index].key
                         contentItem: Text {
                             leftPadding: 12
@@ -516,113 +601,6 @@ Item {
                     font.bold: true
                     anchors.verticalCenter: parent.verticalCenter
                 }
-            }
-        }
-
-        Rectangle {
-            visible: view.matchPage
-            Layout.fillWidth: true
-            implicitHeight: visible ? 42 : 0
-            radius: 8
-            color: "transparent"
-            border.color: Theme.border
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                spacing: 16
-                Label { text: qsTr("Saved %1").arg(game.totalSaved); color: Theme.text; font.pixelSize: 13 }
-                Label { text: qsTr("Streak %1").arg(game.streak); color: Theme.cyan; font.pixelSize: 13; font.bold: true }
-                Label { text: qsTr("Score %1").arg(game.score); color: Theme.amber; font.pixelSize: 13; font.bold: true }
-                Label {
-                    text: game.attempts > 0
-                          ? qsTr("Accuracy %1%").arg(Math.round(game.accuracy * 100))
-                          : qsTr("Accuracy —")
-                    color: Theme.text
-                    font.pixelSize: 13
-                }
-                Item { Layout.fillWidth: true }
-                Label { text: qsTr("New %1").arg(game.countNew); color: Theme.muted; font.pixelSize: 13 }
-                Label { text: qsTr("Learning %1").arg(game.countLearning); color: Theme.green; font.pixelSize: 13 }
-                Label { text: qsTr("Mastered %1").arg(game.countMastered); color: Theme.cyan; font.pixelSize: 13 }
-            }
-        }
-
-        RowLayout {
-            visible: view.matchPage
-            Layout.fillWidth: true
-            spacing: 10
-            LearningTabs {
-                current: view.tab
-                savedCount: game.totalSaved
-                onPicked: name => view.tab = name
-            }
-            Item { Layout.fillWidth: true }
-            PillButton {
-                text: qsTr("Mixed")
-                fill: game.meaningSource === "mixed" ? Theme.raised : "transparent"
-                lineColor: game.meaningSource === "mixed" ? Theme.border : "transparent"
-                labelColor: game.meaningSource === "mixed" ? Theme.text : Theme.muted
-                onClicked: game.meaningSource = "mixed"
-            }
-            PillButton {
-                text: qsTr("AI Context")
-                fill: game.meaningSource === "ai" ? Theme.raised : "transparent"
-                lineColor: game.meaningSource === "ai" ? Theme.border : "transparent"
-                labelColor: game.meaningSource === "ai" ? Theme.text : Theme.muted
-                onClicked: game.meaningSource = "ai"
-            }
-            PillButton {
-                text: qsTr("Dictionary")
-                fill: game.meaningSource === "dictionary" ? Theme.raised : "transparent"
-                lineColor: game.meaningSource === "dictionary" ? Theme.border : "transparent"
-                labelColor: game.meaningSource === "dictionary" ? Theme.text : Theme.muted
-                onClicked: game.meaningSource = "dictionary"
-            }
-            PillButton {
-                text: qsTr("New 4 Words")
-                iconName: "shuffle"
-                iconSize: 15
-                fill: Theme.panel
-                lineColor: Theme.border
-                labelColor: Theme.text
-                enabled: game.matchReady
-                onClicked: game.nextRound()
-            }
-        }
-
-        RowLayout {
-            visible: view.matchPage
-            Layout.fillWidth: true
-            spacing: 8
-            Icon {
-                visible: game.matchReady
-                name: "spark"
-                size: 14
-                color: Theme.cyan
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: Theme.muted
-                font.pixelSize: 13
-                text: !game.matchReady
-                      ? (game.poolCount < 4
-                         ? qsTr("Fewer than 4 saved words in this range. Widen the filter, or click words in a subtitle and choose Save word.")
-                         : qsTr("Fewer than 4 words in this range have a meaning for this source. Try Mixed, or save more words."))
-                      : qsTr("Drag a word tile into its matching definition slot below (or click a word, then click a slot).")
-            }
-            Label {
-                visible: game.roundActive
-                text: qsTr("Round %1  ·  %2/%3").arg(game.roundNumber).arg(game.pairedCount).arg(Math.max(game.words.length, 4))
-                color: Theme.muted
-                font.pixelSize: 13
-            }
-            Label {
-                visible: game.roundActive
-                text: qsTr("Paired")
-                color: game.roundComplete ? Theme.green : Theme.red
-                font.pixelSize: 13
             }
         }
 
@@ -687,10 +665,12 @@ Item {
                                         readonly property bool selected: game.selectedWordId === tile.modelData.id
                                                                         || (view.dragging && view.dragId === tile.modelData.id)
                                         readonly property bool flashed: game.wrongFlash && game.wrongWordId === tile.modelData.id
+                                        readonly property bool placed: tile.modelData.placed === true
 
                                         Rectangle {
                                             anchors.fill: parent
                                             radius: 8
+                                            visible: !tile.placed
                                             color: tile.modelData.locked ? Qt.rgba(0, 0.9, 0.46, 0.16)
                                                    : tile.flashed ? Qt.rgba(0.96, 0.26, 0.21, 0.16)
                                                    : Theme.panel2
@@ -710,7 +690,10 @@ Item {
                                                     color: tile.modelData.locked ? Theme.green : Theme.muted
                                                 }
                                                 Label {
+                                                    id: tileWordLabel
                                                     Layout.fillWidth: true
+                                                    Layout.rightMargin: tileSpeak.visible ? tileSpeak.width + 4 : 0
+                                                    horizontalAlignment: Text.AlignLeft
                                                     text: tile.modelData.text
                                                     color: tile.modelData.locked ? Theme.green
                                                            : tile.selected ? Theme.cyan
@@ -732,10 +715,34 @@ Item {
                                             }
                                         }
 
+                                        DashFrame {
+                                            anchors.fill: parent
+                                            visible: tile.placed
+                                            stroke: tileDrop.containsDrag ? Theme.cyan : Theme.border
+                                        }
+                                        DropArea {
+                                            id: tileDrop
+                                            anchors.fill: parent
+                                            keys: ["learning-word"]
+                                            onDropped: drop => {
+                                                view.pendingReturn = true
+                                                drop.accept(Qt.CopyAction)
+                                            }
+                                        }
+
                                         MouseArea {
                                             id: tileMouse
                                             anchors.fill: parent
-                                            enabled: !tile.modelData.locked
+
+                                        SpeakButton {
+                                            id: tileSpeak
+                                            word: tile.placed ? "" : (tile.modelData.text || "")
+                                            z: 3
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            // Right beside the word text (the word is left-aligned in its label).
+                                            x: tileWordLabel.mapToItem(tile, Math.min(tileWordLabel.implicitWidth, tileWordLabel.width), 0).x + 4
+                                        }
+                                            enabled: !tile.modelData.locked && !tile.placed
                                             preventStealing: true
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
@@ -745,6 +752,8 @@ Item {
                                                 moved = false
                                                 pressAt = mapToItem(view, mouse.x, mouse.y)
                                                 view.pendingMeaningId = -1
+                                                view.pendingReturn = false
+                                                view.dragFromMeaning = -1
                                             }
                                             onPositionChanged: mouse => {
                                                 if (!pressed)
@@ -766,11 +775,12 @@ Item {
                                                     floater.Drag.drop()
                                                 const meaningId = view.pendingMeaningId
                                                 view.pendingMeaningId = -1
+                                                view.pendingReturn = false
                                                 view.dragging = false
                                                 view.dragId = -1
                                                 if (didDrag && meaningId >= 0)
                                                     Qt.callLater(() => game.dropWord(wordId, meaningId))
-                                                else
+                                                else if (!didDrag)
                                                     Qt.callLater(() => game.selectWord(wordId))
                                             }
                                         }
@@ -812,7 +822,7 @@ Item {
 
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        visible: !slot.modelData.locked
+                                        visible: !slot.modelData.locked && !(slot.modelData.placedWordId >= 0)
                                         spacing: 8
                                         Item {
                                             Layout.fillWidth: true
@@ -839,9 +849,98 @@ Item {
                                             }
                                         }
                                         Label {
-                                            text: slot.modelData.source === "ai" ? qsTr("AI Context") : qsTr("Dictionary")
+                                            text: slot.modelData.source === "ai" ? qsTr("AI Content") : qsTr("Dictionary")
                                             color: Theme.muted
                                             font.pixelSize: 11
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        id: placedBox
+                                        visible: !slot.modelData.locked && slot.modelData.placedWordId >= 0
+                                        Layout.fillWidth: true
+                                        implicitHeight: 36
+                                        radius: 8
+                                        readonly property bool wrong: game.wrongFlash
+                                                                      && game.wrongMeaningIds.indexOf(slot.modelData.id) >= 0
+                                        color: placedBox.wrong ? Qt.rgba(0.96, 0.26, 0.21, 0.16) : Theme.panel2
+                                        border.width: 1
+                                        border.color: placedBox.wrong ? Theme.red : Theme.cyan
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            spacing: 8
+                                            Icon { name: "drag"; size: 16; color: Theme.muted }
+                                            Label {
+                                                id: placedWordLabel
+                                                text: slot.modelData.placedWord || ""
+                                                Layout.maximumWidth: placedBox.width - 90
+                                                color: placedBox.wrong ? Theme.red : Theme.cyan
+                                                font.bold: true
+                                                font.pixelSize: 14
+                                                elide: Text.ElideRight
+                                            }
+                                            Item { Layout.fillWidth: true }
+                                            Label {
+                                                visible: placedBox.wrong
+                                                text: qsTr("Not matched")
+                                                color: Theme.red
+                                                font.pixelSize: 12
+                                                font.bold: true
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: placedMouse
+                                            anchors.fill: parent
+                                        SpeakButton {
+                                            id: placedSpeak
+                                            word: slot.modelData.placedWord || ""
+                                            z: 3
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            x: placedWordLabel.mapToItem(placedBox, Math.min(placedWordLabel.implicitWidth, placedWordLabel.width), 0).x + 6
+                                        }
+                                            preventStealing: true
+                                            hoverEnabled: true
+                                            cursorShape: Qt.OpenHandCursor
+                                            property bool moved: false
+                                            property point pressAt
+                                            onPressed: mouse => {
+                                                moved = false
+                                                pressAt = mapToItem(view, mouse.x, mouse.y)
+                                                view.pendingMeaningId = -1
+                                                view.pendingReturn = false
+                                                view.dragFromMeaning = slot.modelData.id
+                                            }
+                                            onPositionChanged: mouse => {
+                                                if (!pressed)
+                                                    return
+                                                const p = mapToItem(view, mouse.x, mouse.y)
+                                                if (!moved && Math.hypot(p.x - pressAt.x, p.y - pressAt.y) < 8)
+                                                    return
+                                                moved = true
+                                                view.dragging = true
+                                                view.dragId = slot.modelData.placedWordId
+                                                view.dragText = slot.modelData.placedWord || ""
+                                                view.dragX = p.x
+                                                view.dragY = p.y
+                                            }
+                                            onReleased: {
+                                                const wordId = slot.modelData.placedWordId
+                                                if (moved)
+                                                    floater.Drag.drop()
+                                                const meaningId = view.pendingMeaningId
+                                                const back = view.pendingReturn
+                                                view.pendingMeaningId = -1
+                                                view.pendingReturn = false
+                                                view.dragFromMeaning = -1
+                                                view.dragging = false
+                                                view.dragId = -1
+                                                if (moved && meaningId >= 0)
+                                                    Qt.callLater(() => game.dropWord(wordId, meaningId))
+                                                else if (moved && back)
+                                                    Qt.callLater(() => game.unplaceWord(wordId))
+                                            }
                                         }
                                     }
 
@@ -863,8 +962,9 @@ Item {
                                                 font.bold: true
                                                 font.pixelSize: 14
                                                 elide: Text.ElideRight
-                                                Layout.fillWidth: true
                                             }
+                                            SpeakButton { word: slot.modelData.word || "" }
+                                            Item { Layout.fillWidth: true }
                                             Label {
                                                 text: qsTr("Matched +%1").arg(slot.modelData.points)
                                                 color: Theme.green
@@ -879,7 +979,7 @@ Item {
                                         Layout.fillHeight: true
                                         text: slot.modelData.text
                                         color: Theme.text
-                                        font.pixelSize: 13
+                                        font.pixelSize: 16
                                         wrapMode: Text.Wrap
                                         verticalAlignment: Text.AlignTop
                                     }
@@ -896,8 +996,14 @@ Item {
                                     }
                                 }
                                 TapHandler {
-                                    enabled: !slot.modelData.locked && game.selectedWordId >= 0 && !view.dragging
-                                    onTapped: game.selectMeaning(slot.modelData.id)
+                                    enabled: !slot.modelData.locked && !view.dragging
+                                             && (game.selectedWordId >= 0 || slot.modelData.placedWordId >= 0)
+                                    onTapped: {
+                                        if (game.selectedWordId >= 0)
+                                            game.selectMeaning(slot.modelData.id)
+                                        else
+                                            game.selectWord(slot.modelData.placedWordId)
+                                    }
                                 }
                             }
                         }
@@ -960,13 +1066,19 @@ Item {
                             color: Theme.amber
                             font.pixelSize: 12
                         }
-                        Label {
+                        RowLayout {
                             Layout.fillWidth: true
-                            text: game.recallCard.word || ""
-                            color: Theme.text
-                            font.pixelSize: 40
-                            font.bold: true
-                            elide: Text.ElideRight
+                            spacing: 8
+                            Label {
+                                text: game.recallCard.word || ""
+                                color: Theme.text
+                                font.pixelSize: 40
+                                font.bold: true
+                                elide: Text.ElideRight
+                                Layout.maximumWidth: parent.width - 40
+                            }
+                            SpeakButton { iconSize: 22; word: game.recallCard.word || "" }
+                            Item { Layout.fillWidth: true }
                         }
                         Label {
                             Layout.fillWidth: true
@@ -1332,13 +1444,19 @@ Item {
                                 Layout.preferredWidth: view.colWord
                                 Layout.maximumWidth: view.colWord
                                 spacing: 2
-                                Label {
+                                RowLayout {
                                     width: parent.width
-                                    text: row.modelData.word || ""
-                                    color: Theme.text
-                                    font.pixelSize: 15
-                                    font.bold: true
-                                    elide: Text.ElideRight
+                                    spacing: 4
+                                    Label {
+                                        text: row.modelData.word || ""
+                                        color: Theme.text
+                                        font.pixelSize: 15
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                        Layout.maximumWidth: Math.max(0, view.colWord - 34)
+                                    }
+                                    SpeakButton { word: row.modelData.word || "" }
+                                    Item { Layout.fillWidth: true }
                                 }
                                 Label {
                                     width: parent.width
@@ -1412,6 +1530,220 @@ Item {
             }
 
             Flickable {
+                id: statsFlick
+                anchors.fill: parent
+                visible: view.statsPage
+                clip: true
+                contentWidth: width
+                contentHeight: statsCol.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+
+                ColumnLayout {
+                    id: statsCol
+                    width: statsFlick.width
+                    spacing: 14
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        StatBox { Layout.fillWidth: true; caption: qsTr("Saved"); value: String(game.totalSaved) }
+                        StatBox { Layout.fillWidth: true; caption: qsTr("Streak"); value: String(game.streak); valueColor: Theme.cyan }
+                        StatBox { Layout.fillWidth: true; caption: qsTr("Score"); value: String(game.score); valueColor: Theme.amber }
+                        StatBox {
+                            Layout.fillWidth: true
+                            caption: qsTr("Accuracy")
+                            value: game.attempts > 0 ? Math.round(game.accuracy * 100) + "%" : "—"
+                        }
+                        StatBox { Layout.fillWidth: true; caption: qsTr("New"); value: String(game.countNew); valueColor: Theme.muted }
+                        StatBox { Layout.fillWidth: true; caption: qsTr("Learning"); value: String(game.countLearning); valueColor: Theme.green }
+                        StatBox { Layout.fillWidth: true; caption: qsTr("Mastered"); value: String(game.countMastered); valueColor: Theme.cyan }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 360
+                        radius: Theme.radius
+                        color: Theme.panel
+                        border.color: Theme.border
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            spacing: 8
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label {
+                                    text: qsTr("Progress over time")
+                                    color: Theme.text
+                                    font.pixelSize: 16
+                                    font.bold: true
+                                }
+                                Item { Layout.fillWidth: true }
+                                Repeater {
+                                    model: [
+                                        { key: "day", label: qsTr("Today") },
+                                        { key: "week", label: qsTr("Week") },
+                                        { key: "month", label: qsTr("Month") },
+                                        { key: "all", label: qsTr("All Time") }
+                                    ]
+                                    delegate: PillButton {
+                                        required property var modelData
+                                        text: modelData.label
+                                        fill: statsChart.period === modelData.key ? Theme.raised : "transparent"
+                                        lineColor: statsChart.period === modelData.key ? Theme.border : "transparent"
+                                        labelColor: statsChart.period === modelData.key ? Theme.text : Theme.muted
+                                        onClicked: statsChart.period = modelData.key
+                                    }
+                                }
+                            }
+                            RowLayout {
+                                spacing: 16
+                                Label { text: "● " + qsTr("Saved words (total)"); color: Theme.cyan; font.pixelSize: 12 }
+                                Label { text: "● " + qsTr("Match answers (total)"); color: Theme.green; font.pixelSize: 12 }
+                                Label { text: "● " + qsTr("Correct answers (total)"); color: Theme.amber; font.pixelSize: 12 }
+                            }
+                            Canvas {
+                                id: statsChart
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                antialiasing: true
+                                property string period: "week"
+                                readonly property var library: game.library
+                                readonly property var history: game.attemptHistory
+                                readonly property bool darkTheme: Theme.dark
+                                onLibraryChanged: requestPaint()
+                                onHistoryChanged: requestPaint()
+                                onPeriodChanged: requestPaint()
+                                onDarkThemeChanged: requestPaint()
+                                onWidthChanged: requestPaint()
+                                onHeightChanged: requestPaint()
+
+                                function parseTime(iso) {
+                                    const t = Date.parse(iso)
+                                    return isNaN(t) ? -1 : t
+                                }
+
+                                onPaint: {
+                                    const ctx = getContext("2d")
+                                    ctx.reset()
+                                    const now = Date.now()
+                                    let start = 0
+                                    if (period === "day") {
+                                        const d = new Date(now); d.setHours(0, 0, 0, 0); start = d.getTime()
+                                    } else if (period === "week") {
+                                        start = now - 7 * 86400000
+                                    } else if (period === "month") {
+                                        start = now - 30 * 86400000
+                                    }
+                                    const saved = []
+                                    for (const row of library || []) {
+                                        const t = parseTime(row.savedAt || "")
+                                        if (t >= 0)
+                                            saved.push(t)
+                                    }
+                                    saved.sort((a, b) => a - b)
+                                    const attempts = []
+                                    for (const a of history || []) {
+                                        const t = parseTime(a.at || "")
+                                        if (t >= 0)
+                                            attempts.push({ t: t, ok: !!a.correct })
+                                    }
+                                    attempts.sort((a, b) => a.t - b.t)
+                                    if (start === 0) {
+                                        const firsts = []
+                                        if (saved.length) firsts.push(saved[0])
+                                        if (attempts.length) firsts.push(attempts[0].t)
+                                        start = firsts.length ? Math.min.apply(null, firsts) : now - 86400000
+                                        if (now - start < 3600000)
+                                            start = now - 3600000
+                                    }
+
+                                    const left = 44, right = 12, top = 10, bottom = 28
+                                    const w = width - left - right
+                                    const h = height - top - bottom
+                                    if (w <= 0 || h <= 0)
+                                        return
+                                    const xOf = t => left + (Math.max(start, Math.min(now, t)) - start) / Math.max(1, now - start) * w
+
+                                    // Cumulative series: value before start, then each event.
+                                    function series(times) {
+                                        let base = 0
+                                        const pts = []
+                                        for (const t of times) {
+                                            if (t < start) ++base
+                                            else pts.push(t)
+                                        }
+                                        const out = [{ t: start, v: base }]
+                                        let v = base
+                                        for (const t of pts) {
+                                            v += 1
+                                            out.push({ t: t, v: v })
+                                        }
+                                        out.push({ t: now, v: v })
+                                        return out
+                                    }
+                                    const sSaved = series(saved)
+                                    const sAtt = series(attempts.map(a => a.t))
+                                    const sOk = series(attempts.filter(a => a.ok).map(a => a.t))
+                                    let maxV = 1
+                                    for (const s of [sSaved, sAtt, sOk])
+                                        maxV = Math.max(maxV, s[s.length - 1].v)
+                                    const yOf = v => top + h - v / maxV * h
+
+                                    ctx.font = "11px sans-serif"
+                                    ctx.strokeStyle = Theme.border
+                                    ctx.fillStyle = Theme.muted
+                                    ctx.lineWidth = 1
+                                    const steps = 4
+                                    for (let i = 0; i <= steps; ++i) {
+                                        const v = Math.round(maxV * i / steps)
+                                        const y = Math.round(yOf(v)) + 0.5
+                                        ctx.beginPath()
+                                        ctx.moveTo(left, y)
+                                        ctx.lineTo(left + w, y)
+                                        ctx.stroke()
+                                        ctx.fillText(String(v), 6, y + 4)
+                                    }
+                                    const ticks = 4
+                                    for (let i = 0; i <= ticks; ++i) {
+                                        const t = start + (now - start) * i / ticks
+                                        const d = new Date(t)
+                                        const label = period === "day"
+                                              ? Qt.formatTime(d, "HH:mm")
+                                              : Qt.formatDate(d, "MMM d")
+                                        const x = xOf(t)
+                                        ctx.fillText(label, Math.max(left, Math.min(left + w - ctx.measureText(label).width, x - ctx.measureText(label).width / 2)), height - 8)
+                                    }
+
+                                    function draw(s, color) {
+                                        ctx.strokeStyle = color
+                                        ctx.lineWidth = 2
+                                        ctx.beginPath()
+                                        ctx.moveTo(xOf(s[0].t), yOf(s[0].v))
+                                        for (let i = 1; i < s.length; ++i) {
+                                            ctx.lineTo(xOf(s[i].t), yOf(s[i - 1].v))
+                                            ctx.lineTo(xOf(s[i].t), yOf(s[i].v))
+                                        }
+                                        ctx.stroke()
+                                    }
+                                    draw(sAtt, Theme.green)
+                                    draw(sOk, Theme.amber)
+                                    draw(sSaved, Theme.cyan)
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                color: Theme.muted
+                                font.pixelSize: 12
+                                text: qsTr("Saved words are counted by the time they were saved. Match answers are recorded from now on; answers given before this update are not in the chart.")
+                            }
+                        }
+                    }
+                }
+            }
+
+            Flickable {
                 id: detailFlick
                 anchors.fill: parent
                 visible: view.detailPage
@@ -1423,6 +1755,8 @@ Item {
                 ColumnLayout {
                     id: detailCol
                     width: Math.min(detailFlick.width, 880)
+                    // Center the details block horizontally; text inside stays left-aligned.
+                    x: Math.max(0, (detailFlick.width - width) / 2)
                     spacing: 14
 
                     RowLayout {
@@ -1433,8 +1767,13 @@ Item {
                             font.pixelSize: 36
                             font.bold: true
                             elide: Text.ElideRight
-                            Layout.fillWidth: true
+                            Layout.maximumWidth: Math.max(0, detailCol.width - 220)
                         }
+                        SpeakButton {
+                            iconSize: 22
+                            word: view.detailRow ? (view.detailRow.word || "") : ""
+                        }
+                        Item { Layout.fillWidth: true }
                         StatusPill {
                             visible: view.detailRow
                             status: view.detailRow ? (view.detailRow.status || "new") : "new"
@@ -1449,6 +1788,25 @@ Item {
                         text: view.detailRow ? (view.detailRow.wordNorm || "") : ""
                         color: Theme.muted
                         font.pixelSize: 13
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 24
+                        Label {
+                            visible: view.detailRow && (view.detailRow.ipa || "").length > 0
+                            text: view.detailRow ? (view.detailRow.ipa || "") : ""
+                            color: Theme.muted
+                            font.family: Theme.mono
+                            font.pixelSize: 15
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: view.detailRow && (view.detailRow.translation || "").length > 0
+                            text: view.detailRow ? (view.detailRow.translation || "") : ""
+                            color: Theme.amber
+                            font.pixelSize: 16
+                            wrapMode: Text.Wrap
+                        }
                     }
                     Label {
                         text: qsTr("Scene cues")
@@ -1571,6 +1929,97 @@ Item {
                         }
                     }
                 }
+            }
+        }
+        Rectangle {
+            id: matchControls
+            visible: view.matchPage
+            Layout.fillWidth: true
+            implicitHeight: matchControlsCol.implicitHeight + 20
+            radius: Theme.radius
+            color: Theme.panel
+            border.color: Theme.border
+            ColumnLayout {
+                id: matchControlsCol
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Item { Layout.fillWidth: true }
+                    PillButton {
+                        text: qsTr("Mixed")
+                        labelSize: 15
+                        fill: game.meaningSource === "mixed" ? Theme.raised : "transparent"
+                        lineColor: game.meaningSource === "mixed" ? Theme.border : "transparent"
+                        labelColor: game.meaningSource === "mixed" ? Theme.text : Theme.muted
+                        onClicked: game.meaningSource = "mixed"
+                    }
+                    PillButton {
+                        text: qsTr("AI Content")
+                        labelSize: 15
+                        fill: game.meaningSource === "ai" ? Theme.raised : "transparent"
+                        lineColor: game.meaningSource === "ai" ? Theme.border : "transparent"
+                        labelColor: game.meaningSource === "ai" ? Theme.text : Theme.muted
+                        onClicked: game.meaningSource = "ai"
+                    }
+                    PillButton {
+                        text: qsTr("Dictionary")
+                        labelSize: 15
+                        fill: game.meaningSource === "dictionary" ? Theme.raised : "transparent"
+                        lineColor: game.meaningSource === "dictionary" ? Theme.border : "transparent"
+                        labelColor: game.meaningSource === "dictionary" ? Theme.text : Theme.muted
+                        onClicked: game.meaningSource = "dictionary"
+                    }
+                    PillButton {
+                        text: qsTr("New 4 Words")
+                        labelSize: 15
+                        iconName: "shuffle"
+                        iconSize: 15
+                        fill: Theme.panel
+                        lineColor: Theme.border
+                        labelColor: Theme.text
+                        enabled: game.matchReady
+                        onClicked: game.nextRound()
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Icon {
+                        visible: game.matchReady
+                        name: "spark"
+                        size: 14
+                        color: Theme.cyan
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Theme.muted
+                        font.pixelSize: 13
+                        text: !game.matchReady
+                              ? (game.poolCount < 4
+                                 ? qsTr("Fewer than 4 saved words in this range. Widen the filter, or click words in a subtitle and choose Save word.")
+                                 : qsTr("Fewer than 4 words in this range have a meaning for this source. Try Mixed, or save more words."))
+                              : qsTr("Drag a word tile into its matching definition slot above (or click a word, then click a slot).")
+                    }
+                    Label {
+                        visible: game.roundActive
+                        text: qsTr("Round %1  ·  %2/%3").arg(game.roundNumber).arg(game.pairedCount).arg(Math.max(game.words.length, 4))
+                        color: Theme.muted
+                        font.pixelSize: 13
+                    }
+                    Label {
+                        visible: game.roundActive
+                        text: qsTr("Paired")
+                        color: game.roundComplete ? Theme.green : Theme.red
+                        font.pixelSize: 13
+                    }
+                }
+
             }
         }
     }

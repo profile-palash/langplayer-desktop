@@ -17,10 +17,14 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QQmlEngine>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrlQuery>
+#include <QUrl>
+
+#include <memory>
 
 namespace {
 BackupService *g_instance = nullptr;
@@ -110,6 +114,10 @@ BackupService::BackupService(QObject *parent)
     connect(m_timer, &QTimer::timeout, this, &BackupService::checkSchedule);
     m_timer->start();
     connect(AppSettings::instance(), &AppSettings::backupScheduleChanged, this, &BackupService::changed);
+    connect(GoogleAuth::instance(), &GoogleAuth::signInFinished, this, [this](bool ok) {
+        if (ok)
+            mergeDriveBackups();
+    });
     connect(AppSettings::instance(), &AppSettings::lastBackupAtChanged, this, &BackupService::changed);
     // A backup that was missed while the app was closed runs on the next open.
     QTimer::singleShot(2000, this, &BackupService::checkSchedule);
@@ -249,15 +257,15 @@ bool BackupService::applyArchive(const QString &path, QString *error)
         return false;
     }
     out.close();
-    if (!WordStore::instance()->replaceDatabase(snapshot, error))
-        return false;
+    // Merge instead of replace: words saved on this computer stay, and words from the backup
+    // that are missing here are added. Settings on this computer are kept.
+    Q_UNUSED(settingsBytes);
+    Q_UNUSED(promptBytes);
+    Q_UNUSED(havePrompt);
+    const bool ok = WordStore::instance()->mergeDatabase(snapshot, nullptr, error);
     QFile::remove(snapshot);
-    if (!settingsBytes.isEmpty()) {
-        const QJsonObject obj = QJsonDocument::fromJson(settingsBytes).object();
-        AppSettings::instance()->importJson(obj);
-    }
-    if (havePrompt)
-        AppSettings::instance()->setContextPrompt(QString::fromUtf8(promptBytes));
+    if (!ok)
+        return false;
     GoogleAuth::instance()->reload();
     return true;
 }
@@ -310,7 +318,7 @@ void BackupService::backupNow()
                           QStringLiteral("multipart/related; boundary=%1").arg(QString::fromLatin1(boundary)));
             QNetworkReply *reply =
                 nam()->post(req, multipartBody(QJsonDocument(meta).toJson(QJsonDocument::Compact), payload, boundary));
-            connect(reply, &QNetworkReply::finished, this, [this, reply, bytes, path] {
+            connect(reply, &QNetworkReply::finished, this, [this, reply, bytes, path, token] {
                 reply->deleteLater();
                 QFile::remove(path);
                 const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
@@ -326,12 +334,95 @@ void BackupService::backupNow()
                 settings->setLastBackupAt(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
                 settings->setLastBackupBytes(bytes);
                 settings->setLastBackupFileId(obj.value(QStringLiteral("id")).toString());
-                setBusy(false);
+                const QString keepId = obj.value(QStringLiteral("id")).toString();
                 setStatus(tr("Backup uploaded."));
                 setError({});
-                refreshArchives();
+                if (keepId.isEmpty()) {
+                    setBusy(false);
+                    refreshArchives();
+                    return;
+                }
+                // Only now that the new backup is safely uploaded, remove the older ones.
+                pruneOldBackups(token, keepId);
             });
         });
+}
+
+
+namespace {
+// Only files LangPlayer itself uploads: langplayer-backup-<UTC stamp>.tar.
+bool isLangPlayerBackup(const QString &name)
+{
+    static const QRegularExpression pattern(QStringLiteral("^langplayer-backup-\\d{8}T\\d{6}Z\\.tar$"));
+    return pattern.match(name).hasMatch();
+}
+} // namespace
+
+void BackupService::pruneOldBackups(const QString &token, const QString &keepId)
+{
+    listBackupsForPrune(token, keepId, {}, {}, false);
+}
+
+void BackupService::listBackupsForPrune(const QString &token, const QString &keepId, const QString &pageToken,
+                                       QStringList found, bool keepSeen)
+{
+    QUrl url(QStringLiteral("https://www.googleapis.com/drive/v3/files"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("spaces"), QStringLiteral("appDataFolder"));
+    query.addQueryItem(QStringLiteral("pageSize"), QStringLiteral("100"));
+    query.addQueryItem(QStringLiteral("fields"), QStringLiteral("nextPageToken,files(id,name)"));
+    query.addQueryItem(QStringLiteral("q"), QStringLiteral("name contains 'langplayer-backup-' and trashed = false"));
+    if (!pageToken.isEmpty())
+        query.addQueryItem(QStringLiteral("pageToken"), pageToken);
+    url.setQuery(query);
+    QNetworkRequest req{url};
+    req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+    QNetworkReply *reply = nam()->get(req);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, token, keepId, found, keepSeen]() mutable {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            // Listing failed: keep every existing backup rather than guess.
+            setBusy(false);
+            refreshArchives();
+            return;
+        }
+        const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
+        for (const QJsonValue &value : obj.value(QStringLiteral("files")).toArray()) {
+            const QJsonObject file = value.toObject();
+            const QString id = file.value(QStringLiteral("id")).toString();
+            if (id == keepId) {
+                keepSeen = true;
+                continue;
+            }
+            if (!id.isEmpty() && isLangPlayerBackup(file.value(QStringLiteral("name")).toString()))
+                found.append(id);
+        }
+        const QString next = obj.value(QStringLiteral("nextPageToken")).toString();
+        if (!next.isEmpty()) {
+            listBackupsForPrune(token, keepId, next, found, keepSeen);
+            return;
+        }
+        // If the new backup is not in the listing, something is off; delete nothing.
+        if (!keepSeen || found.isEmpty()) {
+            setBusy(false);
+            refreshArchives();
+            return;
+        }
+        auto remaining = std::make_shared<int>(found.size());
+        for (const QString &id : found) {
+            QNetworkRequest del{QUrl(QStringLiteral("https://www.googleapis.com/drive/v3/files/%1").arg(id))};
+            del.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+            QNetworkReply *d = nam()->deleteResource(del);
+            connect(d, &QNetworkReply::finished, this, [this, d, remaining] {
+                d->deleteLater();
+                if (--*remaining == 0) {
+                    setBusy(false);
+                    refreshArchives();
+                }
+            });
+        }
+    });
 }
 
 void BackupService::refreshArchives()
@@ -430,8 +521,121 @@ void BackupService::restoreArchive(const QString &fileId)
                 return;
             }
             setError({});
-            setStatus(tr("Restore finished. Saved words, settings and the prompt template were replaced."));
+            setStatus(tr("Restore finished. Words from the backup were merged with the words saved on this computer."));
             emit changed();
+        });
+    });
+}
+
+namespace {
+QString localPath(const QUrl &url)
+{
+    return url.isLocalFile() ? url.toLocalFile() : url.toString();
+}
+} // namespace
+
+bool BackupService::exportToFile(const QUrl &file)
+{
+    QString path = localPath(file);
+    if (path.isEmpty())
+        return false;
+    if (!path.endsWith(QStringLiteral(".tar")))
+        path += QStringLiteral(".tar");
+    QString error;
+    if (!buildArchive(path, &error)) {
+        setError(error);
+        return false;
+    }
+    setError({});
+    setStatus(tr("Exported to %1").arg(path));
+    return true;
+}
+
+bool BackupService::importFromFile(const QUrl &file)
+{
+    const QString path = localPath(file);
+    QString error;
+    if (!applyArchive(path, &error)) {
+        setError(error.isEmpty() ? tr("Couldn't import that file.") : error);
+        return false;
+    }
+    setError({});
+    setStatus(tr("Imported. Words from the file were merged with the words saved on this computer."));
+    return true;
+}
+
+void BackupService::mergeDriveBackups()
+{
+    if (!GoogleAuth::instance()->signedIn())
+        return;
+    GoogleAuth::instance()->withAccessToken([this](const QString &token, const QString &error) {
+        if (token.isEmpty()) {
+            setError(error);
+            return;
+        }
+        QUrl url(QStringLiteral("https://www.googleapis.com/drive/v3/files"));
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("spaces"), QStringLiteral("appDataFolder"));
+        query.addQueryItem(QStringLiteral("pageSize"), QStringLiteral("100"));
+        query.addQueryItem(QStringLiteral("fields"), QStringLiteral("files(id,name)"));
+        query.addQueryItem(QStringLiteral("q"), QStringLiteral("name contains 'langplayer-backup-' and trashed = false"));
+        url.setQuery(query);
+        QNetworkRequest req{url};
+        req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+        QNetworkReply *reply = nam()->get(req);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, token] {
+            reply->deleteLater();
+            if (reply->error() != QNetworkReply::NoError)
+                return;
+            QStringList ids;
+            const QJsonArray files = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("files")).toArray();
+            static const QRegularExpression pattern(QStringLiteral("^langplayer-backup-\\d{8}T\\d{6}Z\\.tar$"));
+            for (const QJsonValue &value : files) {
+                const QJsonObject obj = value.toObject();
+                if (pattern.match(obj.value(QStringLiteral("name")).toString()).hasMatch())
+                    ids << obj.value(QStringLiteral("id")).toString();
+            }
+            if (ids.isEmpty()) {
+                refreshArchives();
+                return;
+            }
+            setStatus(tr("Merging words from Drive backups…"));
+            auto remaining = std::make_shared<int>(ids.size());
+            auto addedTotal = std::make_shared<int>(0);
+            for (const QString &id : ids) {
+                QUrl durl(QStringLiteral("https://www.googleapis.com/drive/v3/files/%1").arg(id));
+                QUrlQuery dq;
+                dq.addQueryItem(QStringLiteral("alt"), QStringLiteral("media"));
+                durl.setQuery(dq);
+                QNetworkRequest dreq{durl};
+                dreq.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+                QNetworkReply *d = nam()->get(dreq);
+                connect(d, &QNetworkReply::finished, this, [this, d, remaining, addedTotal] {
+                    d->deleteLater();
+                    if (d->error() == QNetworkReply::NoError) {
+                        const QList<Archive::File> files = Archive::readTar(d->readAll(), nullptr);
+                        for (const Archive::File &f : files) {
+                            if (f.first != u"words.sqlite")
+                                continue;
+                            const QString snapshot = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                                + QStringLiteral("/langplayer-merge-%1.sqlite").arg(QString::number(quintptr(d), 16));
+                            QFile out(snapshot);
+                            if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                                out.write(f.second);
+                                out.close();
+                                int added = 0;
+                                WordStore::instance()->mergeDatabase(snapshot, &added, nullptr);
+                                *addedTotal += added;
+                                QFile::remove(snapshot);
+                            }
+                        }
+                    }
+                    if (--*remaining == 0) {
+                        setStatus(tr("Drive backups merged. %1 word(s) added; words already on this computer were kept.").arg(*addedTotal));
+                        refreshArchives();
+                    }
+                });
+            }
         });
     });
 }

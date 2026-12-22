@@ -14,9 +14,9 @@ class QTcpServer;
 // Scopes requested together so the user signs in once:
 //   openid, email, https://www.googleapis.com/auth/drive.appdata
 //
-// The OAuth client id and secret are never compiled in. They come from
-// LANGPLAYER_GOOGLE_CLIENT_ID / LANGPLAYER_GOOGLE_CLIENT_SECRET, or from
-// Settings → Google account (a Desktop client created in Google Cloud).
+// The OAuth client is LangPlayer's own Desktop client. Its ID is built into googleauth.cpp;
+// its secret is compiled in from a build-time value (LANGPLAYER_GOOGLE_CLIENT_SECRET).
+// Neither is a setting, and neither is written to the settings file.
 class GoogleAuth : public QObject
 {
     Q_OBJECT
@@ -26,8 +26,6 @@ class GoogleAuth : public QObject
     Q_PROPERTY(QString email READ email NOTIFY emailChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
-    Q_PROPERTY(QString clientId READ clientId NOTIFY clientChanged)
-    Q_PROPERTY(bool hasClientSecret READ hasClientSecret NOTIFY clientChanged)
 
 public:
     explicit GoogleAuth(QObject *parent = nullptr);
@@ -41,7 +39,6 @@ public:
     QString error() const { return m_error; }
     QString clientId() const;
     QString clientSecret() const;
-    bool hasClientSecret() const { return !clientSecret().isEmpty(); }
 
     Q_INVOKABLE void signIn();
     Q_INVOKABLE void signOut();
@@ -57,7 +54,6 @@ signals:
     void emailChanged();
     void busyChanged();
     void errorChanged();
-    void clientChanged();
     void signInFinished(bool ok);
 
 private:

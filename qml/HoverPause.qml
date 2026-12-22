@@ -8,7 +8,10 @@ QtObject {
     id: hover
 
     property MpvItem player
-    property bool inside: false
+    // Pointer is on a subtitle word.
+    property bool textInside: false
+    // Pointer is on a subtitle word or on the dictionary popup.
+    readonly property bool inside: textInside || HoverHub.popupHovered
     property bool hoverPaused: false
     property bool hold: false
     // mpv reports pause on a later event, after setPaused returns. One matching report is ours.
@@ -16,19 +19,28 @@ QtObject {
     property bool ownTarget: false
 
     function setInside(on) {
+        textInside = on
+        sync()
+    }
+
+    function sync() {
+        const on = inside
         if (on) {
             leaveTimer.stop()
-            if (!inside)
+            if (!committed)
                 enterTimer.restart()
         } else {
             enterTimer.stop()
-            if (inside || enterTimer.running)
+            if (committed || enterTimer.running)
                 leaveTimer.restart()
         }
     }
 
+    // Last hover state that was committed.
+    property bool committed: false
+
     function commit(on) {
-        inside = on
+        committed = on
         if (!player)
             return
         if (on) {
@@ -59,6 +71,11 @@ QtObject {
     }
 
     // QtObject has no default property, so the watcher has to be a named property.
+    property Connections popupWatch: Connections {
+        target: HoverHub
+        function onPopupHoveredChanged() { hover.sync() }
+    }
+
     property Connections pauseWatch: Connections {
         target: hover.player
         function onPausedChanged() {

@@ -11,7 +11,8 @@ ToolButton {
     property string tip
     property bool active: false
     property real iconSize: 20
-    property color iconColor: active ? Theme.cyan : Theme.text
+    property color baseColor: Theme.text
+    property color iconColor: active ? Theme.cyan : baseColor
 
     focusPolicy: Qt.NoFocus
     Material.foreground: iconColor

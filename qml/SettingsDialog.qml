@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import LangPlayer
 
 Dialog {
@@ -24,6 +25,18 @@ Dialog {
         open()
     }
 
+    onOpened: {
+        if (pages[categoryList.currentIndex].id === "context")
+            Settings.refreshContextModels()
+    }
+    Connections {
+        target: categoryList
+        function onCurrentIndexChanged() {
+            if (dialog.opened && dialog.pages[categoryList.currentIndex].id === "context")
+                Settings.refreshContextModels()
+        }
+    }
+
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(980, parent ? parent.width - 40 : 980)
@@ -37,23 +50,44 @@ Dialog {
     Overlay.modal: ModalDim {}
 
     readonly property var pages: [
+        { id: "appearance", title: qsTr("Appearance") },
         { id: "translation", title: qsTr("Translation") },
+        { id: "ai", title: qsTr("AI APIs") },
         { id: "dictionary", title: qsTr("Dictionary") },
         { id: "context", title: qsTr("Context AI") },
         { id: "asr", title: qsTr("Local ASR") },
         { id: "subtitles", title: qsTr("Subtitles") },
         { id: "playback", title: qsTr("Playback") },
-        { id: "account", title: qsTr("Google account") },
-        { id: "backup", title: qsTr("Backups") }
+        { id: "backup", title: qsTr("Backups") },
+        { id: "about", title: qsTr("About") }
     ]
-    readonly property var providers: [
-        { key: "gtx", label: qsTr("Channel 1"), needsKey: false },
-        { key: "mymemory", label: qsTr("Channel 2"), needsKey: false },
-        { key: "deepl", label: qsTr("DeepL (API key)"), needsKey: true },
-        { key: "gemini", label: qsTr("Google Gemini (API key)"), needsKey: true },
-        { key: "openai", label: qsTr("OpenAI-compatible (API key)"), needsKey: true }
-    ]
+    // Channel 1 and 2, then every AI API by its custom name.
+    readonly property var providers: {
+        const list = [
+            { key: "gtx", label: qsTr("Channel 1"), ai: false },
+            { key: "mymemory", label: qsTr("Channel 2"), ai: false }
+        ]
+        const apis = Settings.aiApisRevision >= 0 ? Settings.aiApis : []
+        for (const a of apis)
+            list.push({ key: "api:" + a.id, label: dialog.aiLabel(a), ai: true })
+        return list
+    }
     readonly property var current: providers.find(p => p.key === Settings.translationProvider) || providers[0]
+
+    readonly property var contextChoices: {
+        const list = []
+        const apis = Settings.aiApisRevision >= 0 ? Settings.aiApis : []
+        for (const a of apis)
+            if (a.type !== "deepl")
+                list.push({ key: "api:" + a.id, label: dialog.aiLabel(a) })
+        return list
+    }
+
+    // Label for an AI API in the pickers: marks the ones that still need a key.
+    function aiLabel(a) {
+        const ready = a.apiKey.length > 0 || a.type === "openai"
+        return ready ? a.name : qsTr("%1 (not set up)").arg(a.name)
+    }
 
     component FlatCombo: ComboBox {
         id: box
@@ -110,14 +144,16 @@ Dialog {
             Layout.fillHeight: true
             currentIndex: categoryList.currentIndex
 
+            PageScroll { AppearancePage {} }
             PageScroll { TranslationPage { host: dialog } }
+            PageScroll { AiApisPage {} }
             PageScroll { DictionaryPage {} }
             PageScroll { ContextPage { host: dialog } }
             PageScroll { AsrPage {} }
             PageScroll { SubtitlesPage { host: dialog } }
             PageScroll { PlaybackPage { host: dialog } }
-            PageScroll { AccountPage { host: dialog } }
             PageScroll { BackupPage { host: dialog } }
+            PageScroll { AboutPage {} }
         }
     }
 
@@ -190,6 +226,30 @@ Dialog {
         font.pixelSize: 12
     }
 
+    component AppearancePage: PageColumn {
+        SectionTitle { text: qsTr("Appearance") }
+        Label { text: qsTr("Theme"); color: Theme.muted }
+        FlatCombo {
+            id: themeBox
+            Layout.fillWidth: true
+            readonly property var modes: [
+                { key: "light", label: qsTr("Light") },
+                { key: "dark", label: qsTr("Dark") },
+                { key: "system", label: qsTr("System") }
+            ]
+            model: modes
+            textRole: "label"
+            function sync() { currentIndex = Math.max(0, modes.findIndex(m => m.key === Settings.themeMode)) }
+            Component.onCompleted: sync()
+            onActivated: index => Settings.themeMode = modes[index].key
+            Connections {
+                target: Settings
+                function onThemeModeChanged() { themeBox.sync() }
+            }
+        }
+        Hint { text: qsTr("System follows the light or dark setting of your desktop.") }
+    }
+
     component TranslationPage: PageColumn {
         required property var host
         SectionTitle { text: qsTr("Translation") }
@@ -199,48 +259,37 @@ Dialog {
             Layout.fillWidth: true
             model: host.providers
             textRole: "label"
+            contentItem: Label {
+                leftPadding: 8
+                rightPadding: providerBox.indicator.width + 8
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                color: Theme.text
+                text: host.current ? host.current.label : ""
+            }
             Component.onCompleted: sync()
             function sync() {
                 currentIndex = Math.max(0, host.providers.findIndex(p => p.key === Settings.translationProvider))
             }
             onActivated: index => {
-                const key = host.providers[index].key
-                if ((key === "gtx" || key === "mymemory") && !GoogleAuth.signedIn) {
-                    sync()
-                    host.signInRequested("provider", key)
-                    return
-                }
-                Settings.translationProvider = key
+                Settings.translationProvider = host.providers[index].key
             }
             Connections {
                 target: Settings
                 function onTranslationProviderChanged() { providerBox.sync() }
+                function onAiApisChanged() { Qt.callLater(providerBox.sync) }
             }
         }
         Hint {
-            text: qsTr("Channel 1 and Channel 2 are the free translators. They stay off until you sign in with Google.")
+            text: qsTr("Channel 1 and Channel 2 are the free translators. They need no sign-in.")
         }
-        TextField {
-            Layout.fillWidth: true
-            visible: host.current.needsKey
-            echoMode: TextInput.Password
-            text: Settings.apiKey
-            placeholderText: qsTr("API key, stored on this computer only")
-            onEditingFinished: Settings.apiKey = text
+        Hint {
+            text: qsTr("The other choices are the AI APIs you added under AI APIs, listed by name.")
         }
-        TextField {
-            Layout.fillWidth: true
-            visible: Settings.translationProvider === "openai"
-            text: Settings.openaiBaseUrl
-            placeholderText: qsTr("Base URL")
-            onEditingFinished: Settings.openaiBaseUrl = text
-        }
-        TextField {
-            Layout.fillWidth: true
-            visible: Settings.translationProvider === "openai"
-            text: Settings.openaiModel
-            placeholderText: qsTr("Model")
-            onEditingFinished: Settings.openaiModel = text
+        Hint {
+            visible: host.current && host.current.ai && host.current.label.indexOf(qsTr("(not set up)")) >= 0
+            text: qsTr("%1 is not set up yet. Add its API key under AI APIs.").arg(host.current.label)
+            color: Theme.red
         }
         Button {
             text: qsTr("Translate this video again")
@@ -258,6 +307,149 @@ Dialog {
             checked: Settings.autoPlayWordAudio
             onToggled: on => Settings.autoPlayWordAudio = on
         }
+
+        SectionTitle { text: qsTr("Pronunciation") }
+        Hint {
+            text: qsTr("Only the source chosen here is used. If it cannot speak the word, the dictionary card says why instead of trying another source.")
+        }
+        FlatCombo {
+            id: speechBox
+            Layout.fillWidth: true
+            readonly property var sources: [
+                { key: "dictionary", label: qsTr("Dictionary audio link") },
+                { key: "tts", label: qsTr("Qt text-to-speech") },
+                { key: "espeak", label: qsTr("eSpeak NG with the dictionary IPA") },
+                { key: "google", label: qsTr("Google Cloud Text-to-Speech") },
+                { key: "azure", label: qsTr("Microsoft Azure Speech") },
+                { key: "polly", label: qsTr("Amazon Polly") },
+                { key: "custom", label: qsTr("Custom speech API") }
+            ]
+            model: sources
+            textRole: "label"
+            function sync() { currentIndex = Math.max(0, sources.findIndex(m => m.key === Settings.speechSource)) }
+            Component.onCompleted: sync()
+            onActivated: index => Settings.speechSource = sources[index].key
+            Connections {
+                target: Settings
+                function onSpeechChanged() { speechBox.sync() }
+            }
+        }
+
+        // Google Cloud TTS
+        Label { visible: Settings.speechSource === "google"; text: qsTr("Google Cloud API key"); color: Theme.muted }
+        TextField {
+            visible: Settings.speechSource === "google"
+            Layout.fillWidth: true
+            echoMode: TextInput.Password
+            text: Settings.speechGoogleKey
+            placeholderText: qsTr("API key with the Text-to-Speech API enabled")
+            onEditingFinished: Settings.speechGoogleKey = text
+        }
+
+        // Azure
+        Label { visible: Settings.speechSource === "azure"; text: qsTr("Azure Speech key"); color: Theme.muted }
+        TextField {
+            visible: Settings.speechSource === "azure"
+            Layout.fillWidth: true
+            echoMode: TextInput.Password
+            text: Settings.speechAzureKey
+            onEditingFinished: Settings.speechAzureKey = text
+        }
+        Label { visible: Settings.speechSource === "azure"; text: qsTr("Azure region"); color: Theme.muted }
+        TextField {
+            visible: Settings.speechSource === "azure"
+            Layout.fillWidth: true
+            text: Settings.speechAzureRegion
+            placeholderText: qsTr("For example eastus")
+            onEditingFinished: Settings.speechAzureRegion = text
+        }
+        Label { visible: Settings.speechSource === "azure"; text: qsTr("Voice (optional)"); color: Theme.muted }
+        TextField {
+            visible: Settings.speechSource === "azure"
+            Layout.fillWidth: true
+            text: Settings.speechAzureVoice
+            placeholderText: qsTr("Leave empty to use the default voice for the study language")
+            onEditingFinished: Settings.speechAzureVoice = text
+        }
+
+        // Polly
+        Label { visible: Settings.speechSource === "polly"; text: qsTr("AWS access key ID"); color: Theme.muted }
+        TextField {
+            visible: Settings.speechSource === "polly"
+            Layout.fillWidth: true
+            text: Settings.speechPollyAccessKey
+            onEditingFinished: Settings.speechPollyAccessKey = text
+        }
+        Label { visible: Settings.speechSource === "polly"; text: qsTr("AWS secret access key"); color: Theme.muted }
+        TextField {
+            visible: Settings.speechSource === "polly"
+            Layout.fillWidth: true
+            echoMode: TextInput.Password
+            text: Settings.speechPollySecretKey
+            onEditingFinished: Settings.speechPollySecretKey = text
+        }
+        Label { visible: Settings.speechSource === "polly"; text: qsTr("AWS region"); color: Theme.muted }
+        TextField {
+            visible: Settings.speechSource === "polly"
+            Layout.fillWidth: true
+            text: Settings.speechPollyRegion
+            placeholderText: "us-east-1"
+            onEditingFinished: Settings.speechPollyRegion = text
+        }
+        Label { visible: Settings.speechSource === "polly"; text: qsTr("Voice"); color: Theme.muted }
+        TextField {
+            visible: Settings.speechSource === "polly"
+            Layout.fillWidth: true
+            text: Settings.speechPollyVoice
+            placeholderText: "Joanna"
+            onEditingFinished: Settings.speechPollyVoice = text
+        }
+
+        // Custom
+        Label { visible: Settings.speechSource === "custom"; text: qsTr("URL"); color: Theme.muted }
+        TextField {
+            visible: Settings.speechSource === "custom"
+            Layout.fillWidth: true
+            text: Settings.speechCustomUrl
+            placeholderText: qsTr("https://example.com/speak?text={word}&lang={lang}")
+            onEditingFinished: Settings.speechCustomUrl = text
+        }
+        Label { visible: Settings.speechSource === "custom"; text: qsTr("Method"); color: Theme.muted }
+        FlatCombo {
+            id: methodBox
+            visible: Settings.speechSource === "custom"
+            Layout.fillWidth: true
+            model: ["GET", "POST"]
+            function sync() { currentIndex = Math.max(0, model.indexOf(Settings.speechCustomMethod)) }
+            Component.onCompleted: sync()
+            onActivated: index => Settings.speechCustomMethod = model[index]
+        }
+        Label { visible: Settings.speechSource === "custom"; text: qsTr("Headers (one per line, Name: value)"); color: Theme.muted }
+        TextArea {
+            visible: Settings.speechSource === "custom"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 70
+            text: Settings.speechCustomHeaders
+            onEditingFinished: Settings.speechCustomHeaders = text
+            background: Rectangle { color: Theme.panel; radius: 6 }
+        }
+        Label { visible: Settings.speechSource === "custom"; text: qsTr("Body (POST only)"); color: Theme.muted }
+        TextArea {
+            visible: Settings.speechSource === "custom"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 70
+            text: Settings.speechCustomBody
+            onEditingFinished: Settings.speechCustomBody = text
+            background: Rectangle { color: Theme.panel; radius: 6 }
+        }
+        Hint {
+            visible: Settings.speechSource === "custom"
+            text: qsTr("Placeholders: {word}, {lang}, {ipa}. The reply must be audio.")
+        }
+        Hint {
+            visible: Settings.speechSource === "espeak"
+            text: qsTr("Needs espeak-ng installed on this computer.")
+        }
     }
 
     component ContextPage: PageColumn {
@@ -266,24 +458,116 @@ Dialog {
         Hint {
             text: qsTr("Shown under the dictionary definition. Placeholders: {word}, {cues}, {line1} through {line5}. Line 3 is the subtitle you clicked.")
         }
-        Label { text: qsTr("Model"); color: Theme.muted }
+        Label { text: qsTr("AI API"); color: Theme.muted }
         FlatCombo {
             id: contextBox
             Layout.fillWidth: true
-            model: [
-                { key: "gemini", label: qsTr("Google Gemini") },
-                { key: "openai", label: qsTr("OpenAI-compatible") }
-            ]
+            model: host.contextChoices
             textRole: "label"
-            function sync() { currentIndex = Math.max(0, model.findIndex(m => m.key === Settings.contextProvider)) }
+            contentItem: Label {
+                leftPadding: 8
+                rightPadding: contextBox.indicator.width + 8
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                color: Theme.text
+                text: {
+                    const c = host.contextChoices.find(m => m.key === Settings.contextProvider)
+                    return c ? c.label : (host.contextChoices.length ? qsTr("Choose an AI API") : qsTr("No AI APIs yet"))
+                }
+            }
+            function sync() { currentIndex = host.contextChoices.findIndex(m => m.key === Settings.contextProvider) }
             Component.onCompleted: sync()
-            onActivated: index => Settings.contextProvider = model[index].key
+            onActivated: index => Settings.contextProvider = host.contextChoices[index].key
             Connections {
                 target: Settings
                 function onContextProviderChanged() { contextBox.sync() }
+                function onAiApisChanged() { Qt.callLater(contextBox.sync) }
             }
         }
-        Hint { text: qsTr("LangPlayer only sends the prompt. Gemini and OpenAI-compatible use the API key, base URL and model from Translation.") }
+        Hint { text: qsTr("LangPlayer only sends the prompt. The list shows the AI APIs you added under AI APIs, by name.") }
+
+        Label { text: qsTr("Model"); color: Theme.muted }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            ComboBox {
+                id: contextModelBox
+                Layout.fillWidth: true
+                editable: true
+                focusPolicy: Qt.StrongFocus
+                selectTextByMouse: true
+                readonly property string apiId: Settings.contextProvider.indexOf("api:") === 0 ? Settings.contextProvider.substring(4) : ""
+                readonly property var api: apiId.length > 0 ? Settings.aiApi(apiId) : ({})
+                enabled: apiId.length > 0
+                model: Settings.contextModelChoices
+                readonly property string savedModel: api.model || ""
+                function sync() {
+                    const current = Settings.contextModel
+                    editText = current
+                    currentIndex = Settings.contextModelChoices.indexOf(current)
+                }
+                Component.onCompleted: sync()
+                onActivated: index => {
+                    Settings.contextModel = Settings.contextModelChoices[index]
+                    Qt.callLater(sync)
+                }
+                onAccepted: {
+                    Settings.contextModel = editText
+                    Qt.callLater(sync)
+                }
+                onActiveFocusChanged: {
+                    if (!activeFocus && editText !== Settings.contextModel) {
+                        Settings.contextModel = editText
+                        Qt.callLater(sync)
+                    }
+                }
+                Connections {
+                    target: Settings
+                    function onContextModelChanged() { if (!contextModelBox.activeFocus) contextModelBox.sync() }
+                    function onContextProviderChanged() { Qt.callLater(contextModelBox.sync); Settings.refreshContextModels() }
+                    function onContextModelsChanged() { if (!contextModelBox.activeFocus) Qt.callLater(contextModelBox.sync) }
+                    function onAiApisChanged() { Qt.callLater(contextModelBox.sync) }
+                }
+                background: Rectangle {
+                    radius: 6
+                    color: Theme.panel
+                    border.color: contextModelBox.activeFocus ? Theme.cyan : Theme.border
+                }
+            }
+            Button {
+                text: Settings.contextModelsBusy ? qsTr("Loading…") : qsTr("Load models")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                enabled: !Settings.contextModelsBusy && Settings.contextProvider.indexOf("api:") === 0
+                onClicked: Settings.refreshContextModels()
+            }
+        }
+        Hint {
+            text: {
+                const id = Settings.contextProvider.indexOf("api:") === 0 ? Settings.contextProvider.substring(4) : ""
+                if (id.length === 0)
+                    return qsTr("Choose an AI API first. Then pick one of its models or type a model name.")
+                const saved = Settings.aiApi(id).model || ""
+                return qsTr("Pick a model from the list or type a model name. Empty uses the model saved on this AI API%1.").arg(saved.length > 0 ? " (" + saved + ")" : "")
+            }
+        }
+        Hint {
+            visible: Settings.contextModelsError.length > 0
+            text: Settings.contextModelsError
+            color: Theme.red
+        }
+        Hint {
+            visible: !Settings.contextModelsBusy && Settings.contextModelsError.length === 0 && Settings.contextModelChoices.length > 0
+            text: qsTr("%1 models loaded from this AI API.").arg(Settings.contextModelChoices.length)
+        }
+        Hint {
+            visible: {
+                const c = host.contextChoices.find(m => m.key === Settings.contextProvider)
+                return !c || c.label.indexOf(qsTr("(not set up)")) >= 0
+            }
+            text: qsTr("Choose an AI API that has its key saved under AI APIs.")
+            color: Theme.red
+        }
         Label { text: qsTr("Prompt template"); color: Theme.muted }
         TextArea {
             id: promptEdit
@@ -302,6 +586,203 @@ Dialog {
                 onClicked: {
                     Settings.resetContextPrompt()
                     promptEdit.text = Settings.contextPrompt
+                }
+            }
+        }
+    }
+
+    component AiApisPage: PageColumn {
+        id: aiPage
+        // Id of the API whose details are open; empty when all are folded.
+        property string expandedId: ""
+        SectionTitle { text: qsTr("AI APIs") }
+        Hint {
+            text: qsTr("Add each AI service once, with a name of your choice. Translation and Context AI then pick one by that name. Keys are stored in the settings file on this computer only. Click an API to open its details.")
+        }
+        Repeater {
+            id: aiList
+            model: Settings.aiApisRevision >= 0 ? Settings.aiApis : []
+            delegate: Rectangle {
+                id: card
+                required property var modelData
+                Layout.fillWidth: true
+                implicitHeight: cardColumn.implicitHeight + 16
+                radius: 8
+                color: Theme.panel
+                border.color: card.expanded ? Theme.cyan : Theme.border
+                readonly property string apiType: modelData.type
+                readonly property string apiId: modelData.id
+                readonly property bool expanded: aiPage.expandedId === card.apiId
+                readonly property string typeLabel: {
+                    const t = card.types.find(t => t.key === card.apiType)
+                    return t ? t.label : card.apiType
+                }
+                readonly property var types: [
+                    { key: "openai", label: qsTr("OpenAI-compatible") },
+                    { key: "gemini", label: qsTr("Google Gemini") },
+                    { key: "anthropic", label: qsTr("Anthropic") },
+                    { key: "deepl", label: qsTr("DeepL") }
+                ]
+                ColumnLayout {
+                    id: cardColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 8
+                    spacing: 6
+
+                    // One folded row per API: click it to open or close its details.
+                    Rectangle {
+                        id: headerRow
+                        Layout.fillWidth: true
+                        implicitHeight: 40
+                        radius: 6
+                        color: headerMouse.containsMouse ? Theme.raised : "transparent"
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 10
+                            spacing: 10
+                            Label {
+                                text: card.expanded ? "▾" : "▸"
+                                color: Theme.muted
+                                font.pixelSize: 14
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: card.modelData.name
+                                color: Theme.text
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                text: card.typeLabel
+                                color: Theme.muted
+                            }
+                            Label {
+                                visible: card.modelData.apiKey.length === 0 && card.apiType !== "openai"
+                                text: qsTr("not set up")
+                                color: Theme.red
+                                font.pixelSize: 12
+                            }
+                        }
+                        MouseArea {
+                            id: headerMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: aiPage.expandedId = card.expanded ? "" : card.apiId
+                        }
+                    }
+
+                    ColumnLayout {
+                        id: details
+                        visible: card.expanded
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 8
+                        Layout.rightMargin: 8
+                        Layout.bottomMargin: 6
+                        spacing: 6
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: qsTr("Name"); color: Theme.muted; Layout.preferredWidth: 80 }
+                            TextField {
+                                Layout.fillWidth: true
+                                text: card.modelData.name
+                                placeholderText: qsTr("Name")
+                                onEditingFinished: Settings.updateAiApi(card.apiId, "name", text)
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: qsTr("Type"); color: Theme.muted; Layout.preferredWidth: 80 }
+                            FlatCombo {
+                                id: typeBox
+                                Layout.fillWidth: true
+                                model: card.types
+                                textRole: "label"
+                                currentIndex: Math.max(0, card.types.findIndex(t => t.key === card.apiType))
+                                onActivated: index => Settings.updateAiApi(card.apiId, "type", card.types[index].key)
+                            }
+                        }
+                        Label { text: qsTr("API key"); color: Theme.muted }
+                        TextField {
+                            Layout.fillWidth: true
+                            echoMode: TextInput.Password
+                            text: card.modelData.apiKey
+                            placeholderText: card.apiType === "openai" ? qsTr("API key (can be empty for a local server)") : qsTr("API key")
+                            onEditingFinished: Settings.updateAiApi(card.apiId, "apiKey", text)
+                        }
+                        Label { visible: card.apiType === "openai"; text: qsTr("Base URL"); color: Theme.muted }
+                        TextField {
+                            visible: card.apiType === "openai"
+                            Layout.fillWidth: true
+                            text: card.modelData.baseUrl
+                            placeholderText: "https://api.openai.com/v1"
+                            onEditingFinished: Settings.updateAiApi(card.apiId, "baseUrl", text)
+                        }
+                        Label {
+                            visible: card.apiType === "openai" || card.apiType === "gemini" || card.apiType === "anthropic"
+                            text: qsTr("Model")
+                            color: Theme.muted
+                        }
+                        TextField {
+                            visible: card.apiType === "openai" || card.apiType === "gemini" || card.apiType === "anthropic"
+                            Layout.fillWidth: true
+                            text: card.modelData.model
+                            onEditingFinished: Settings.updateAiApi(card.apiId, "model", text)
+                        }
+                        Hint {
+                            visible: card.apiType === "deepl"
+                            text: qsTr("DeepL can be used for Translation only.")
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Item { Layout.fillWidth: true }
+                            Button {
+                                text: qsTr("Remove")
+                                flat: true
+                                focusPolicy: Qt.NoFocus
+                                onClicked: {
+                                    if (card.expanded)
+                                        aiPage.expandedId = ""
+                                    Settings.removeAiApi(card.apiId)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Hint {
+            visible: (Settings.aiApisRevision >= 0 ? Settings.aiApis.length : 0) === 0
+            text: qsTr("No AI APIs yet.")
+        }
+        RowLayout {
+            TextField {
+                id: newName
+                Layout.preferredWidth: 220
+                placeholderText: qsTr("Name")
+            }
+            FlatCombo {
+                id: newType
+                Layout.preferredWidth: 200
+                readonly property var types: [
+                    { key: "openai", label: qsTr("OpenAI-compatible") },
+                    { key: "gemini", label: qsTr("Google Gemini") },
+                    { key: "anthropic", label: qsTr("Anthropic") },
+                    { key: "deepl", label: qsTr("DeepL") }
+                ]
+                model: types
+                textRole: "label"
+            }
+            Button {
+                text: qsTr("Add AI API")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                onClicked: {
+                    Settings.addAiApi(newName.text.length > 0 ? newName.text : newType.types[newType.currentIndex].label, newType.types[newType.currentIndex].key)
+                    newName.text = ""
                 }
             }
         }
@@ -408,24 +889,11 @@ Dialog {
         }
     }
 
-    component AccountPage: PageColumn {
+    component BackupPage: PageColumn {
         required property var host
         SectionTitle { text: qsTr("Google account") }
         Hint {
-            text: qsTr("Create an OAuth client of type Desktop in Google Cloud and paste its client ID here, or set LANGPLAYER_GOOGLE_CLIENT_ID. The secret is optional when the desktop flow uses PKCE. Nothing is built into the app.")
-        }
-        TextField {
-            Layout.fillWidth: true
-            text: Settings.googleClientId
-            placeholderText: qsTr("OAuth client ID")
-            onEditingFinished: Settings.googleClientId = text
-        }
-        TextField {
-            Layout.fillWidth: true
-            echoMode: TextInput.Password
-            text: Settings.googleClientSecret
-            placeholderText: qsTr("OAuth client secret (optional)")
-            onEditingFinished: Settings.googleClientSecret = text
+            text: qsTr("Google sign-in is only used for backups to Google Drive. Translation and the other features work without it. When you sign in, words from your Drive backups are merged with the words saved on this computer, so nothing is lost.")
         }
         Label {
             text: GoogleAuth.signedIn ? qsTr("Signed in as %1").arg(GoogleAuth.email) : qsTr("Not signed in")
@@ -447,13 +915,10 @@ Dialog {
                 onClicked: GoogleAuth.signOut()
             }
         }
-    }
 
-    component BackupPage: PageColumn {
-        required property var host
-        SectionTitle { text: qsTr("Backups") }
+        SectionTitle { text: qsTr("Google Drive backups") }
         Hint {
-            text: qsTr("Off, every hour, twice a day, daily or weekly. Archives go to the hidden Drive app folder and include saved words, settings and the prompt template.")
+            text: qsTr("Off, every hour, twice a day, daily or weekly. Archives go to the hidden Drive app folder and include saved words, settings and the prompt template. Only the latest backup is kept; older LangPlayer backups are deleted after each successful backup.")
         }
         FlatCombo {
             id: scheduleBox
@@ -514,6 +979,42 @@ Dialog {
                 onClicked: BackupService.refreshArchives()
             }
         }
+        SectionTitle { text: qsTr("Local backup file") }
+        Hint {
+            text: qsTr("Export saves your saved words, settings and prompt template to a file on this computer. Import adds the words from such a file to the words saved here, keeping both.")
+        }
+        RowLayout {
+            Button {
+                text: qsTr("Export to file…")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                enabled: !BackupService.busy
+                onClicked: exportDialog.open()
+            }
+            Button {
+                text: qsTr("Import from file…")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                enabled: !BackupService.busy
+                onClicked: importDialog.open()
+            }
+        }
+        FileDialog {
+            id: exportDialog
+            title: qsTr("Export backup")
+            fileMode: FileDialog.SaveFile
+            defaultSuffix: "tar"
+            nameFilters: [qsTr("LangPlayer backup (*.tar)")]
+            onAccepted: BackupService.exportToFile(selectedFile)
+        }
+        FileDialog {
+            id: importDialog
+            title: qsTr("Import backup")
+            fileMode: FileDialog.OpenFile
+            nameFilters: [qsTr("LangPlayer backup (*.tar)"), qsTr("All files (*)")]
+            onAccepted: BackupService.importFromFile(selectedFile)
+        }
+
         Repeater {
             model: BackupService.archives
             delegate: RowLayout {
@@ -535,6 +1036,66 @@ Dialog {
         }
     }
 
+    component AboutLink: RowLayout {
+        id: link
+        required property string label
+        required property string url
+        property string note: ""
+        Layout.fillWidth: true
+        spacing: 12
+        Label {
+            text: link.label
+            color: Theme.muted
+            Layout.preferredWidth: 120
+            Layout.alignment: Qt.AlignTop
+        }
+        Label {
+            Layout.fillWidth: true
+            text: "<a href=\"" + link.url + "\">" + (link.note.length > 0 ? link.note : link.url) + "</a>"
+            textFormat: Text.StyledText
+            color: Theme.text
+            linkColor: Theme.cyan
+            wrapMode: Text.WrapAnywhere
+            onLinkActivated: target => Qt.openUrlExternally(target)
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+        }
+    }
+
+    component AboutPage: PageColumn {
+        SectionTitle { text: qsTr("About") }
+        Label {
+            text: qsTr("LangPlayer") + (Qt.application.version.length > 0 ? " " + Qt.application.version : "")
+            color: Theme.text
+            font.pixelSize: 20
+            font.bold: true
+        }
+        Hint { text: qsTr("A video player for learning languages: click any subtitle word to look it up, save it, and practise it later.") }
+
+        AboutLink { label: qsTr("Homepage"); url: "https://profile-palash.github.io/LangPlayer/" }
+        AboutLink { label: qsTr("User guide"); url: "https://profile-palash.github.io/LangPlayer/guide.html" }
+        AboutLink { label: qsTr("Report a problem"); url: "https://profile-palash.github.io/LangPlayer/feedback.html" }
+        AboutLink { label: qsTr("GitHub issues"); url: "https://github.com/profile-palash/LangPlayer/issues" }
+
+        SectionTitle { text: qsTr("Credits") }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            textFormat: Text.StyledText
+            color: Theme.text
+            linkColor: Theme.cyan
+            text: qsTr("LangPlayer is made by Md Palash Hossain. It stands on <a href=\"https://mpv.io\">mpv</a> and <a href=\"https://www.qt.io\">Qt</a>. Definitions come from <a href=\"https://www.wiktionary.org\">Wiktionary</a> (CC BY-SA) and the <a href=\"https://dictionaryapi.dev\">Free Dictionary API</a>. Icons are <a href=\"https://fonts.google.com/icons\">Material Symbols</a> (Apache 2.0). LangPlayer is free software under the GNU General Public License v3.0 or later.")
+            onLinkActivated: target => Qt.openUrlExternally(target)
+        }
+
+        SectionTitle { text: qsTr("Support this project") }
+        Hint { text: qsTr("LangPlayer is free. If it helps you learn and you want to support this project, you can buy me a coffee.") }
+        AboutLink {
+            label: qsTr("Buy Me a Coffee")
+            url: "https://buymeacoffee.com/palash.hossain"
+            note: qsTr("buymeacoffee.com/palash.hossain")
+        }
+    }
+
     Dialog {
         id: confirmRestore
         property string fileId
@@ -548,7 +1109,7 @@ Dialog {
         Label {
             width: 380
             wrapMode: Text.Wrap
-            text: qsTr("Replace saved words, settings and the prompt template with %1? This cannot be undone.").arg(confirmRestore.fileName)
+            text: qsTr("Merge the saved words from %1 with the words saved on this computer? Words on this computer are kept.").arg(confirmRestore.fileName)
         }
         onAccepted: BackupService.restoreArchive(confirmRestore.fileId)
     }

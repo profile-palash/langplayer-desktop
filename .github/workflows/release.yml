@@ -27,6 +27,8 @@ jobs:
           modules: 'qtspeech qtmultimedia'
           cache: true
       - name: Build AppImage
+        env:
+          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
         run: QMAKE="$QT_ROOT_DIR/bin/qmake" packaging/linux/appimage.sh
       - uses: actions/upload-artifact@v7
         with:
@@ -52,6 +54,8 @@ jobs:
       - name: Fetch libmpv
         run: packaging/macos/fetch-libmpv.sh
       - name: Build app and disk image
+        env:
+          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
         run: MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
       - name: Check both architectures are in the app
         run: |
@@ -93,6 +97,8 @@ jobs:
         shell: pwsh
         run: choco install innosetup --no-progress -y
       - name: Build portable zip and installer
+        env:
+          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
         run: packaging/windows/deploy.sh
       - uses: actions/upload-artifact@v7
         with:
@@ -109,6 +115,18 @@ jobs:
       options: --privileged
     steps:
       - uses: actions/checkout@v7
+      # The Flatpak sandbox does not inherit environment variables, so the secret is written to an
+      # untracked file in the source tree, which the manifest copies in and CMake reads.
+      - name: Provide the Google client secret to the Flatpak build
+        env:
+          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
+        run: |
+          if [ -z "$LANGPLAYER_GOOGLE_CLIENT_SECRET" ]; then
+            echo "LANGPLAYER_GOOGLE_CLIENT_SECRET is not set" >&2
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$LANGPLAYER_GOOGLE_CLIENT_SECRET" > .google-client-secret
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: LangPlayer.flatpak

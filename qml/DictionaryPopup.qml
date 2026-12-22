@@ -17,6 +17,9 @@ Popup {
 
     function openAt(word, scenePos, cueIndex) {
         anchorPos = scenePos
+        const flick = scroller.contentItem
+        if (flick)
+            flick.contentY = 0
         session.lookupWord(word, cueIndex === undefined ? -1 : cueIndex)
         place()
         open()
@@ -24,14 +27,18 @@ Popup {
     }
 
     // Keep the card on screen. Clicked words sit on the bottom subtitle, so open upward when
-    // there is no room below. Height follows the text until it hits the screen, then the body scrolls.
+    // there is no room below. Height follows the text until it hits the window, then the body scrolls.
     function place() {
         const p = Overlay.overlay
         if (!p)
             return
         const margin = 8
-        width = Math.min(420, p.width - margin * 2)
-        const natural = column.implicitHeight + topPadding + bottomPadding
+        width = Math.min(480, p.width - margin * 2)
+        // Everything except the scrolling body: the word, pronunciation, Save word and close stay put.
+        // Use the scroller natural height, not its laid-out height: the laid-out height follows the
+        // popup height, so a popup that was once tall would otherwise stay tall.
+        const fixed = column.implicitHeight - scroller.implicitHeight
+        const natural = fixed + body.implicitHeight + 8 + topPadding + bottomPadding
         height = Math.max(160, Math.min(natural, p.height - margin * 2))
         x = Math.max(margin, Math.min(p.width - width - margin, anchorPos.x - width / 2))
         const below = anchorPos.y + 14
@@ -41,7 +48,7 @@ Popup {
         else if (above >= margin)
             y = above
         else
-            y = margin
+            y = Math.max(margin, p.height - margin - height)
     }
 
     function playAudio() {
@@ -50,7 +57,7 @@ Popup {
     }
 
     parent: Overlay.overlay
-    width: 420
+    width: 480
     padding: 16
     modal: false
     focus: true
@@ -66,8 +73,14 @@ Popup {
     }
 
     onClosed: {
+        HoverHub.popupHovered = false
         if (popup.session)
             popup.session.closeDictionary()
+    }
+
+    HoverHandler {
+        id: popupHover
+        onHoveredChanged: HoverHub.popupHovered = popup.opened && hovered
     }
 
     Connections {
@@ -84,8 +97,30 @@ Popup {
         function onChanged() { if (popup.opened) Qt.callLater(popup.place) }
     }
 
+    readonly property bool canSave: popup.lookup && popup.lookup.word.length > 0
+                                    && !(popup.session && popup.session.wordSaved)
+
+    function typingInField() {
+        const f = popup.Window.activeFocusItem
+        return f !== null && (f instanceof TextInput || f instanceof TextEdit)
+    }
+
+    // G saves the word, same as the Save word button. Not while typing in a text field.
+    Shortcut {
+        sequence: "G"
+        enabled: popup.opened && popup.canSave && !popup.typingInField()
+        onActivated: popup.session.saveCurrentWord()
+    }
+
     contentItem: ColumnLayout {
         id: column
+        // Fill the popup, inset by its padding. Anchoring to the popup itself ignores the padding,
+        // so the inset has to be set explicitly or the text sits on the edges.
+        anchors.fill: parent
+        anchors.leftMargin: popup.leftPadding
+        anchors.rightMargin: popup.rightPadding
+        anchors.topMargin: popup.topPadding
+        anchors.bottomMargin: popup.bottomPadding
         spacing: 8
 
         Label {
@@ -116,8 +151,12 @@ Popup {
                 flat: true
                 focusPolicy: Qt.NoFocus
                 text: popup.session && popup.session.wordSaved ? qsTr("Saved") : qsTr("Save word")
-                enabled: popup.lookup && popup.lookup.word.length > 0 && !(popup.session && popup.session.wordSaved)
+                enabled: canSave
                 onClicked: popup.session.saveCurrentWord()
+                hoverEnabled: true
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+                ToolTip.text: qsTr("Save word (G)")
             }
             IconButton {
                 iconName: "volume"
@@ -127,22 +166,6 @@ Popup {
                 onClicked: popup.playAudio()
             }
             IconButton {
-                iconName: "copy"
-                iconSize: 18
-                tip: qsTr("Copy word")
-                onClicked: {
-                    clipboard.text = popup.lookup.word
-                    clipboard.selectAll()
-                    clipboard.copy()
-                }
-            }
-            IconButton {
-                iconName: "openExternal"
-                iconSize: 18
-                tip: qsTr("Open in Wiktionary")
-                onClicked: Qt.openUrlExternally(popup.lookup.wiktionaryUrl())
-            }
-            IconButton {
                 iconName: "close"
                 iconSize: 18
                 tip: qsTr("Close (Esc)")
@@ -150,12 +173,13 @@ Popup {
             }
         }
 
-        TextEdit {
-            id: clipboard
-            visible: false
-            readOnly: true
-            activeFocusOnPress: false
-            // Must not take focus or Main's playerKeys (and Space/A/S/D) go disabled.
+        Label {
+            Layout.fillWidth: true
+            visible: popup.lookup && popup.lookup.speechError.length > 0
+            text: popup.lookup ? popup.lookup.speechError : ""
+            color: Theme.red
+            font.pixelSize: 12
+            wrapMode: Text.Wrap
         }
 
         Rectangle {
@@ -185,12 +209,16 @@ Popup {
         ScrollView {
             id: scroller
             Layout.fillWidth: true
-            implicitHeight: Math.min(body.implicitHeight + 8, 280)
-            Layout.preferredHeight: implicitHeight
-            Layout.maximumHeight: 280
+            Layout.fillHeight: true
+            Layout.preferredHeight: body.implicitHeight + 8
+            Layout.minimumHeight: 40
             contentWidth: availableWidth
             clip: true
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical: ScrollBar {
+                id: bodyScrollBar
+                policy: bodyScrollBar.size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+            }
 
             ColumnLayout {
                 id: body
@@ -225,14 +253,48 @@ Popup {
                         }
                         Repeater {
                             model: entry.modelData.defs
-                            delegate: Label {
+                            delegate: ColumnLayout {
+                                id: defItem
                                 required property string modelData
                                 required property int index
+                                readonly property var examples: entry.modelData.examples || []
                                 Layout.fillWidth: true
-                                text: (index + 1) + ". " + modelData
-                                color: Theme.text
+                                spacing: 1
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: (defItem.index + 1) + ". " + defItem.modelData
+                                    color: Theme.text
+                                    wrapMode: Text.Wrap
+                                    font.pixelSize: 14
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 16
+                                    visible: text.length > 0
+                                    text: defItem.index < defItem.examples.length && defItem.examples[defItem.index]
+                                          ? "“" + defItem.examples[defItem.index] + "”" : ""
+                                    color: Theme.muted
+                                    font.italic: true
+                                    wrapMode: Text.Wrap
+                                    font.pixelSize: 13
+                                }
+                            }
+                        }
+                        Repeater {
+                            model: {
+                                const ex = entry.modelData.examples || []
+                                const defs = entry.modelData.defs || []
+                                return ex.slice(defs.length).filter(e => e && e.length > 0)
+                            }
+                            delegate: Label {
+                                required property string modelData
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 16
+                                text: "“" + modelData + "”"
+                                color: Theme.muted
+                                font.italic: true
                                 wrapMode: Text.Wrap
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                             }
                         }
                     }

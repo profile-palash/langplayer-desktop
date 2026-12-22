@@ -43,6 +43,7 @@ set(langplayer_qml
   qml/DictionaryPopup.qml
   qml/ModalDim.qml
   qml/HoverPause.qml
+  qml/HoverHub.qml
   qml/LearningView.qml
   qml/SignInDialog.qml
   qml/OpenSubtitlesDialog.qml
@@ -54,7 +55,7 @@ foreach(file IN LISTS langplayer_qml)
   get_filename_component(name "${file}" NAME)
   set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
 endforeach()
-set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/HoverHub.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(langplayer_core
   URI LangPlayer
@@ -95,6 +96,35 @@ target_link_libraries(langplayer_core PUBLIC
   Qt6::TextToSpeech Qt6::Concurrent Qt6::Sql
   Mpv::Mpv ZLIB::ZLIB whisper)
 target_compile_definitions(langplayer_core PUBLIC LANGPLAYER_VERSION="${PROJECT_VERSION}")
+
+# Google Drive backup sign-in needs LangPlayer's Desktop OAuth client secret. It is not kept in the
+# source: it comes from -DLANGPLAYER_GOOGLE_CLIENT_SECRET=..., the environment variable of the same
+# name, or an untracked file (.google-client-secret in the source tree, used by the Flatpak build,
+# or ~/.config/langplayer-build/google-client-secret for local builds). Builds without it still work,
+# but Google sign-in for backups cannot finish.
+set(LANGPLAYER_GOOGLE_CLIENT_SECRET "" CACHE STRING "Google Desktop OAuth client secret compiled into LangPlayer")
+set(_lp_google_secret "${LANGPLAYER_GOOGLE_CLIENT_SECRET}")
+if(_lp_google_secret STREQUAL "" AND DEFINED ENV{LANGPLAYER_GOOGLE_CLIENT_SECRET})
+  set(_lp_google_secret "$ENV{LANGPLAYER_GOOGLE_CLIENT_SECRET}")
+endif()
+foreach(_lp_secret_file
+    "${CMAKE_CURRENT_SOURCE_DIR}/.google-client-secret"
+    "$ENV{HOME}/.config/langplayer-build/google-client-secret")
+  if(_lp_google_secret STREQUAL "" AND EXISTS "${_lp_secret_file}")
+    file(READ "${_lp_secret_file}" _lp_google_secret)
+  endif()
+endforeach()
+string(STRIP "${_lp_google_secret}" _lp_google_secret)
+if(NOT _lp_google_secret STREQUAL "")
+  if(NOT _lp_google_secret MATCHES "^[A-Za-z0-9_-]+$")
+    message(FATAL_ERROR "LANGPLAYER_GOOGLE_CLIENT_SECRET contains unexpected characters")
+  endif()
+  target_compile_definitions(langplayer_core PRIVATE LANGPLAYER_GOOGLE_CLIENT_SECRET=${_lp_google_secret})
+  message(STATUS "Google client secret: compiled in")
+else()
+  message(STATUS "Google client secret: not provided; Google backup sign-in will not work")
+endif()
+unset(_lp_google_secret)
 if(MSVC)
   target_compile_options(langplayer_core PUBLIC /W4 /utf-8)
 else()

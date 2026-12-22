@@ -3,6 +3,8 @@
 #include <QDateTime>
 #include <QObject>
 #include <QString>
+#include <QUrl>
+#include <QStringList>
 #include <QtQml/qqmlregistration.h>
 #include <QVariantList>
 
@@ -51,6 +53,11 @@ public:
     Q_INVOKABLE void backupNow();
     Q_INVOKABLE void refreshArchives();
     Q_INVOKABLE void restoreArchive(const QString &fileId);
+    // Local backup file (same tar format as Drive backups).
+    Q_INVOKABLE bool exportToFile(const QUrl &file);
+    Q_INVOKABLE bool importFromFile(const QUrl &file);
+    // Downloads every LangPlayer backup in Drive and merges its words into this computer.
+    Q_INVOKABLE void mergeDriveBackups();
 
 signals:
     void changed();
@@ -61,6 +68,10 @@ private:
     void setError(const QString &text);
     bool buildArchive(const QString &path, QString *error);
     bool applyArchive(const QString &path, QString *error);
+    // After a successful upload: delete every older LangPlayer backup in the Drive app folder.
+    void pruneOldBackups(const QString &token, const QString &keepId);
+    void listBackupsForPrune(const QString &token, const QString &keepId, const QString &pageToken,
+                             QStringList found, bool keepSeen);
 
     bool m_busy = false;
     QString m_status;

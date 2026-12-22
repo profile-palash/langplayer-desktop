@@ -49,18 +49,24 @@ void ContextAi::explain(const QString &word, const QStringList &lines, const QSt
 
     AppSettings *settings = AppSettings::instance();
     const QString prompt = ContextPrompt::render(settings->contextPrompt(), word, lines);
-    const QString provider = settings->contextProvider();
+    const QVariantMap api = settings->contextApi();
+    if (api.isEmpty()) {
+        finish(serial, {}, tr("Choose an AI API under Settings → Context AI."));
+        return;
+    }
+    const QString type = api.value(QStringLiteral("type")).toString();
+    const QString key = api.value(QStringLiteral("apiKey")).toString();
+    const QString model = api.value(QStringLiteral("model")).toString();
+    if (key.isEmpty() && type != u"openai") {
+        finish(serial, {}, tr("Add an API key for %1 under Settings → AI APIs.").arg(api.value(QStringLiteral("name")).toString()));
+        return;
+    }
 
-    if (provider == u"gemini") {
-        const QString key = settings->apiKey().trimmed();
-        if (key.isEmpty()) {
-            finish(serial, {}, tr("Add a Gemini API key under Settings → Translation."));
-            return;
-        }
+    if (type == u"gemini") {
         const QJsonObject body{
             {"contents", QJsonArray{QJsonObject{{"parts", QJsonArray{QJsonObject{{"text", prompt}}}}}}}};
-        QNetworkRequest req{QUrl(QStringLiteral(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))};
+        QNetworkRequest req{QUrl(QStringLiteral("https://generativelanguage.googleapis.com/v1beta/models/%1:generateContent")
+                                     .arg(model.isEmpty() ? QStringLiteral("gemini-2.5-flash") : model))};
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         req.setRawHeader("x-goog-api-key", key.toUtf8());
         QNetworkReply *reply = m_nam->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
@@ -87,22 +93,47 @@ void ContextAi::explain(const QString &word, const QStringList &lines, const QSt
         return;
     }
 
-    if (provider == u"openai") {
-        const QString key = settings->apiKey().trimmed();
-        if (key.isEmpty()) {
-            finish(serial, {}, tr("Add an API key under Settings → Translation."));
-            return;
-        }
-        QString base = settings->openaiBaseUrl().trimmed();
+    if (type == u"anthropic") {
+        QNetworkRequest req{QUrl(QStringLiteral("https://api.anthropic.com/v1/messages"))};
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        req.setRawHeader("x-api-key", key.toUtf8());
+        req.setRawHeader("anthropic-version", "2023-06-01");
+        const QJsonObject body{
+            {"model", model.isEmpty() ? QStringLiteral("claude-3-5-haiku-latest") : model},
+            {"max_tokens", 1024},
+            {"messages", QJsonArray{QJsonObject{{"role", "user"}, {"content", prompt}}}},
+        };
+        QNetworkReply *reply = m_nam->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+        connect(reply, &QNetworkReply::finished, this, [this, reply, serial] {
+            reply->deleteLater();
+            if (serial != m_serial)
+                return;
+            if (reply->error() != QNetworkReply::NoError) {
+                finish(serial, {}, reply->errorString());
+                return;
+            }
+            QString text;
+            for (const QJsonValue &part : QJsonDocument::fromJson(reply->readAll()).object()["content"].toArray())
+                text += part.toObject()["text"].toString();
+            finish(serial, text, text.isEmpty() ? tr("The model returned nothing.") : QString());
+        });
+        return;
+    }
+
+    if (type == u"openai") {
+        QString base = api.value(QStringLiteral("baseUrl")).toString().trimmed();
+        if (base.isEmpty())
+            base = QStringLiteral("https://api.openai.com/v1");
         while (base.endsWith(u'/'))
             base.chop(1);
         const QJsonObject body{
-            {"model", settings->openaiModel()},
+            {"model", model.isEmpty() ? QStringLiteral("gpt-4o-mini") : model},
             {"messages", QJsonArray{QJsonObject{{"role", "user"}, {"content", prompt}}}},
         };
         QNetworkRequest req{QUrl(base + QStringLiteral("/chat/completions"))};
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-        req.setRawHeader("Authorization", "Bearer " + key.toUtf8());
+        if (!key.isEmpty())
+            req.setRawHeader("Authorization", "Bearer " + key.toUtf8());
         QNetworkReply *reply = m_nam->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
         connect(reply, &QNetworkReply::finished, this, [this, reply, serial] {
             reply->deleteLater();
@@ -124,5 +155,5 @@ void ContextAi::explain(const QString &word, const QStringList &lines, const QSt
         return;
     }
 
-    finish(serial, {}, tr("Choose Gemini or an OpenAI-compatible endpoint under Settings → Context AI."));
+    finish(serial, {}, tr("DeepL translates text and cannot explain a word in context. Choose another AI API under Settings → Context AI."));
 }

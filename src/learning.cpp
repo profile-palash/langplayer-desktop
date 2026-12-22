@@ -2,6 +2,9 @@
 
 #include "wordstore.h"
 
+#include "appsettings.h"
+#include "languages.h"
+
 #include <QDateTime>
 #include <QHash>
 #include <QLocale>
@@ -141,7 +144,71 @@ LearningGame::LearningGame(QObject *parent)
     : QObject(parent)
 {
     connect(WordStore::instance(), &WordStore::wordsChanged, this, &LearningGame::reload);
+    m_languageFilter = AppSettings::instance()->studyLang();
+    connect(AppSettings::instance(), &AppSettings::studyLangChanged, this, [this] {
+        m_languageFilter = AppSettings::instance()->studyLang();
+        m_roundNumber = 0;
+        m_lastIds.clear();
+        m_recallLastIds.clear();
+        clearMatch();
+        clearRecall();
+        reload();
+    });
     reload();
+}
+
+void LearningGame::setLanguageFilter(const QString &language)
+{
+    const QString next = language.trimmed().isEmpty() ? AppSettings::instance()->studyLang() : language.trimmed();
+    if (m_languageFilter == next)
+        return;
+    m_languageFilter = next;
+    m_roundNumber = 0;
+    m_lastIds.clear();
+    m_recallLastIds.clear();
+    clearMatch();
+    clearRecall();
+    reload();
+}
+
+bool LearningGame::inLanguage(const WordStore::Row &row) const
+{
+    if (m_languageFilter == u"all")
+        return true;
+    if (row.language.isEmpty())
+        return true;
+    return row.language.compare(m_languageFilter, Qt::CaseInsensitive) == 0;
+}
+
+QList<WordStore::Row> LearningGame::languageRows(const QString &rangeKey) const
+{
+    QList<WordStore::Row> out;
+    const QList<WordStore::Row> rows = WordStore::instance()->rowsInRange(rangeKey);
+    for (const WordStore::Row &row : rows) {
+        if (inLanguage(row))
+            out.append(row);
+    }
+    return out;
+}
+
+QVariantList LearningGame::languageChoices() const
+{
+    QVariantList out;
+    QStringList codes;
+    const QString study = AppSettings::instance()->studyLang();
+    codes << study;
+    for (const QString &code : WordStore::instance()->savedLanguages()) {
+        if (!codes.contains(code, Qt::CaseInsensitive))
+            codes << code;
+    }
+    for (const QString &code : codes) {
+        const QString name = Languages::displayName(code);
+        out << QVariantMap{{QStringLiteral("code"), code},
+                           {QStringLiteral("name"), name.isEmpty() ? code : name}};
+    }
+    out << QVariantMap{{QStringLiteral("code"), QStringLiteral("all")},
+                       {QStringLiteral("name"), tr("All languages")}};
+    return out;
 }
 
 void LearningGame::setRange(const QString &range)
@@ -219,6 +286,9 @@ QVariantMap LearningGame::toVariant(const WordStore::Row &row) const
         {QStringLiteral("activeCue"), row.cues.value(2)},
         {QStringLiteral("dictDefinition"), row.dictDefinition},
         {QStringLiteral("aiContextDefinition"), row.aiContextDefinition},
+        {QStringLiteral("translation"), row.translation},
+        {QStringLiteral("ipa"), row.ipa},
+        {QStringLiteral("language"), row.language},
         {QStringLiteral("snippet"), snippet},
         {QStringLiteral("status"), row.status.isEmpty() ? QStringLiteral("new") : row.status},
         {QStringLiteral("correctCount"), row.correctCount},
@@ -233,7 +303,7 @@ QVariantMap LearningGame::toVariant(const WordStore::Row &row) const
 QList<WordStore::Row> LearningGame::eligibleRows(const QString &mode) const
 {
     QList<WordStore::Row> out;
-    const QList<WordStore::Row> rows = WordStore::instance()->rowsInRange(m_range);
+    const QList<WordStore::Row> rows = languageRows(m_range);
     for (const WordStore::Row &row : rows) {
         if (!meaningText(row, mode).text.isEmpty())
             out.append(row);
@@ -243,13 +313,20 @@ QList<WordStore::Row> LearningGame::eligibleRows(const QString &mode) const
 
 void LearningGame::refreshCounts()
 {
-    const QVariantMap counts = WordStore::instance()->counts();
-    m_total = counts.value(QStringLiteral("total")).toInt();
-    m_new = counts.value(QStringLiteral("new")).toInt();
-    m_learning = counts.value(QStringLiteral("learning")).toInt();
-    m_mastered = counts.value(QStringLiteral("mastered")).toInt();
+    // Counts follow the language filter, so the list tabs count what they show.
+    m_total = m_new = m_learning = m_mastered = 0;
+    const QList<WordStore::Row> inLang = languageRows(QStringLiteral("all"));
+    for (const WordStore::Row &row : inLang) {
+        ++m_total;
+        if (row.status == u"learning")
+            ++m_learning;
+        else if (row.status == u"mastered")
+            ++m_mastered;
+        else
+            ++m_new;
+    }
 
-    const QList<WordStore::Row> ranged = WordStore::instance()->rowsInRange(m_range);
+    const QList<WordStore::Row> ranged = languageRows(m_range);
     m_pool = int(ranged.size());
     int eligible = 0;
     int mixed = 0;
@@ -270,7 +347,7 @@ void LearningGame::refreshCounts()
 void LearningGame::refreshLibrary()
 {
     m_library.clear();
-    const QList<WordStore::Row> rows = WordStore::instance()->rowsInRange(QStringLiteral("all"));
+    const QList<WordStore::Row> rows = languageRows(QStringLiteral("all"));
     for (const WordStore::Row &row : rows)
         m_library.append(toVariant(row));
 }
@@ -311,6 +388,7 @@ void LearningGame::clearMatch()
     m_roundComplete = false;
     m_words.clear();
     m_meanings.clear();
+    m_placed.clear();
     m_selectedWord = -1;
     m_wrongFlash = false;
     m_wrongWord = -1;
@@ -354,6 +432,7 @@ void LearningGame::deal(const QList<qint64> &avoid)
     const QList<WordStore::Row> picked = pickFour(pool, avoid);
     m_words.clear();
     m_meanings.clear();
+    m_placed.clear();
     m_lastIds.clear();
     for (const WordStore::Row &row : picked) {
         const MeaningText meaning = meaningText(row, m_meaningSource);
@@ -398,23 +477,154 @@ void LearningGame::selectWord(qint64 id)
     emit changed();
 }
 
+QVariantList LearningGame::words() const
+{
+    QVariantList out;
+    for (const QVariant &value : m_words) {
+        QVariantMap map = value.toMap();
+        const qint64 id = map.value(QStringLiteral("id")).toLongLong();
+        bool placed = false;
+        for (auto it = m_placed.cbegin(); it != m_placed.cend(); ++it)
+            placed = placed || it.value() == id;
+        map.insert(QStringLiteral("placed"), placed);
+        out.append(map);
+    }
+    return out;
+}
+
+QVariantList LearningGame::meanings() const
+{
+    QVariantList out;
+    for (const QVariant &value : m_meanings) {
+        QVariantMap map = value.toMap();
+        const qint64 id = map.value(QStringLiteral("id")).toLongLong();
+        const auto it = m_placed.constFind(id);
+        if (it != m_placed.cend()) {
+            map.insert(QStringLiteral("placedWordId"), it.value());
+            for (const QVariant &w : m_words) {
+                if (w.toMap().value(QStringLiteral("id")).toLongLong() == it.value())
+                    map.insert(QStringLiteral("placedWord"), w.toMap().value(QStringLiteral("text")));
+            }
+        } else {
+            map.insert(QStringLiteral("placedWordId"), -1);
+            map.insert(QStringLiteral("placedWord"), QString());
+        }
+        out.append(map);
+    }
+    return out;
+}
+
 void LearningGame::selectMeaning(qint64 id)
 {
     if (!m_roundActive || m_roundComplete || m_selectedWord < 0)
         return;
-    if (isLocked(m_meanings, id))
-        return;
-    evaluate(m_selectedWord, id);
+    placeWord(m_selectedWord, id);
 }
 
 void LearningGame::dropWord(qint64 wordId, qint64 meaningId)
+{
+    placeWord(wordId, meaningId);
+}
+
+void LearningGame::placeWord(qint64 wordId, qint64 meaningId)
 {
     if (!m_roundActive || m_roundComplete)
         return;
     if (isLocked(m_words, wordId) || isLocked(m_meanings, meaningId))
         return;
-    m_selectedWord = wordId;
-    evaluate(wordId, meaningId);
+    bool knownWord = false;
+    for (const QVariant &w : m_words)
+        knownWord = knownWord || w.toMap().value(QStringLiteral("id")).toLongLong() == wordId;
+    bool knownMeaning = false;
+    for (const QVariant &m : m_meanings)
+        knownMeaning = knownMeaning || m.toMap().value(QStringLiteral("id")).toLongLong() == meaningId;
+    if (!knownWord || !knownMeaning)
+        return;
+
+    const qint64 previousMeaning = [&] {
+        for (auto it = m_placed.cbegin(); it != m_placed.cend(); ++it)
+            if (it.value() == wordId)
+                return it.key();
+        return qint64(-1);
+    }();
+    if (previousMeaning == meaningId)
+        return;
+    const qint64 occupant = m_placed.value(meaningId, -1);
+    if (previousMeaning >= 0)
+        m_placed.remove(previousMeaning);
+    // A word already in the target slot moves to the slot this word came from, or back to the tiles.
+    if (occupant >= 0 && previousMeaning >= 0)
+        m_placed.insert(previousMeaning, occupant);
+    m_placed.insert(meaningId, wordId);
+    m_selectedWord = -1;
+    m_wrongFlash = false;
+    m_wrongWords.clear();
+    m_wrongMeanings.clear();
+
+    int open = 0;
+    for (const QVariant &m : m_meanings)
+        if (!m.toMap().value(QStringLiteral("locked")).toBool())
+            ++open;
+    if (m_placed.size() >= open && open > 0)
+        gradePlacements();
+    else
+        emit changed();
+}
+
+void LearningGame::unplaceWord(qint64 wordId)
+{
+    for (auto it = m_placed.begin(); it != m_placed.end(); ++it) {
+        if (it.value() == wordId) {
+            m_placed.erase(it);
+            m_selectedWord = -1;
+            emit changed();
+            return;
+        }
+    }
+}
+
+void LearningGame::gradePlacements()
+{
+    QList<qint64> wrongWords;
+    QList<qint64> wrongMeanings;
+    const auto placed = m_placed;
+    for (auto it = placed.cbegin(); it != placed.cend(); ++it) {
+        const qint64 meaningId = it.key();
+        const qint64 wordId = it.value();
+        ++m_attempts;
+        if (wordId == meaningId) {
+            ++m_streak;
+            ++m_correct;
+            m_lastPoints = 10 + (m_streak > 1 ? 5 * (m_streak - 1) : 0);
+            m_score += m_lastPoints;
+            WordStore::instance()->recordResult(wordId, true);
+            lockCard(&m_words, wordId, 0);
+            lockCard(&m_meanings, meaningId, m_lastPoints);
+            m_placed.remove(meaningId);
+        } else {
+            m_streak = 0;
+            m_lastPoints = 0;
+            WordStore::instance()->recordResult(wordId, false);
+            wrongWords << wordId;
+            wrongMeanings << meaningId;
+        }
+    }
+    int locked = 0;
+    for (const QVariant &value : m_words) {
+        if (value.toMap().value(QStringLiteral("locked")).toBool())
+            ++locked;
+    }
+    if (locked >= m_words.size() && !m_words.isEmpty())
+        m_roundComplete = true;
+    if (!wrongWords.isEmpty()) {
+        // Wrong words stay in their slots, marked, and can be dragged back or to another slot.
+        m_wrongWord = wrongWords.first();
+        m_wrongMeaning = wrongMeanings.first();
+        m_wrongWords = wrongWords;
+        m_wrongMeanings = wrongMeanings;
+        m_wrongFlash = true;
+    }
+    emit changed();
 }
 
 void LearningGame::evaluate(qint64 wordId, qint64 meaningId)
@@ -576,4 +786,22 @@ void LearningGame::nextRecallRound()
     m_recallActive = false;
     m_recallRevealed = false;
     startRecall();
+}
+
+QVariantList LearningGame::wrongMeaningIds() const
+{
+    QVariantList out;
+    if (!m_wrongFlash)
+        return out;
+    for (qint64 id : m_wrongMeanings) {
+        // Only slots that still hold the wrong word are marked.
+        if (m_placed.contains(id))
+            out << id;
+    }
+    return out;
+}
+
+QVariantList LearningGame::attemptHistory() const
+{
+    return WordStore::instance()->attemptHistory();
 }

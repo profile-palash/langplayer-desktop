@@ -9,6 +9,9 @@
 #include "translation.h"
 
 #include <QColor>
+#include <QByteArray>
+#include <QList>
+#include <QPair>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
@@ -23,6 +26,8 @@
 #include <memory>
 
 class MkvTap;
+class QNetworkAccessManager;
+class QNetworkReply;
 
 // One playback session: what is open, which subtitles are shown, the active cue, translation,
 // and the study tools (previous / repeat / next subtitle, auto-pause, subtitle delay).
@@ -178,6 +183,10 @@ private:
     void onPlayerSubText();
     void onTapCues(const QList<int> &tracks);
     void onLoadFailed(const QString &message);
+    // Online videos opened through mpv's yt-dlp hook: add YouTube-style auto-generated captions.
+    void maybeLoadAutoCaptions();
+    void fetchAutoCaption(int generation);
+    void onAutoCaptionFetched(QNetworkReply *reply, int generation, const QString &name);
     void autoPickSubtitle();
     void applySubtitle(const QString &key, bool announce);
     void refreshCues();
@@ -245,4 +254,11 @@ private:
     int m_contextCue = -1;
 
     void rememberSavedDetails();
+
+    QNetworkAccessManager *m_nam = nullptr;
+    QNetworkReply *m_autoCaptionReply = nullptr;
+    bool m_autoCaptionsChecked = false;
+    int m_autoCaptionGeneration = 0;
+    // Candidate caption downloads (URL, display name), best first.
+    QList<QPair<QString, QString>> m_autoCaptionCandidates;
 };

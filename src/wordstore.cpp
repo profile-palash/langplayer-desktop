@@ -1,6 +1,7 @@
 #include "wordstore.h"
 
 #include "apppaths.h"
+#include "appsettings.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -199,6 +200,8 @@ bool WordStore::ensureSchema()
         {"saved_at", "TEXT NOT NULL DEFAULT ''"},        {"correct_count", "INTEGER NOT NULL DEFAULT 0"},
         {"wrong_count", "INTEGER NOT NULL DEFAULT 0"},   {"consecutive_correct", "INTEGER NOT NULL DEFAULT 0"},
         {"status", "TEXT NOT NULL DEFAULT 'new'"},       {"context_key", "TEXT NOT NULL DEFAULT ''"},
+        {"translation", "TEXT NOT NULL DEFAULT ''"},     {"ipa", "TEXT NOT NULL DEFAULT ''"},
+        {"language", "TEXT NOT NULL DEFAULT ''"},
     };
     for (const auto &column : columns) {
         if (!ensureColumn(QString::fromLatin1(column.name), QString::fromLatin1(column.ddl))) {
@@ -208,6 +211,44 @@ bool WordStore::ensureSchema()
     }
     if (!foldCueColumns())
         return false;
+    // Words saved before the language column existed have no language. Give them the study
+    // language chosen now, once, so they keep showing under the default Learning filter.
+    // Rows are never removed here.
+    {
+        QSqlQuery done(m_db);
+        bool backfilled = false;
+        if (done.exec(QStringLiteral("SELECT value FROM schema_meta WHERE key = 'language_backfill'")))
+            backfilled = done.next();
+        if (!backfilled) {
+            QString lang = AppSettings::instance()->studyLang().trimmed();
+            if (lang.isEmpty())
+                lang = QStringLiteral("en");
+            QSqlQuery fill(m_db);
+            fill.prepare(QStringLiteral("UPDATE saved_words SET language = ? WHERE language = ''"));
+            fill.addBindValue(lang);
+            if (!fill.exec()) {
+                m_error = fill.lastError().text();
+                return false;
+            }
+            QSqlQuery mark(m_db);
+            mark.prepare(QStringLiteral("INSERT OR REPLACE INTO schema_meta(key, value) VALUES('language_backfill', ?)"));
+            mark.addBindValue(lang);
+            if (!mark.exec()) {
+                m_error = mark.lastError().text();
+                return false;
+            }
+        }
+    }
+    // Match-game answers with their time, for the Stats chart.
+    if (!q.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS match_attempts ("
+                               "id INTEGER PRIMARY KEY,"
+                               "at TEXT NOT NULL,"
+                               "word_key TEXT NOT NULL DEFAULT '',"
+                               "correct INTEGER NOT NULL DEFAULT 0,"
+                               "UNIQUE(at, word_key, correct))"))) {
+        m_error = q.lastError().text();
+        return false;
+    }
     if (!q.exec(QStringLiteral("CREATE UNIQUE INDEX IF NOT EXISTS saved_words_context_key "
                                "ON saved_words(context_key)"))) {
         m_error = q.lastError().text();
@@ -277,7 +318,8 @@ bool WordStore::foldCueColumns()
 }
 
 qint64 WordStore::save(const QString &word, const QStringList &cues, const QString &dictDefinition,
-                       const QString &aiDefinition)
+                       const QString &aiDefinition, const QString &translation, const QString &ipa,
+                       const QString &language)
 {
     if (!m_db.isOpen() && !openDatabase())
         return -1;
@@ -296,19 +338,29 @@ qint64 WordStore::save(const QString &word, const QStringList &cues, const QStri
         q.prepare(QStringLiteral("UPDATE saved_words SET word = ?, "
                                  "dict_definition = CASE WHEN ? != '' THEN ? ELSE dict_definition END, "
                                  "ai_context_definition = CASE WHEN ? != '' THEN ? ELSE ai_context_definition END, "
+                                 "translation = CASE WHEN ? != '' THEN ? ELSE translation END, "
+                                 "ipa = CASE WHEN ? != '' THEN ? ELSE ipa END, "
+                                 "language = CASE WHEN ? != '' THEN ? ELSE language END, "
                                  "saved_at = ? WHERE id = ?"));
         q.addBindValue(storedText(shown));
         q.addBindValue(storedText(dictDefinition));
         q.addBindValue(storedText(dictDefinition));
         q.addBindValue(storedText(aiDefinition));
         q.addBindValue(storedText(aiDefinition));
+        q.addBindValue(storedText(translation));
+        q.addBindValue(storedText(translation));
+        q.addBindValue(storedText(ipa));
+        q.addBindValue(storedText(ipa));
+        q.addBindValue(storedText(language.trimmed()));
+        q.addBindValue(storedText(language.trimmed()));
         q.addBindValue(now);
         q.addBindValue(existing);
     } else {
         q.prepare(
             QStringLiteral("INSERT INTO saved_words ("
-                           "word, word_norm, cues, dict_definition, ai_context_definition, saved_at, context_key) "
-                           "VALUES (?, ?, ?, ?, ?, ?, ?)"));
+                           "word, word_norm, cues, dict_definition, ai_context_definition, saved_at, context_key, "
+                           "translation, ipa, language) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
         q.addBindValue(storedText(shown));
         q.addBindValue(storedText(norm));
         q.addBindValue(packCues(lines));
@@ -316,6 +368,12 @@ qint64 WordStore::save(const QString &word, const QStringList &cues, const QStri
         q.addBindValue(storedText(aiDefinition));
         q.addBindValue(now);
         q.addBindValue(key);
+        q.addBindValue(storedText(translation));
+        q.addBindValue(storedText(ipa));
+        QString lang = language.trimmed();
+        if (lang.isEmpty())
+            lang = AppSettings::instance()->studyLang().trimmed();
+        q.addBindValue(storedText(lang));
     }
     if (!q.exec()) {
         m_error = q.lastError().text();
@@ -344,19 +402,26 @@ qint64 WordStore::findId(const QString &word, const QStringList &cues) const
     return q.value(0).toLongLong();
 }
 
-bool WordStore::updateDetails(qint64 id, const QString &dictDefinition, const QString &aiDefinition)
+bool WordStore::updateDetails(qint64 id, const QString &dictDefinition, const QString &aiDefinition,
+                              const QString &translation, const QString &ipa)
 {
     if (!m_db.isOpen() || id < 0)
         return false;
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral("UPDATE saved_words SET "
                              "dict_definition = CASE WHEN ? != '' THEN ? ELSE dict_definition END, "
-                             "ai_context_definition = CASE WHEN ? != '' THEN ? ELSE ai_context_definition END "
+                             "ai_context_definition = CASE WHEN ? != '' THEN ? ELSE ai_context_definition END, "
+                             "translation = CASE WHEN ? != '' THEN ? ELSE translation END, "
+                             "ipa = CASE WHEN ? != '' THEN ? ELSE ipa END "
                              "WHERE id = ?"));
     q.addBindValue(storedText(dictDefinition));
     q.addBindValue(storedText(dictDefinition));
     q.addBindValue(storedText(aiDefinition));
     q.addBindValue(storedText(aiDefinition));
+    q.addBindValue(storedText(translation));
+    q.addBindValue(storedText(translation));
+    q.addBindValue(storedText(ipa));
+    q.addBindValue(storedText(ipa));
     q.addBindValue(id);
     if (!q.exec()) {
         m_error = q.lastError().text();
@@ -373,7 +438,7 @@ bool WordStore::recordResult(qint64 id, bool correct)
         return false;
     QSqlQuery read(m_db);
     read.prepare(
-        QStringLiteral("SELECT correct_count, wrong_count, consecutive_correct, status FROM saved_words WHERE id = ?"));
+        QStringLiteral("SELECT correct_count, wrong_count, consecutive_correct, status, context_key FROM saved_words WHERE id = ?"));
     read.addBindValue(id);
     if (!read.exec() || !read.next())
         return false;
@@ -415,6 +480,14 @@ bool WordStore::recordResult(qint64 id, bool correct)
         emit errorChanged();
         return false;
     }
+    {
+        QSqlQuery log(m_db);
+        log.prepare(QStringLiteral("INSERT OR IGNORE INTO match_attempts (at, word_key, correct) VALUES (?, ?, ?)"));
+        log.addBindValue(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+        log.addBindValue(read.value(4).toString());
+        log.addBindValue(correct ? 1 : 0);
+        log.exec();
+    }
     emit wordsChanged();
     return true;
 }
@@ -451,6 +524,9 @@ WordStore::Row WordStore::rowFromQuery(QSqlQuery &query) const
     row.wrongCount = query.value(8).toInt();
     row.consecutiveCorrect = query.value(9).toInt();
     row.status = query.value(10).toString();
+    row.translation = query.value(11).toString();
+    row.ipa = query.value(12).toString();
+    row.language = query.value(13).toString();
     return row;
 }
 
@@ -462,7 +538,8 @@ QList<WordStore::Row> WordStore::rowsInRange(const QString &rangeKey) const
     QSqlQuery q(m_db);
     q.exec(QStringLiteral(
         "SELECT id, word, word_norm, cues, dict_definition, ai_context_definition, saved_at, "
-        "correct_count, wrong_count, consecutive_correct, status FROM saved_words ORDER BY saved_at DESC"));
+        "correct_count, wrong_count, consecutive_correct, status, translation, ipa, language "
+        "FROM saved_words ORDER BY saved_at DESC"));
     const QDateTime now = QDateTime::currentDateTime();
     while (q.next()) {
         Row row = rowFromQuery(q);
@@ -470,6 +547,19 @@ QList<WordStore::Row> WordStore::rowsInRange(const QString &rangeKey) const
             rows.append(row);
     }
     return rows;
+}
+
+QStringList WordStore::savedLanguages() const
+{
+    QStringList out;
+    if (!m_db.isOpen())
+        return out;
+    QSqlQuery q(m_db);
+    if (!q.exec(QStringLiteral("SELECT DISTINCT language FROM saved_words WHERE language != '' ORDER BY language")))
+        return out;
+    while (q.next())
+        out << q.value(0).toString();
+    return out;
 }
 
 QVariantMap WordStore::counts() const
@@ -544,4 +634,145 @@ bool WordStore::replaceDatabase(const QString &snapshotPath, QString *error)
     }
     emit wordsChanged();
     return true;
+}
+
+bool WordStore::mergeDatabase(const QString &otherPath, int *added, QString *error)
+{
+    if (added)
+        *added = 0;
+    if (!m_db.isOpen() && !openDatabase()) {
+        if (error)
+            *error = m_error;
+        return false;
+    }
+    if (!QFileInfo::exists(otherPath)) {
+        if (error)
+            *error = QStringLiteral("Backup database is missing");
+        return false;
+    }
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("ATTACH DATABASE ? AS other"));
+    q.addBindValue(otherPath);
+    if (!q.exec()) {
+        if (error)
+            *error = q.lastError().text();
+        return false;
+    }
+    const auto detach = [&] { QSqlQuery(m_db).exec(QStringLiteral("DETACH DATABASE other")); };
+    QStringList otherColumns;
+    {
+        QSqlQuery cols(m_db);
+        cols.exec(QStringLiteral("PRAGMA other.table_info(saved_words)"));
+        while (cols.next())
+            otherColumns << cols.value(1).toString();
+    }
+    if (!otherColumns.contains(QStringLiteral("context_key"))) {
+        detach();
+        if (error)
+            *error = QStringLiteral("That file is not a LangPlayer word database");
+        return false;
+    }
+    const QString translationExpr = otherColumns.contains(QStringLiteral("translation"))
+                                        ? QStringLiteral("o.translation") : QStringLiteral("''");
+    const QString ipaExpr = otherColumns.contains(QStringLiteral("ipa")) ? QStringLiteral("o.ipa") : QStringLiteral("''");
+    const QString languageExpr =
+        otherColumns.contains(QStringLiteral("language")) ? QStringLiteral("o.language") : QStringLiteral("''");
+    int inserted = 0;
+    m_db.transaction();
+    QSqlQuery ins(m_db);
+    const QString sql = QStringLiteral(
+        "INSERT OR IGNORE INTO saved_words (word, word_norm, cues, dict_definition, ai_context_definition, saved_at, "
+        "correct_count, wrong_count, consecutive_correct, status, context_key, translation, ipa, language) "
+        "SELECT o.word, o.word_norm, o.cues, o.dict_definition, o.ai_context_definition, o.saved_at, "
+        "o.correct_count, o.wrong_count, o.consecutive_correct, o.status, o.context_key, %1, %2, %3 "
+        "FROM other.saved_words o").arg(translationExpr, ipaExpr, languageExpr);
+    if (!ins.exec(sql)) {
+        m_db.rollback();
+        const QString message = ins.lastError().text();
+        detach();
+        if (error)
+            *error = message;
+        return false;
+    }
+    inserted = ins.numRowsAffected();
+    QSqlQuery merge(m_db);
+    const QString mergeSql = QStringLiteral(
+        "UPDATE saved_words SET "
+        "correct_count = MAX(correct_count, (SELECT o.correct_count FROM other.saved_words o WHERE o.context_key = saved_words.context_key)), "
+        "wrong_count = MAX(wrong_count, (SELECT o.wrong_count FROM other.saved_words o WHERE o.context_key = saved_words.context_key)), "
+        "consecutive_correct = MAX(consecutive_correct, (SELECT o.consecutive_correct FROM other.saved_words o WHERE o.context_key = saved_words.context_key)), "
+        "status = CASE "
+        "  WHEN status = 'mastered' OR (SELECT o.status FROM other.saved_words o WHERE o.context_key = saved_words.context_key) = 'mastered' THEN 'mastered' "
+        "  WHEN status = 'learning' OR (SELECT o.status FROM other.saved_words o WHERE o.context_key = saved_words.context_key) = 'learning' THEN 'learning' "
+        "  ELSE status END, "
+        "dict_definition = CASE WHEN dict_definition = '' THEN COALESCE((SELECT o.dict_definition FROM other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE dict_definition END, "
+        "ai_context_definition = CASE WHEN ai_context_definition = '' THEN COALESCE((SELECT o.ai_context_definition FROM other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE ai_context_definition END, "
+        "translation = CASE WHEN translation = '' THEN COALESCE((SELECT %1 FROM other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE translation END, "
+        "ipa = CASE WHEN ipa = '' THEN COALESCE((SELECT %2 FROM other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE ipa END, "
+        "language = CASE WHEN language = '' THEN COALESCE((SELECT %3 FROM other.saved_words o WHERE o.context_key = saved_words.context_key), '') ELSE language END "
+        "WHERE context_key IN (SELECT context_key FROM other.saved_words)").arg(translationExpr, ipaExpr, languageExpr);
+    if (!merge.exec(mergeSql)) {
+        m_db.rollback();
+        const QString message = merge.lastError().text();
+        detach();
+        if (error)
+            *error = message;
+        return false;
+    }
+    {
+        QSqlQuery has(m_db);
+        bool otherHasAttempts = false;
+        if (has.exec(QStringLiteral("SELECT 1 FROM other.sqlite_master WHERE type = 'table' AND name = 'match_attempts'")))
+            otherHasAttempts = has.next();
+        if (otherHasAttempts) {
+            QSqlQuery copy(m_db);
+            if (!copy.exec(QStringLiteral("INSERT OR IGNORE INTO match_attempts (at, word_key, correct) "
+                                          "SELECT at, word_key, correct FROM other.match_attempts"))) {
+                m_db.rollback();
+                const QString message = copy.lastError().text();
+                detach();
+                if (error)
+                    *error = message;
+                return false;
+            }
+        }
+    }
+    {
+        // Words from an older backup carry no language. Tag them with the study language now,
+        // the same rule used when this database was migrated.
+        QString lang = AppSettings::instance()->studyLang().trimmed();
+        if (lang.isEmpty())
+            lang = QStringLiteral("en");
+        QSqlQuery fill(m_db);
+        fill.prepare(QStringLiteral("UPDATE saved_words SET language = ? WHERE language = ''"));
+        fill.addBindValue(lang);
+        if (!fill.exec()) {
+            m_db.rollback();
+            const QString message = fill.lastError().text();
+            detach();
+            if (error)
+                *error = message;
+            return false;
+        }
+    }
+    m_db.commit();
+    detach();
+    if (added)
+        *added = inserted;
+    emit wordsChanged();
+    return true;
+}
+
+QVariantList WordStore::attemptHistory() const
+{
+    QVariantList out;
+    if (!m_db.isOpen())
+        return out;
+    QSqlQuery q(m_db);
+    if (!q.exec(QStringLiteral("SELECT at, correct FROM match_attempts ORDER BY at ASC")))
+        return out;
+    while (q.next())
+        out << QVariantMap{{QStringLiteral("at"), q.value(0).toString()},
+                           {QStringLiteral("correct"), q.value(1).toInt() != 0}};
+    return out;
 }

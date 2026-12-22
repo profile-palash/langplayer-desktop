@@ -34,9 +34,7 @@ Dialog {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: dialog.purpose === "backup"
-                  ? qsTr("You have to sign in with Google to back up to Drive. The same sign-in is used for Translation Free Channel 1 and Channel 2.")
-                  : qsTr("You have to sign in with Google to use this feature.")
+            text: qsTr("Sign in with Google to back up to Drive.")
         }
         Label {
             Layout.fillWidth: true

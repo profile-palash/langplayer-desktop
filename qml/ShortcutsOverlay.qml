@@ -30,7 +30,8 @@ Popup {
             ["V", qsTr("Show / hide subtitles")],
             ["Z / X", qsTr("Subtitles earlier / later")],
             ["L", qsTr("Next layout")],
-            [qsTr("Click a word"), qsTr("Dictionary, docked above the subtitle")]
+            [qsTr("Click a word"), qsTr("Dictionary, docked above the subtitle")],
+            ["G", qsTr("Save word (dictionary open)")]
         ] },
         { title: qsTr("App"), keys: [
             ["Ctrl+O", qsTr("Open file")],

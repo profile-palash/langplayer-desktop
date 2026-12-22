@@ -58,22 +58,26 @@ Item {
             spacing: 2
 
             IconButton {
+                baseColor: Theme.overlayText
                 iconName: bar.player.paused ? "play" : "pause"
                 iconSize: 26
                 tip: qsTr("Play / pause (Space)")
                 onClicked: bar.player.togglePause()
             }
             IconButton {
+                baseColor: Theme.overlayText
                 iconName: "previous"
                 tip: qsTr("Previous subtitle (A)")
                 onClicked: bar.session.stepSubtitle(-1)
             }
             IconButton {
+                baseColor: Theme.overlayText
                 iconName: "replay"
                 tip: qsTr("Repeat subtitle (S)")
                 onClicked: bar.session.repeatSubtitle()
             }
             IconButton {
+                baseColor: Theme.overlayText
                 iconName: "next"
                 tip: qsTr("Next subtitle (D)")
                 onClicked: bar.session.stepSubtitle(1)
@@ -89,6 +93,7 @@ Item {
             Item { Layout.fillWidth: true }
 
             IconButton {
+                baseColor: Theme.overlayText
                 iconName: "subtitles"
                 text: bar.session.subtitleKey === "off" ? qsTr("Off") : ""
                 active: bar.session.subtitleKey !== "off"
@@ -96,17 +101,20 @@ Item {
                 onClicked: subMenu.popup(this, 0, -subMenu.implicitHeight - 4)
             }
             IconButton {
+                baseColor: Theme.overlayText
                 iconName: "audio"
                 text: bar.session.audioOptions.length > 1 ? String(bar.session.audioOptions.length) : ""
                 tip: qsTr("Audio track (#)")
                 onClicked: audioMenu.popup(this, 0, -audioMenu.implicitHeight - 4)
             }
             IconButton {
+                baseColor: Theme.overlayText
                 text: bar.player.speed + "×"
                 tip: qsTr("Speed ([ and ], Backspace resets)")
                 onClicked: speedMenu.popup(this, 0, -speedMenu.implicitHeight - 4)
             }
             IconButton {
+                baseColor: Theme.overlayText
                 iconName: bar.player.muted || bar.player.volume === 0 ? "mute" : "volume"
                 tip: qsTr("Mute (M)")
                 onClicked: bar.player.muted = !bar.player.muted
@@ -127,6 +135,7 @@ Item {
                 ToolTip.text: qsTr("Volume %1% (9 and 0)").arg(Math.round(value))
             }
             IconButton {
+                baseColor: Theme.overlayText
                 iconName: bar.fullscreen ? "fullscreenExit" : "fullscreen"
                 tip: qsTr("Fullscreen (F)")
                 onClicked: bar.toggleFullscreenRequested()

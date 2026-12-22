@@ -84,18 +84,23 @@ bool GoogleAuth::signedIn() const
 
 QString GoogleAuth::clientId() const
 {
-    const QString env = qEnvironmentVariable("LANGPLAYER_GOOGLE_CLIENT_ID");
-    if (!env.isEmpty())
-        return env.trimmed();
-    return AppSettings::instance()->googleClientId().trimmed();
+    // LangPlayer's published Google Cloud "Desktop app" OAuth client. A client ID is public.
+    return QStringLiteral("98984485296-tg9kkbk2jbsmg983e0p46nnl0ob52bbu.apps.googleusercontent.com");
 }
+
+// The Desktop client secret is not stored in the source. CMake passes it at build time as
+// LANGPLAYER_GOOGLE_CLIENT_SECRET (see CMakeLists.txt); without it the macro is empty.
+#ifndef LANGPLAYER_GOOGLE_CLIENT_SECRET
+#define LANGPLAYER_GOOGLE_CLIENT_SECRET
+#endif
+#define LANGPLAYER_STRINGIFY_(x) #x
+#define LANGPLAYER_STRINGIFY(x) LANGPLAYER_STRINGIFY_(x)
 
 QString GoogleAuth::clientSecret() const
 {
-    const QString env = qEnvironmentVariable("LANGPLAYER_GOOGLE_CLIENT_SECRET");
-    if (!env.isEmpty())
-        return env.trimmed();
-    return AppSettings::instance()->googleClientSecret().trimmed();
+    // Google's token endpoint still requires the Desktop client secret, even with PKCE.
+    // For an installed app Google does not treat this value as confidential.
+    return QString::fromLatin1(LANGPLAYER_STRINGIFY(LANGPLAYER_GOOGLE_CLIENT_SECRET));
 }
 
 void GoogleAuth::reload()
@@ -110,7 +115,6 @@ void GoogleAuth::reload()
     }
     if (was != signedIn())
         emit signedInChanged();
-    emit clientChanged();
 }
 
 void GoogleAuth::setError(const QString &text)
@@ -175,12 +179,6 @@ void GoogleAuth::signIn()
 {
     if (m_busy)
         return;
-    if (clientId().isEmpty()) {
-        setError(tr("Add a Google OAuth desktop client ID in Settings → Google account, or set "
-                    "LANGPLAYER_GOOGLE_CLIENT_ID. In Google Cloud, create an OAuth client of type Desktop."));
-        emit signInFinished(false);
-        return;
-    }
     setError({});
     setBusy(true);
     m_verifier = randomToken(32);
@@ -259,8 +257,7 @@ void GoogleAuth::exchangeCode(const QString &code)
     form.addQueryItem(QStringLiteral("redirect_uri"), m_redirect);
     form.addQueryItem(QStringLiteral("grant_type"), QStringLiteral("authorization_code"));
     form.addQueryItem(QStringLiteral("code_verifier"), m_verifier);
-    if (!clientSecret().isEmpty())
-        form.addQueryItem(QStringLiteral("client_secret"), clientSecret());
+    form.addQueryItem(QStringLiteral("client_secret"), clientSecret());
     QNetworkRequest req{QUrl(QStringLiteral("https://oauth2.googleapis.com/token"))};
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
     QNetworkReply *reply = nam()->post(req, form.query(QUrl::FullyEncoded).toUtf8());
@@ -340,8 +337,7 @@ void GoogleAuth::refreshAccessToken(const std::function<void(const QString &, co
     form.addQueryItem(QStringLiteral("client_id"), clientId());
     form.addQueryItem(QStringLiteral("refresh_token"), refresh);
     form.addQueryItem(QStringLiteral("grant_type"), QStringLiteral("refresh_token"));
-    if (!clientSecret().isEmpty())
-        form.addQueryItem(QStringLiteral("client_secret"), clientSecret());
+    form.addQueryItem(QStringLiteral("client_secret"), clientSecret());
     QNetworkRequest req{QUrl(QStringLiteral("https://oauth2.googleapis.com/token"))};
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
     QNetworkReply *reply = nam()->post(req, form.query(QUrl::FullyEncoded).toUtf8());

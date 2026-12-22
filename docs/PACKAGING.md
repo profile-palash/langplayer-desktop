@@ -92,9 +92,9 @@ packaging/linux/flatpak.sh
 flatpak install --user build-flatpak/LangPlayer.flatpak
 ```
 
-A Google Cloud OAuth desktop client is not baked into the package. Add the client ID under
-Settings → Google account, or set `LANGPLAYER_GOOGLE_CLIENT_ID` (and optionally
-`LANGPLAYER_GOOGLE_CLIENT_SECRET`) in the environment. Publishing on Flathub still needs a review
+LangPlayer's Google Cloud OAuth desktop client ID is built into the app. Its client secret is not
+in the source; release builds compile it in from the LANGPLAYER_GOOGLE_CLIENT_SECRET Actions secret.
+There is no Settings field for either, and neither is written to the settings file. Publishing on Flathub still needs a review
 of this manifest; the app ID is `io.github.profile_palash.LangPlayer`.
 
 ## Windows

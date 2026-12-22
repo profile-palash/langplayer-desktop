@@ -37,6 +37,9 @@ public:
         QStringList cues; // exactly 5
         QString dictDefinition;
         QString aiContextDefinition;
+        QString translation;
+        QString ipa;
+        QString language; // study language code (Settings.studyLang) when the word was saved
         QString savedAt;
         int correctCount = 0;
         int wrongCount = 0;
@@ -57,10 +60,18 @@ public:
     bool openDatabase();
 
     // Insert or update. Returns the row id, or -1 on failure.
+    // language is the study language code of the word; empty leaves a stored language alone.
     qint64 save(const QString &word, const QStringList &cues, const QString &dictDefinition,
-                const QString &aiDefinition);
+                const QString &aiDefinition, const QString &translation = {}, const QString &ipa = {},
+                const QString &language = {});
+    // Study language codes that at least one saved word has, sorted.
+    QStringList savedLanguages() const;
     qint64 findId(const QString &word, const QStringList &cues) const;
-    bool updateDetails(qint64 id, const QString &dictDefinition, const QString &aiDefinition);
+    bool updateDetails(qint64 id, const QString &dictDefinition, const QString &aiDefinition,
+                       const QString &translation = {}, const QString &ipa = {});
+    // Adds every word from another LangPlayer word database that is not saved here yet, and
+    // keeps both copies of a word saved in the same dialogue. Never deletes local words.
+    bool mergeDatabase(const QString &otherPath, int *added, QString *error);
 
     // Status transitions, persisted:
     //   new      --first correct--> learning
@@ -71,6 +82,8 @@ public:
     //   mastered --correct--------> mastered    (counts keep increasing)
     //   mastered --wrong----------> learning    (the run is broken; 3 corrects are required again)
     bool recordResult(qint64 id, bool correct);
+    // Every recorded match answer: {at (UTC ISO), correct}.
+    QVariantList attemptHistory() const;
 
     QList<Row> rowsInRange(const QString &rangeKey) const; // day, week, month, quarter, all
     QVariantMap counts() const;

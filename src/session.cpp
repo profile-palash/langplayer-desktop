@@ -14,7 +14,15 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QTimer>
+#include <QUrl>
+#include <QUrlQuery>
 
 #include <algorithm>
 
@@ -65,6 +73,7 @@ Session::Session(QObject *parent)
     connect(settings, &AppSettings::studyLangChanged, this, resetTranslations);
     connect(settings, &AppSettings::nativeLangChanged, this, resetTranslations);
     connect(settings, &AppSettings::translationProviderChanged, this, resetTranslations);
+    connect(settings, &AppSettings::aiApisChanged, this, resetTranslations);
     connect(&m_openSubtitles, &OpenSubtitlesClient::subtitleReady, this,
             [this](const QString &name, const QString &text) { loadSubtitleData(name, text); });
     connect(&m_lookup, &WordLookup::changed, this, &Session::rememberSavedDetails);
@@ -158,6 +167,7 @@ void Session::setPlayer(MpvItem *player)
         connect(player, &MpvItem::fileLoaded, this, [this] {
             m_loaded = true;
             emit mediaChanged();
+            maybeLoadAutoCaptions();
         });
         connect(player, &MpvItem::volumeChanged, this, [this] {
             if (m_loaded)
@@ -251,6 +261,13 @@ void Session::close()
     m_subTracks.clear();
     m_audioTracks.clear();
     m_asr.cancel();
+    ++m_autoCaptionGeneration;
+    m_autoCaptionsChecked = false;
+    m_autoCaptionCandidates.clear();
+    if (m_autoCaptionReply) {
+        m_autoCaptionReply->abort();
+        m_autoCaptionReply = nullptr;
+    }
     m_external.clear();
     m_asrExternalIndex = -1;
     m_liveCues.clear();
@@ -575,6 +592,213 @@ bool Session::loadSubtitleData(const QString &name, const QString &text)
     m_external << ExternalSub{name, cues};
     selectSubtitle(QStringLiteral("file:%1").arg(m_external.size() - 1));
     return true;
+}
+
+
+// ── Auto-generated captions for online videos ───────────────────────────────
+//
+// mpv plays YouTube (and other sites) through its yt-dlp hook, which runs the yt-dlp installed on
+// the system. That hook asks yt-dlp for uploaded subtitles only (--write-srt, no --write-auto-subs),
+// so videos that only have auto-generated captions arrive with no subtitle track at all.
+// The hook keeps yt-dlp's JSON answer in a user-data property, and that JSON already lists the
+// auto-generated caption URLs, so they can be fetched without running yt-dlp again.
+
+namespace {
+
+
+QString captionBase(QString code)
+{
+    code = code.trimmed().toLower();
+    return code.section(u'-', 0, 0).section(u'_', 0, 0);
+}
+
+bool captionLangMatches(const QString &key, const QString &lang)
+{
+    if (lang.isEmpty())
+        return false;
+    if (Languages::sameLanguage(key, lang))
+        return true;
+    const QString a = captionBase(key);
+    const QString b = captionBase(lang);
+    return !a.isEmpty() && a == b;
+}
+
+// Download URLs for one caption language, SRT first (no word-timing markup), then VTT.
+QStringList captionUrls(const QJsonArray &formats)
+{
+    QStringList srt, vtt, srtTranslated, vttTranslated;
+    for (const QJsonValue &v : formats) {
+        const QJsonObject f = v.toObject();
+        const QString url = f.value(QStringLiteral("url")).toString();
+        if (url.isEmpty())
+            continue;
+        const QString ext = f.value(QStringLiteral("ext")).toString();
+        // yt-dlp lists machine-translated copies (tlang=...) of the captions next to the original
+        // track. YouTube often refuses those translated downloads (HTTP 429), so keep them last.
+        const bool translated = QUrlQuery(QUrl(url)).hasQueryItem(QStringLiteral("tlang"));
+        if (ext == u"srt")
+            (translated ? srtTranslated : srt) << url;
+        else if (ext == u"vtt")
+            (translated ? vttTranslated : vtt) << url;
+    }
+    // Later entries come from the clients yt-dlp trusts most; try them first.
+    for (QStringList *list : {&srt, &vtt, &srtTranslated, &vttTranslated})
+        std::reverse(list->begin(), list->end());
+    return srt + vtt + srtTranslated + vttTranslated;
+}
+
+} // namespace
+
+void Session::maybeLoadAutoCaptions()
+{
+    if (m_autoCaptionsChecked || !m_player || !m_hasMedia)
+        return;
+    const QUrl location(m_location);
+    if (location.scheme() != u"http" && location.scheme() != u"https")
+        return;
+    const QVariantMap result =
+        m_player->mpvProperty(QStringLiteral("user-data/mpv/ytdl/json-subprocess-result")).toMap();
+    const QByteArray json = result.value(QStringLiteral("stdout")).toString().toUtf8();
+    if (json.isEmpty())
+        return;
+    m_autoCaptionsChecked = true;
+
+    QJsonObject info = QJsonDocument::fromJson(json).object();
+    if (info.value(QStringLiteral("automatic_captions")).toObject().isEmpty()
+        && info.value(QStringLiteral("entries")).isArray()) {
+        const QJsonArray entries = info.value(QStringLiteral("entries")).toArray();
+        if (!entries.isEmpty())
+            info = entries.first().toObject();
+    }
+    const QJsonObject autos = info.value(QStringLiteral("automatic_captions")).toObject();
+    if (autos.isEmpty())
+        return;
+
+    const QString study = AppSettings::instance()->studyLang();
+    // An uploaded / embedded subtitle in the learning language wins over auto-generated ones.
+    for (const Track &t : std::as_const(m_subTracks)) {
+        if (t.isText && !t.forced && Languages::sameLanguage(t.lang, study))
+            return;
+    }
+
+    const QString videoLang = info.value(QStringLiteral("language")).toString();
+    QStringList studyKeys, origKeys, videoKeys;
+    for (auto it = autos.constBegin(); it != autos.constEnd(); ++it) {
+        const QString key = it.key();
+        if (captionLangMatches(key, study))
+            studyKeys << key;
+        if (key.endsWith(u"-orig"))
+            origKeys << key;
+        if (!videoLang.isEmpty() && captionLangMatches(key, videoLang) && !key.contains(u'-'))
+            videoKeys << key;
+    }
+    // Prefer the plain learning-language track, then its "original" variant, then translations into it.
+    std::sort(studyKeys.begin(), studyKeys.end(), [&](const QString &a, const QString &b) {
+        auto rank = [&](const QString &k) {
+            if (k.compare(study, Qt::CaseInsensitive) == 0 || captionBase(k) == k.toLower())
+                return k.endsWith(u"-orig") ? 1 : 0;
+            return k.endsWith(u"-orig") ? 2 : 3;
+        };
+        return rank(a) < rank(b);
+    });
+
+    QStringList chosen = studyKeys;
+    const bool studyAvailable = !studyKeys.isEmpty();
+    if (!studyAvailable) {
+        // Nothing in the learning language. Only fall back to the spoken language when the video
+        // has no subtitles at all; otherwise keep the uploaded track that was picked.
+        if (!m_subTracks.isEmpty())
+            return;
+        chosen = origKeys + videoKeys;
+        if (chosen.isEmpty())
+            chosen = autos.keys();
+    }
+
+    const int generation = m_autoCaptionGeneration;
+    m_autoCaptionCandidates.clear();
+    for (const QString &key : std::as_const(chosen)) {
+        const QString langName = Languages::displayName(captionBase(key));
+        const QString name = tr("Auto-generated (%1)").arg(langName);
+        int added = 0;
+        for (const QString &url : captionUrls(autos.value(key).toArray())) {
+            m_autoCaptionCandidates << qMakePair(url, name);
+            if (++added >= 3 || m_autoCaptionCandidates.size() >= 12)
+                break;
+        }
+        // Keep going through the other matching languages: if every download for the first one
+        // fails, the next language (for example the "original" variant) is tried.
+    }
+    if (m_autoCaptionCandidates.isEmpty())
+        return;
+    fetchAutoCaption(generation);
+}
+
+void Session::fetchAutoCaption(int generation)
+{
+    if (generation != m_autoCaptionGeneration || m_autoCaptionCandidates.isEmpty())
+        return;
+    if (!m_nam) {
+        m_nam = new QNetworkAccessManager(this);
+        m_nam->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
+    }
+    const auto candidate = m_autoCaptionCandidates.takeFirst();
+    QNetworkRequest req{QUrl(candidate.first)};
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setTransferTimeout(20000);
+    QNetworkReply *reply = m_nam->get(req);
+    m_autoCaptionReply = reply;
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, generation, name = candidate.second] { onAutoCaptionFetched(reply, generation, name); });
+}
+
+void Session::onAutoCaptionFetched(QNetworkReply *reply, int generation, const QString &name)
+{
+    reply->deleteLater();
+    if (m_autoCaptionReply == reply)
+        m_autoCaptionReply = nullptr;
+    if (generation != m_autoCaptionGeneration || !m_hasMedia)
+        return;
+    const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+    CueList cues = bytes.isEmpty() ? CueList() : Subtitles::parse(Subtitles::decode(bytes), name + QStringLiteral(".srt"));
+    if (cues.isEmpty()) {
+        fetchAutoCaption(generation); // try the next URL, if any
+        return;
+    }
+
+    // Auto-generated SRT keeps the previous line on screen while the next one appears, so cues
+    // overlap. Cut each cue where the next begins, and drop the repeats that leaves behind.
+    CueList cleaned;
+    for (int i = 0; i < cues.size(); ++i) {
+        Cue c = cues[i];
+        if (i + 1 < cues.size() && cues[i + 1].startMs > c.startMs && cues[i + 1].startMs < c.endMs)
+            c.endMs = cues[i + 1].startMs;
+        if (!cleaned.isEmpty() && cleaned.last().text == c.text && cleaned.last().endMs >= c.startMs) {
+            cleaned.last().endMs = std::max(cleaned.last().endMs, c.endMs);
+            continue;
+        }
+        if (c.endMs <= c.startMs)
+            continue;
+        cleaned << c;
+    }
+
+    const qint64 base = kExternalIdBase + qint64(m_external.size()) * 1000000;
+    for (int i = 0; i < cleaned.size(); ++i)
+        cleaned[i].id = base + i;
+    m_external << ExternalSub{name, cleaned};
+    const QString key = QStringLiteral("file:%1").arg(m_external.size() - 1);
+
+    // Show it unless the user chose a track, or the current track is already in the learning language.
+    bool currentIsStudy = false;
+    if (m_subKey.startsWith(u"mpv:")) {
+        if (const Track *t = findTrack(m_subKey.mid(4).toInt()))
+            currentIsStudy = Languages::sameLanguage(t->lang, AppSettings::instance()->studyLang());
+    } else if (m_subKey.startsWith(u"file:")) {
+        currentIsStudy = true;
+    }
+    if (!m_userPicked && !currentIsStudy)
+        applySubtitle(key, false);
+    else
+        emit tracksChanged();
 }
 
 // ── Cues ────────────────────────────────────────────────────────────────────
@@ -975,7 +1199,9 @@ void Session::saveCurrentWord()
     const QString word = m_lookup.word();
     if (word.trimmed().isEmpty())
         return;
-    m_savedId = WordStore::instance()->save(word, m_contextLines, m_lookup.definitionText(), m_context.text());
+    m_savedId = WordStore::instance()->save(word, m_contextLines, m_lookup.definitionText(), m_context.text(),
+                                            m_lookup.translation(), m_lookup.phonetic(),
+                                            AppSettings::instance()->studyLang());
     if (m_savedId < 0)
         return;
     if (!m_wordSaved) {
@@ -988,7 +1214,8 @@ void Session::rememberSavedDetails()
 {
     if (!m_wordSaved || m_savedId < 0)
         return;
-    WordStore::instance()->updateDetails(m_savedId, m_lookup.definitionText(), m_context.text());
+    WordStore::instance()->updateDetails(m_savedId, m_lookup.definitionText(), m_context.text(),
+                                         m_lookup.translation(), m_lookup.phonetic());
 }
 
 void Session::generateSubtitlesLocal(int audioTrackId)

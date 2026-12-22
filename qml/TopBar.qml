@@ -164,18 +164,6 @@ ToolBar {
                 onClicked: bar.translateRequested()
             }
             IconButton {
-                iconName: "signal"
-                tip: {
-                    const provider = Settings.translationProvider === "gtx" ? qsTr("Channel 1")
-                                     : Settings.translationProvider === "mymemory" ? qsTr("Channel 2")
-                                     : Settings.translationProvider
-                    return GoogleAuth.signedIn
-                           ? qsTr("%1 · %2").arg(provider).arg(GoogleAuth.email)
-                           : qsTr("%1 · not signed in").arg(provider)
-                }
-                onClicked: bar.settingsRequested()
-            }
-            IconButton {
                 iconName: "layout"
                 text: Settings.layout === "clean" ? qsTr("Clean") : Settings.layout === "study" ? qsTr("Study") : qsTr("Cinema")
                 tip: qsTr("Switch layout: Clean, Study, Cinema (L)")

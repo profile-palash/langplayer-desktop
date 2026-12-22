@@ -1,4 +1,5 @@
 #include "apppaths.h"
+#include "appsettings.h"
 #include "archive.h"
 #include "backup.h"
 #include "contextprompt.h"
@@ -9,6 +10,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
+#include <QHash>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QStandardPaths>
@@ -288,16 +290,21 @@ private slots:
 
         const qint64 id = game.words().first().toMap().value(QStringLiteral("id")).toLongLong();
         game.dropWord(id, id);
-        QCOMPARE(game.score(), 10);
-        QCOMPARE(game.streak(), 1);
-        QCOMPARE(game.pairedCount(), 1);
-        QCOMPARE(game.attempts(), 1);
+        // Answers are only checked once every word has been placed.
+        QCOMPARE(game.score(), 0);
+        QCOMPARE(game.pairedCount(), 0);
+        QCOMPARE(game.attempts(), 0);
+        QVERIFY(game.words().first().toMap().value(QStringLiteral("placed")).toBool());
+        // Drag it back to the tiles.
+        game.unplaceWord(id);
+        QVERIFY(!game.words().first().toMap().value(QStringLiteral("placed")).toBool());
+        game.dropWord(id, id);
 
         qint64 otherWord = -1;
         qint64 otherMeaning = -1;
         for (const QVariant &value : game.words()) {
             const QVariantMap map = value.toMap();
-            if (!map.value(QStringLiteral("locked")).toBool()) {
+            if (!map.value(QStringLiteral("locked")).toBool() && !map.value(QStringLiteral("placed")).toBool()) {
                 otherWord = map.value(QStringLiteral("id")).toLongLong();
                 break;
             }
@@ -305,7 +312,7 @@ private slots:
         for (const QVariant &value : game.meanings()) {
             const QVariantMap map = value.toMap();
             const qint64 meaningId = map.value(QStringLiteral("id")).toLongLong();
-            if (!map.value(QStringLiteral("locked")).toBool() && meaningId != otherWord) {
+            if (!map.value(QStringLiteral("locked")).toBool() && meaningId != otherWord && meaningId != id) {
                 otherMeaning = meaningId;
                 break;
             }
@@ -313,9 +320,32 @@ private slots:
         QVERIFY(otherWord >= 0);
         QVERIFY(otherMeaning >= 0);
         game.dropWord(otherWord, otherMeaning);
-        QCOMPARE(game.streak(), 0);
-        QCOMPARE(game.pairedCount(), 1);
-        QCOMPARE(game.attempts(), 2);
+        QCOMPARE(game.attempts(), 0);
+        // Place the two remaining words, each in the other's slot is avoided: match them correctly.
+        QList<qint64> rest;
+        for (const QVariant &value : game.words()) {
+            const QVariantMap map = value.toMap();
+            const qint64 wordId = map.value(QStringLiteral("id")).toLongLong();
+            if (!map.value(QStringLiteral("placed")).toBool())
+                rest << wordId;
+        }
+        QCOMPARE(rest.size(), 2);
+        // Each remaining word goes to an empty slot; the last one fills the round and checks it.
+        QList<qint64> empty;
+        for (const QVariant &value : game.meanings()) {
+            const QVariantMap map = value.toMap();
+            if (map.value(QStringLiteral("placedWordId")).toLongLong() < 0)
+                empty << map.value(QStringLiteral("id")).toLongLong();
+        }
+        QCOMPARE(empty.size(), 2);
+        game.dropWord(rest.at(0), empty.at(0));
+        QCOMPARE(game.attempts(), 0);
+        game.dropWord(rest.at(1), empty.at(1));
+        // Last placement checks everything.
+        // The deliberately wrong placement is marked wrong; correct ones are locked.
+        QCOMPARE(game.attempts(), 4);
+        QVERIFY(game.pairedCount() >= 1);
+        QVERIFY(game.pairedCount() <= 3);
         int wrong = -1;
         for (const WordStore::Row &row : store->rowsInRange(QStringLiteral("all"))) {
             if (row.id == otherWord)
@@ -323,6 +353,7 @@ private slots:
         }
         QCOMPARE(wrong, 1);
 
+        const int scoreBeforeRecall = game.score();
         game.startRecall();
         QVERIFY(game.recallActive());
         QCOMPARE(game.recallCount(), 4);
@@ -340,10 +371,183 @@ private slots:
         game.pickRecall(correctIndex);
         game.confirmRecall();
         QVERIFY(game.recallRevealed());
-        QCOMPARE(game.score(), 10);
+        // The match round before this scores a random number of points (placements are shuffled),
+        // and recall answers do not change the score, so the score stays what the match round made.
+        QCOMPARE(game.score(), scoreBeforeRecall);
         QTRY_VERIFY(game.recallIndex() == 1);
         QCOMPARE(game.recallPick(), -1);
     }
+
+
+    void savedWordsKeepTheirStudyLanguage()
+    {
+        WordStore *store = WordStore::instance();
+        AppSettings::instance()->setStudyLang(QStringLiteral("en"));
+        const QStringList a{QString(), QString(), QStringLiteral("hola"), QString(), QString()};
+        const QStringList b{QString(), QString(), QStringLiteral("hello"), QString(), QString()};
+        QVERIFY(store->save(QStringLiteral("hola"), a, QStringLiteral("hi"), {}, {}, {}, QStringLiteral("es")) >= 0);
+        QVERIFY(store->save(QStringLiteral("hello"), b, QStringLiteral("greeting"), {}) >= 0);
+        QHash<QString, QString> langs;
+        for (const WordStore::Row &row : store->rowsInRange(QStringLiteral("all")))
+            langs.insert(row.word, row.language);
+        QCOMPARE(langs.value(QStringLiteral("hola")), QStringLiteral("es"));
+        QCOMPARE(langs.value(QStringLiteral("hello")), QStringLiteral("en"));
+
+        LearningGame game;
+        QCOMPARE(game.languageFilter(), QStringLiteral("en"));
+        QCOMPARE(game.library().size(), 1);
+        QCOMPARE(game.library().first().toMap().value(QStringLiteral("word")).toString(), QStringLiteral("hello"));
+        QCOMPARE(game.totalSaved(), 1);
+
+        game.setLanguageFilter(QStringLiteral("es"));
+        QCOMPARE(game.library().size(), 1);
+        QCOMPARE(game.library().first().toMap().value(QStringLiteral("word")).toString(), QStringLiteral("hola"));
+
+        game.setLanguageFilter(QStringLiteral("all"));
+        QCOMPARE(game.library().size(), 2);
+
+        // Changing the learning language moves the default filter to it.
+        AppSettings::instance()->setStudyLang(QStringLiteral("es"));
+        QCOMPARE(game.languageFilter(), QStringLiteral("es"));
+        QCOMPARE(game.library().size(), 1);
+        QCOMPARE(game.library().first().toMap().value(QStringLiteral("word")).toString(), QStringLiteral("hola"));
+        AppSettings::instance()->setStudyLang(QStringLiteral("en"));
+        QCOMPARE(game.languageFilter(), QStringLiteral("en"));
+    }
+
+    void oldWordsWithoutLanguageGetTheCurrentStudyLanguage()
+    {
+        WordStore *store = WordStore::instance();
+        store->closeDatabase();
+        const QString path = AppPaths::wordsDatabasePath();
+        QFile::remove(path);
+        AppSettings::instance()->setStudyLang(QStringLiteral("fr"));
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("legacy-lang"));
+            db.setDatabaseName(path);
+            QVERIFY(db.open());
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE saved_words ("
+                                          "id INTEGER PRIMARY KEY, word TEXT NOT NULL, word_norm TEXT NOT NULL,"
+                                          "cues TEXT NOT NULL DEFAULT '[]', dict_definition TEXT NOT NULL DEFAULT '',"
+                                          "ai_context_definition TEXT NOT NULL DEFAULT '', saved_at TEXT NOT NULL,"
+                                          "correct_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0,"
+                                          "consecutive_correct INTEGER NOT NULL DEFAULT 0,"
+                                          "status TEXT NOT NULL DEFAULT 'new', context_key TEXT NOT NULL DEFAULT '')")));
+            for (const QString &word : {QStringLiteral("un"), QStringLiteral("deux")}) {
+                const QStringList cues{QString(), QString(), word, QString(), QString()};
+                QVERIFY(q.prepare(QStringLiteral("INSERT INTO saved_words (word, word_norm, cues, saved_at, context_key) "
+                                                 "VALUES (?, ?, '[]', '2026-12-19T00:00:00.000Z', ?)")));
+                q.addBindValue(word);
+                q.addBindValue(word);
+                q.addBindValue(WordStore::contextKey(word, cues));
+                QVERIFY(q.exec());
+            }
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("legacy-lang"));
+
+        QVERIFY(store->openDatabase());
+        auto rows = store->rowsInRange(QStringLiteral("all"));
+        QCOMPARE(rows.size(), 2);
+        for (const WordStore::Row &row : rows)
+            QCOMPARE(row.language, QStringLiteral("fr"));
+
+        // The backfill runs once: a later change of study language leaves old words where they are.
+        AppSettings::instance()->setStudyLang(QStringLiteral("de"));
+        store->closeDatabase();
+        QVERIFY(store->openDatabase());
+        rows = store->rowsInRange(QStringLiteral("all"));
+        QCOMPARE(rows.size(), 2);
+        for (const WordStore::Row &row : rows)
+            QCOMPARE(row.language, QStringLiteral("fr"));
+        AppSettings::instance()->setStudyLang(QStringLiteral("en"));
+    }
+
+    void mergeKeepsLanguagesAndTagsOldBackups()
+    {
+        WordStore *store = WordStore::instance();
+        AppSettings::instance()->setStudyLang(QStringLiteral("en"));
+        const QStringList cues{QString(), QString(), QStringLiteral("local"), QString(), QString()};
+        QVERIFY(store->save(QStringLiteral("local"), cues, QStringLiteral("d"), {}, {}, {}, QStringLiteral("en")) >= 0);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString other = dir.filePath(QStringLiteral("other.sqlite"));
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("merge-lang"));
+            db.setDatabaseName(other);
+            QVERIFY(db.open());
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE saved_words ("
+                                          "id INTEGER PRIMARY KEY, word TEXT NOT NULL, word_norm TEXT NOT NULL,"
+                                          "cues TEXT NOT NULL DEFAULT '[]', dict_definition TEXT NOT NULL DEFAULT '',"
+                                          "ai_context_definition TEXT NOT NULL DEFAULT '', saved_at TEXT NOT NULL,"
+                                          "correct_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0,"
+                                          "consecutive_correct INTEGER NOT NULL DEFAULT 0,"
+                                          "status TEXT NOT NULL DEFAULT 'new', context_key TEXT NOT NULL DEFAULT '',"
+                                          "language TEXT NOT NULL DEFAULT '')")));
+            const QStringList esCues{QString(), QString(), QStringLiteral("gato"), QString(), QString()};
+            QVERIFY(q.prepare(QStringLiteral("INSERT INTO saved_words (word, word_norm, saved_at, context_key, language) "
+                                             "VALUES ('gato', 'gato', '2026-12-19T00:00:00.000Z', ?, 'es')")));
+            q.addBindValue(WordStore::contextKey(QStringLiteral("gato"), esCues));
+            QVERIFY(q.exec());
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("merge-lang"));
+        QString error;
+        int added = 0;
+        QVERIFY2(store->mergeDatabase(other, &added, &error), qPrintable(error));
+        QCOMPARE(added, 1);
+
+        const QString older = dir.filePath(QStringLiteral("older.sqlite"));
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("merge-old"));
+            db.setDatabaseName(older);
+            QVERIFY(db.open());
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QStringLiteral("CREATE TABLE saved_words ("
+                                          "id INTEGER PRIMARY KEY, word TEXT NOT NULL, word_norm TEXT NOT NULL,"
+                                          "cues TEXT NOT NULL DEFAULT '[]', dict_definition TEXT NOT NULL DEFAULT '',"
+                                          "ai_context_definition TEXT NOT NULL DEFAULT '', saved_at TEXT NOT NULL,"
+                                          "correct_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0,"
+                                          "consecutive_correct INTEGER NOT NULL DEFAULT 0,"
+                                          "status TEXT NOT NULL DEFAULT 'new', context_key TEXT NOT NULL DEFAULT '')")));
+            const QStringList oldCues{QString(), QString(), QStringLiteral("old"), QString(), QString()};
+            QVERIFY(q.prepare(QStringLiteral("INSERT INTO saved_words (word, word_norm, saved_at, context_key) "
+                                             "VALUES ('old', 'old', '2026-12-19T00:00:00.000Z', ?)")));
+            q.addBindValue(WordStore::contextKey(QStringLiteral("old"), oldCues));
+            QVERIFY(q.exec());
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("merge-old"));
+        QVERIFY2(store->mergeDatabase(older, &added, &error), qPrintable(error));
+        QCOMPARE(added, 1);
+
+        QHash<QString, QString> langs;
+        for (const WordStore::Row &row : store->rowsInRange(QStringLiteral("all")))
+            langs.insert(row.word, row.language);
+        QCOMPARE(langs.size(), 3);
+        QCOMPARE(langs.value(QStringLiteral("local")), QStringLiteral("en"));
+        QCOMPARE(langs.value(QStringLiteral("gato")), QStringLiteral("es"));
+        QCOMPARE(langs.value(QStringLiteral("old")), QStringLiteral("en"));
+
+        // A backup snapshot carries the language column.
+        const QString snap = dir.filePath(QStringLiteral("snap.sqlite"));
+        QVERIFY2(store->backupTo(snap, &error), qPrintable(error));
+        {
+            QSqlDatabase snapDb = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("snap-lang"));
+            snapDb.setDatabaseName(snap);
+            QVERIFY(snapDb.open());
+            QSqlQuery sq(snapDb);
+            QVERIFY(sq.exec(QStringLiteral("SELECT language FROM saved_words WHERE word = 'gato'")));
+            QVERIFY(sq.next());
+            QCOMPARE(sq.value(0).toString(), QStringLiteral("es"));
+            snapDb.close();
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("snap-lang"));
+    }
+
 
     void vacuumBackupReplaces()
     {

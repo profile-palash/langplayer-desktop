@@ -96,6 +96,7 @@ Press <kbd>?</kbd> or <kbd>F1</kbd> in the app to see this list.
 | <kbd>Z</kbd> / <kbd>X</kbd> | Subtitles 0.1 s earlier / later |
 | <kbd>L</kbd> | Next layout |
 | Click a word | Translation and dictionary |
+| <kbd>G</kbd> | Save the word (while the dictionary card is open) |
 
 ### App
 
@@ -175,7 +176,8 @@ Open them with <kbd>Ctrl</kbd>+<kbd>,</kbd> or the gear button.
 
 | Setting | What it does |
 |---|---|
-| Provider, API key, Base URL, Model | The translation service, see above |
+| Provider | The translation service, see above. DeepL, Gemini and OpenAI-compatible use what is saved under AI APIs |
+| AI APIs | API keys for DeepL and Google Gemini, and the API key, base URL and model for an OpenAI-compatible service. Translation and Context AI pick from these |
 | Text size | Size of the subtitle text in every layout |
 | Delay | The current subtitle delay (<kbd>Z</kbd>/<kbd>X</kbd>), with a reset button |
 | Hardware decoding | *Automatic (safe)* uses the GPU when it is known to work well; *Automatic (any)* tries harder; *Off* decodes on the CPU |

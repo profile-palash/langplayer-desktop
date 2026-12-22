@@ -16,6 +16,11 @@ class LearningGame : public QObject
     QML_ELEMENT
     Q_PROPERTY(QString range READ range WRITE setRange NOTIFY changed)
     Q_PROPERTY(QString meaningSource READ meaningSource WRITE setMeaningSource NOTIFY changed)
+    // Language filter of the Learning screen. Starts as the current study language and goes
+    // back to it whenever the study language changes. "all" shows every language.
+    Q_PROPERTY(QString languageFilter READ languageFilter WRITE setLanguageFilter NOTIFY changed)
+    // [{ code, name }] : the study language, other languages that have saved words, All languages.
+    Q_PROPERTY(QVariantList languageChoices READ languageChoices NOTIFY changed)
     Q_PROPERTY(int poolCount READ poolCount NOTIFY changed)
     Q_PROPERTY(int totalSaved READ totalSaved NOTIFY changed)
     Q_PROPERTY(int countNew READ countNew NOTIFY changed)
@@ -38,8 +43,10 @@ class LearningGame : public QObject
     Q_PROPERTY(bool wrongFlash READ wrongFlash NOTIFY changed)
     Q_PROPERTY(qint64 wrongWordId READ wrongWordId NOTIFY changed)
     Q_PROPERTY(qint64 wrongMeaningId READ wrongMeaningId NOTIFY changed)
+    Q_PROPERTY(QVariantList wrongMeaningIds READ wrongMeaningIds NOTIFY changed)
     Q_PROPERTY(int lastPoints READ lastPoints NOTIFY changed)
     Q_PROPERTY(QVariantList library READ library NOTIFY changed)
+    Q_PROPERTY(QVariantList attemptHistory READ attemptHistory NOTIFY changed)
     Q_PROPERTY(bool recallActive READ recallActive NOTIFY changed)
     Q_PROPERTY(bool recallComplete READ recallComplete NOTIFY changed)
     Q_PROPERTY(bool recallRevealed READ recallRevealed NOTIFY changed)
@@ -56,6 +63,9 @@ public:
     void setRange(const QString &range);
     QString meaningSource() const { return m_meaningSource; }
     void setMeaningSource(const QString &source);
+    QString languageFilter() const { return m_languageFilter; }
+    void setLanguageFilter(const QString &language);
+    QVariantList languageChoices() const;
 
     int poolCount() const { return m_pool; }
     int totalSaved() const { return m_total; }
@@ -73,14 +83,16 @@ public:
     int streak() const { return m_streak; }
     int attempts() const { return m_attempts; }
     double accuracy() const;
-    QVariantList words() const { return m_words; }
-    QVariantList meanings() const { return m_meanings; }
+    QVariantList words() const;
+    QVariantList meanings() const;
     qint64 selectedWordId() const { return m_selectedWord; }
     bool wrongFlash() const { return m_wrongFlash; }
     qint64 wrongWordId() const { return m_wrongWord; }
     qint64 wrongMeaningId() const { return m_wrongMeaning; }
+    QVariantList wrongMeaningIds() const;
     int lastPoints() const { return m_lastPoints; }
     QVariantList library() const { return m_library; }
+    QVariantList attemptHistory() const;
 
     bool recallActive() const { return m_recallActive; }
     bool recallComplete() const { return m_recallComplete; }
@@ -97,6 +109,8 @@ public:
     Q_INVOKABLE void selectWord(qint64 id);
     Q_INVOKABLE void selectMeaning(qint64 id);
     Q_INVOKABLE void dropWord(qint64 wordId, qint64 meaningId);
+    // Take a placed word out of its slot, back to the word tiles.
+    Q_INVOKABLE void unplaceWord(qint64 wordId);
     Q_INVOKABLE void startRecall();
     Q_INVOKABLE void pickRecall(int index);
     Q_INVOKABLE void confirmRecall();
@@ -113,12 +127,19 @@ private:
     void clearRecall();
     void deal(const QList<qint64> &avoid);
     void evaluate(qint64 wordId, qint64 meaningId);
+    void placeWord(qint64 wordId, qint64 meaningId);
+    void gradePlacements();
+    // meaning id -> word id placed in that slot but not yet checked
+    QHash<qint64, qint64> m_placed;
     void buildChoices();
     QList<WordStore::Row> eligibleRows(const QString &mode) const;
+    QList<WordStore::Row> languageRows(const QString &rangeKey) const;
+    bool inLanguage(const WordStore::Row &row) const;
     QVariantMap toVariant(const WordStore::Row &row) const;
 
-    QString m_range = QStringLiteral("all");
+    QString m_range = QStringLiteral("week");
     QString m_meaningSource = QStringLiteral("mixed");
+    QString m_languageFilter;
     int m_pool = 0;
     int m_total = 0;
     int m_new = 0;
@@ -138,6 +159,8 @@ private:
     qint64 m_selectedWord = -1;
     qint64 m_wrongWord = -1;
     qint64 m_wrongMeaning = -1;
+    QList<qint64> m_wrongWords;
+    QList<qint64> m_wrongMeanings;
     QVariantList m_words;
     QVariantList m_meanings;
     QVariantList m_library;

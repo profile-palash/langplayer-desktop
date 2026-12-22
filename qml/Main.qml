@@ -16,7 +16,7 @@ ApplicationWindow {
     title: appSession.hasMedia ? qsTr("%1 — LangPlayer").arg(appSession.mediaName) : "LangPlayer"
     color: Theme.bg
 
-    Material.theme: Material.Dark
+    Material.theme: Theme.dark ? Material.Dark : Material.Light
     Material.accent: Theme.cyan
     Material.primary: Theme.panel
     Material.background: Theme.panel
@@ -100,26 +100,13 @@ ApplicationWindow {
             dictionary.openAt(word, scenePos, cueIndex === undefined ? -1 : cueIndex)
     }
 
-    function freeChannelNeedsSignIn() {
-        const provider = Settings.translationProvider
-        return (provider === "gtx" || provider === "mymemory") && !GoogleAuth.signedIn
-    }
-
     function toggleTranslate() {
-        if (!appSession.translateEnabled && freeChannelNeedsSignIn()) {
-            signInDialog.ask("translate", Settings.translationProvider)
-            return
-        }
         appSession.translateEnabled = !appSession.translateEnabled
         playerView.showOsd(appSession.translateEnabled ? qsTr("Translation on") : qsTr("Translation off"))
     }
 
     function applySignIn(purpose, key) {
-        if (purpose === "provider" && key.length > 0)
-            Settings.translationProvider = key
-        else if (purpose === "translate")
-            appSession.translateEnabled = true
-        else if (purpose === "backup-schedule" && key.length > 0)
+        if (purpose === "backup-schedule" && key.length > 0)
             Settings.backupSchedule = key
         else if (purpose === "backup")
             BackupService.backupNow()
