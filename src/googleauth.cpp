@@ -6,6 +6,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -17,6 +18,48 @@
 #include <QTcpSocket>
 #include <QUrl>
 #include <QUrlQuery>
+
+namespace GoogleApi {
+
+QString errorMessage(int httpStatus, const QByteArray &body, const QString &fallback)
+{
+    const QJsonObject root = QJsonDocument::fromJson(body).object();
+    QString message;
+    QString reason;
+    const QJsonValue error = root.value(QStringLiteral("error"));
+    if (error.isObject()) {
+        // Drive API: {"error": {"code": 401, "message": "...", "errors": [{"reason": "authError"}]}}
+        const QJsonObject obj = error.toObject();
+        message = obj.value(QStringLiteral("message")).toString();
+        const QJsonArray errors = obj.value(QStringLiteral("errors")).toArray();
+        if (!errors.isEmpty())
+            reason = errors.first().toObject().value(QStringLiteral("reason")).toString();
+        if (reason.isEmpty())
+            reason = obj.value(QStringLiteral("status")).toString();
+    } else if (error.isString()) {
+        // OAuth token endpoint: {"error": "invalid_grant", "error_description": "..."}
+        reason = error.toString();
+        message = root.value(QStringLiteral("error_description")).toString();
+    }
+    if (message.isEmpty())
+        message = fallback;
+    QString detail;
+    if (httpStatus > 0)
+        detail = QStringLiteral("HTTP %1").arg(httpStatus);
+    if (!reason.isEmpty())
+        detail += (detail.isEmpty() ? QString() : QStringLiteral(", ")) + reason;
+    if (detail.isEmpty())
+        return message;
+    return QStringLiteral("Google request failed (%1): %2").arg(detail, message);
+}
+
+bool isInvalidGrant(const QByteArray &body)
+{
+    return QJsonDocument::fromJson(body).object().value(QStringLiteral("error")).toString() ==
+           QStringLiteral("invalid_grant");
+}
+
+} // namespace GoogleApi
 
 namespace {
 GoogleAuth *g_instance = nullptr;
@@ -260,13 +303,15 @@ void GoogleAuth::exchangeCode(const QString &code)
     form.addQueryItem(QStringLiteral("client_secret"), clientSecret());
     QNetworkRequest req{QUrl(QStringLiteral("https://oauth2.googleapis.com/token"))};
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+    req.setTransferTimeout(30000);
     QNetworkReply *reply = nam()->post(req, form.query(QUrl::FullyEncoded).toUtf8());
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
-        const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
+        const QByteArray body = reply->readAll();
+        const QJsonObject obj = QJsonDocument::fromJson(body).object();
         if (reply->error() != QNetworkReply::NoError) {
-            const QString message = obj.value(QStringLiteral("error_description")).toString();
-            fail(message.isEmpty() ? reply->errorString() : message);
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            fail(GoogleApi::errorMessage(status, body, reply->errorString()));
             return;
         }
         const QString access = obj.value(QStringLiteral("access_token")).toString();
@@ -277,6 +322,13 @@ void GoogleAuth::exchangeCode(const QString &code)
         }
         if (!refresh.isEmpty())
             AppSettings::instance()->setGoogleRefreshToken(refresh);
+        else if (AppSettings::instance()->googleRefreshToken().isEmpty()) {
+            // Without a refresh token the sign-in would look successful but every backup
+            // call would quietly do nothing, so fail loudly instead.
+            fail(tr("Google did not return a refresh token, so backups cannot stay signed in. "
+                    "Please sign in again."));
+            return;
+        }
         fetchEmail(access, AppSettings::instance()->googleRefreshToken(),
                    obj.value(QStringLiteral("expires_in")).toInt());
     });
@@ -287,12 +339,15 @@ void GoogleAuth::fetchEmail(const QString &accessToken, const QString &refreshTo
     Q_UNUSED(refreshToken);
     QNetworkRequest req{QUrl(QStringLiteral("https://openidconnect.googleapis.com/v1/userinfo"))};
     req.setRawHeader("Authorization", "Bearer " + accessToken.toUtf8());
+    req.setTransferTimeout(30000);
     QNetworkReply *reply = nam()->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply, accessToken, expiresIn] {
         reply->deleteLater();
-        const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
+        const QByteArray body = reply->readAll();
+        const QJsonObject obj = QJsonDocument::fromJson(body).object();
         if (reply->error() != QNetworkReply::NoError) {
-            fail(reply->errorString());
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            fail(GoogleApi::errorMessage(status, body, reply->errorString()));
             return;
         }
         if (obj.contains(QStringLiteral("email_verified")) && !obj.value(QStringLiteral("email_verified")).toBool()) {
@@ -313,12 +368,21 @@ void GoogleAuth::fetchEmail(const QString &accessToken, const QString &refreshTo
     });
 }
 
-void GoogleAuth::withAccessToken(const std::function<void(const QString &, const QString &)> &callback)
+void GoogleAuth::invalidateAccessToken()
+{
+    m_accessToken.clear();
+    m_accessExpiryMs = 0;
+}
+
+void GoogleAuth::withAccessToken(const std::function<void(const QString &, const QString &)> &callback,
+                                 bool forceRefresh)
 {
     if (!signedIn()) {
         callback({}, tr("Sign in with Google first."));
         return;
     }
+    if (forceRefresh)
+        invalidateAccessToken();
     if (!m_accessToken.isEmpty() && QDateTime::currentMSecsSinceEpoch() < m_accessExpiryMs) {
         callback(m_accessToken, {});
         return;
@@ -340,13 +404,29 @@ void GoogleAuth::refreshAccessToken(const std::function<void(const QString &, co
     form.addQueryItem(QStringLiteral("client_secret"), clientSecret());
     QNetworkRequest req{QUrl(QStringLiteral("https://oauth2.googleapis.com/token"))};
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+    req.setTransferTimeout(30000);
     QNetworkReply *reply = nam()->post(req, form.query(QUrl::FullyEncoded).toUtf8());
     connect(reply, &QNetworkReply::finished, this, [this, reply, callback] {
         reply->deleteLater();
-        const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
+        const QByteArray body = reply->readAll();
+        const QJsonObject obj = QJsonDocument::fromJson(body).object();
         if (reply->error() != QNetworkReply::NoError) {
-            const QString message = obj.value(QStringLiteral("error_description")).toString();
-            callback({}, message.isEmpty() ? reply->errorString() : message);
+            if (GoogleApi::isInvalidGrant(body)) {
+                // The stored refresh token is dead (revoked or expired). Clear the stored
+                // sign-in so the UI honestly shows "Not signed in" and asks for a fresh
+                // sign-in, instead of every backup call failing silently. Other settings
+                // are untouched.
+                invalidateAccessToken();
+                AppSettings::instance()->setGoogleRefreshToken({});
+                AppSettings::instance()->setGoogleEmail({});
+                m_email.clear();
+                emit emailChanged();
+                emit signedInChanged();
+                callback({}, tr("Google sign-in has expired. Sign in with Google again."));
+                return;
+            }
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            callback({}, GoogleApi::errorMessage(status, body, reply->errorString()));
             return;
         }
         m_accessToken = obj.value(QStringLiteral("access_token")).toString();

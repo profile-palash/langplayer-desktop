@@ -27,7 +27,10 @@ esac
 
 [ -f "$root/packaging/macos/langplayer.icns" ] || "$root/packaging/macos/make-icns.sh"
 
+require_secret=ON
+[ -n "${LANGPLAYER_ALLOW_NO_GOOGLE_SECRET:-}" ] && require_secret=OFF
 cmake_args=(-DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF -DCMAKE_PREFIX_PATH="$qt"
+  -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="$require_secret"
   -DCMAKE_OSX_ARCHITECTURES="$archs" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0)
 deploy_args=()
 if [ -n "${MPV_ROOT:-}" ]; then
@@ -84,6 +87,28 @@ if [ -d "$app/Contents/PlugIns/sqldrivers" ]; then
 fi
 restore_sql
 trap - EXIT
+
+# macdeployqt does not reliably copy Qt's TLS backend plugins, and without one every HTTPS
+# request in the bundle fails (Google sign-in, Drive backups, translation). Copy them in
+# explicitly and fail the build if the Secure Transport backend is missing. The Qt installer
+# puts plugins in $qt/plugins; Homebrew uses share/qt/plugins under its prefix.
+tls_src=
+for candidate in "$qt/plugins/tls" "$qt/share/qt/plugins/tls" "$qt/lib/qt6/plugins/tls"; do
+  if [ -f "$candidate/libqsecuretransportbackend.dylib" ]; then
+    tls_src="$candidate"
+    break
+  fi
+done
+if [ -z "$tls_src" ]; then
+  echo "error: libqsecuretransportbackend.dylib not found under $qt; HTTPS would not work in the app" >&2
+  exit 1
+fi
+mkdir -p "$app/Contents/PlugIns/tls"
+cp "$tls_src"/*.dylib "$app/Contents/PlugIns/tls/"
+if [ ! -f "$app/Contents/PlugIns/tls/libqsecuretransportbackend.dylib" ]; then
+  echo "error: TLS backend missing from $app/Contents/PlugIns/tls" >&2
+  exit 1
+fi
 
 codesign --force --deep --sign - "$app"
 

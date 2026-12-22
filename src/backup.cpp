@@ -8,6 +8,7 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDebug>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -51,6 +52,29 @@ QString formatWhen(const QDateTime &utc)
     if (!utc.isValid())
         return QStringLiteral("—");
     return utc.toLocalTime().toString(QStringLiteral("yyyy-MM-dd hh:mm"));
+}
+
+// Every Drive request carries the bearer token and a timeout, so a stalled connection
+// surfaces as an error instead of a Refresh button that appears to do nothing.
+QNetworkRequest driveRequest(const QUrl &url, const QString &token, int timeoutMs = 30000)
+{
+    QNetworkRequest req{url};
+    req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+    req.setTransferTimeout(timeoutMs);
+    return req;
+}
+
+int httpStatus(const QNetworkReply *reply)
+{
+    return reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+}
+
+// Logs operation + parsed Google error (status/reason/message). Never logs tokens.
+QString driveError(const char *operation, QNetworkReply *reply, const QByteArray &body)
+{
+    const QString message = GoogleApi::errorMessage(httpStatus(reply), body, reply->errorString());
+    qWarning() << "Google Drive" << operation << "failed:" << message;
+    return message;
 }
 
 QByteArray multipartBody(const QByteArray &meta, const QByteArray &payload, const QByteArray &boundary)
@@ -311,9 +335,10 @@ void BackupService::backupNow()
             const QByteArray boundary = QByteArrayLiteral("langplayerbackup");
             const QJsonObject meta{{QStringLiteral("name"), name},
                                    {QStringLiteral("parents"), QJsonArray{QStringLiteral("appDataFolder")}}};
-            QNetworkRequest req{QUrl(QStringLiteral(
-                "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size"))};
-            req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+            QNetworkRequest req = driveRequest(
+                QUrl(QStringLiteral(
+                    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size")),
+                token, 120000);
             req.setHeader(QNetworkRequest::ContentTypeHeader,
                           QStringLiteral("multipart/related; boundary=%1").arg(QString::fromLatin1(boundary)));
             QNetworkReply *reply =
@@ -321,12 +346,11 @@ void BackupService::backupNow()
             connect(reply, &QNetworkReply::finished, this, [this, reply, bytes, path, token] {
                 reply->deleteLater();
                 QFile::remove(path);
-                const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
+                const QByteArray body = reply->readAll();
+                const QJsonObject obj = QJsonDocument::fromJson(body).object();
                 if (reply->error() != QNetworkReply::NoError) {
-                    const QString message =
-                        obj.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString();
                     setBusy(false);
-                    setError(message.isEmpty() ? reply->errorString() : message);
+                    setError(driveError("backup upload", reply, body));
                     setStatus({});
                     return;
                 }
@@ -374,18 +398,19 @@ void BackupService::listBackupsForPrune(const QString &token, const QString &kee
     if (!pageToken.isEmpty())
         query.addQueryItem(QStringLiteral("pageToken"), pageToken);
     url.setQuery(query);
-    QNetworkRequest req{url};
-    req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
-    QNetworkReply *reply = nam()->get(req);
+    QNetworkReply *reply = nam()->get(driveRequest(url, token));
     connect(reply, &QNetworkReply::finished, this, [this, reply, token, keepId, found, keepSeen]() mutable {
         reply->deleteLater();
+        const QByteArray body = reply->readAll();
         if (reply->error() != QNetworkReply::NoError) {
-            // Listing failed: keep every existing backup rather than guess.
+            // Listing failed: keep every existing backup rather than guess, and say so.
             setBusy(false);
-            refreshArchives();
+            setError(tr("Backup uploaded, but older backups could not be listed, so none were deleted. %1")
+                         .arg(driveError("prune listing", reply, body)));
+            refreshArchives(false, true);
             return;
         }
-        const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
+        const QJsonObject obj = QJsonDocument::fromJson(body).object();
         for (const QJsonValue &value : obj.value(QStringLiteral("files")).toArray()) {
             const QJsonObject file = value.toObject();
             const QString id = file.value(QStringLiteral("id")).toString();
@@ -408,15 +433,21 @@ void BackupService::listBackupsForPrune(const QString &token, const QString &kee
             return;
         }
         auto remaining = std::make_shared<int>(found.size());
+        auto failures = std::make_shared<int>(0);
         for (const QString &id : found) {
-            QNetworkRequest del{QUrl(QStringLiteral("https://www.googleapis.com/drive/v3/files/%1").arg(id))};
-            del.setRawHeader("Authorization", "Bearer " + token.toUtf8());
-            QNetworkReply *d = nam()->deleteResource(del);
-            connect(d, &QNetworkReply::finished, this, [this, d, remaining] {
+            QNetworkReply *d = nam()->deleteResource(
+                driveRequest(QUrl(QStringLiteral("https://www.googleapis.com/drive/v3/files/%1").arg(id)), token));
+            connect(d, &QNetworkReply::finished, this, [this, d, remaining, failures] {
                 d->deleteLater();
+                if (d->error() != QNetworkReply::NoError) {
+                    ++*failures;
+                    driveError("prune delete", d, d->readAll());
+                }
                 if (--*remaining == 0) {
                     setBusy(false);
-                    refreshArchives();
+                    if (*failures > 0)
+                        setError(tr("Backup uploaded, but %1 older backup(s) could not be deleted.").arg(*failures));
+                    refreshArchives(false, *failures > 0);
                 }
             });
         }
@@ -425,47 +456,91 @@ void BackupService::listBackupsForPrune(const QString &token, const QString &kee
 
 void BackupService::refreshArchives()
 {
+    refreshArchives(false, false);
+}
+
+void BackupService::refreshArchives(bool retried, bool keepMessage)
+{
+    if (m_busy)
+        return;
     if (!GoogleAuth::instance()->signedIn()) {
         m_archives.clear();
+        setStatus({});
+        setError(tr("Sign in with Google to see Drive backups."));
         emit changed();
         return;
     }
-    GoogleAuth::instance()->withAccessToken([this](const QString &token, const QString &error) {
-        if (token.isEmpty()) {
-            setError(error);
-            return;
-        }
-        QUrl url(QStringLiteral("https://www.googleapis.com/drive/v3/files"));
-        QUrlQuery query;
-        query.addQueryItem(QStringLiteral("spaces"), QStringLiteral("appDataFolder"));
-        query.addQueryItem(QStringLiteral("pageSize"), QStringLiteral("40"));
-        query.addQueryItem(QStringLiteral("orderBy"), QStringLiteral("modifiedTime desc"));
-        query.addQueryItem(QStringLiteral("fields"), QStringLiteral("files(id,name,size,modifiedTime)"));
-        query.addQueryItem(QStringLiteral("q"),
-                           QStringLiteral("name contains 'langplayer-backup-' and trashed = false"));
-        url.setQuery(query);
-        QNetworkRequest req{url};
-        req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
-        QNetworkReply *reply = nam()->get(req);
-        connect(reply, &QNetworkReply::finished, this, [this, reply] {
-            reply->deleteLater();
-            if (reply->error() != QNetworkReply::NoError)
+    setBusy(true);
+    if (!keepMessage) {
+        setError({});
+        setStatus(tr("Refreshing backup list…"));
+    }
+    GoogleAuth::instance()->withAccessToken(
+        [this, retried, keepMessage](const QString &token, const QString &error) {
+            if (token.isEmpty()) {
+                setBusy(false);
+                setStatus({});
+                setError(error);
                 return;
-            QVariantList list;
-            const QJsonArray files =
-                QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("files")).toArray();
-            for (const QJsonValue &value : files) {
-                const QJsonObject obj = value.toObject();
-                list.append(QVariantMap{
-                    {QStringLiteral("id"), obj.value(QStringLiteral("id")).toString()},
-                    {QStringLiteral("name"), obj.value(QStringLiteral("name")).toString()},
-                    {QStringLiteral("size"), formatBytes(obj.value(QStringLiteral("size")).toString().toLongLong())},
-                    {QStringLiteral("when"), obj.value(QStringLiteral("modifiedTime")).toString()}});
             }
-            m_archives = list;
-            emit changed();
-        });
-    });
+            QUrl url(QStringLiteral("https://www.googleapis.com/drive/v3/files"));
+            QUrlQuery query;
+            query.addQueryItem(QStringLiteral("spaces"), QStringLiteral("appDataFolder"));
+            query.addQueryItem(QStringLiteral("pageSize"), QStringLiteral("40"));
+            query.addQueryItem(QStringLiteral("orderBy"), QStringLiteral("modifiedTime desc"));
+            query.addQueryItem(QStringLiteral("fields"), QStringLiteral("files(id,name,size,modifiedTime)"));
+            query.addQueryItem(QStringLiteral("q"),
+                               QStringLiteral("name contains 'langplayer-backup-' and trashed = false"));
+            url.setQuery(query);
+            QNetworkReply *reply = nam()->get(driveRequest(url, token));
+            connect(reply, &QNetworkReply::finished, this, [this, reply, retried, keepMessage] {
+                reply->deleteLater();
+                const QByteArray body = reply->readAll();
+                if (reply->error() != QNetworkReply::NoError) {
+                    if (httpStatus(reply) == 401 && !retried) {
+                        // Cached access token was rejected; force a refresh and try once more.
+                        qWarning() << "Google Drive refresh list got HTTP 401; refreshing token and retrying";
+                        setBusy(false);
+                        GoogleAuth::instance()->invalidateAccessToken();
+                        refreshArchives(true, keepMessage);
+                        return;
+                    }
+                    setBusy(false);
+                    setStatus({});
+                    setError(tr("Couldn't load the backup list. %1").arg(driveError("refresh list", reply, body)));
+                    return;
+                }
+                QVariantList list;
+                const QJsonArray files =
+                    QJsonDocument::fromJson(body).object().value(QStringLiteral("files")).toArray();
+                for (const QJsonValue &value : files) {
+                    const QJsonObject obj = value.toObject();
+                    list.append(
+                        QVariantMap{{QStringLiteral("id"), obj.value(QStringLiteral("id")).toString()},
+                                    {QStringLiteral("name"), obj.value(QStringLiteral("name")).toString()},
+                                    {QStringLiteral("size"),
+                                     formatBytes(obj.value(QStringLiteral("size")).toString().toLongLong())},
+                                    {QStringLiteral("when"), obj.value(QStringLiteral("modifiedTime")).toString()}});
+                }
+                m_archives = list;
+                setBusy(false);
+                if (!keepMessage) {
+                    setError({});
+                    if (list.isEmpty())
+                        setStatus(
+                            tr("No backups found for %1. Backups live in this app's private Drive folder, tied to "
+                               "the Google account and the app build that made them, so a backup from an "
+                               "older build with a different Google client will not appear here. To move "
+                               "words from another computer, use Export to file there and Import from "
+                               "file here.")
+                                .arg(GoogleAuth::instance()->email()));
+                    else
+                        setStatus(tr("%1 backup(s) found.").arg(list.size()));
+                }
+                emit changed();
+            });
+        },
+        retried);
 }
 
 void BackupService::restoreArchive(const QString &fileId)
@@ -483,20 +558,20 @@ void BackupService::restoreArchive(const QString &fileId)
         if (token.isEmpty()) {
             setBusy(false);
             setError(error);
+            setStatus({});
             return;
         }
         QUrl url(QStringLiteral("https://www.googleapis.com/drive/v3/files/%1").arg(fileId));
         QUrlQuery query;
         query.addQueryItem(QStringLiteral("alt"), QStringLiteral("media"));
         url.setQuery(query);
-        QNetworkRequest req{url};
-        req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
-        QNetworkReply *reply = nam()->get(req);
+        QNetworkReply *reply = nam()->get(driveRequest(url, token, 60000));
         connect(reply, &QNetworkReply::finished, this, [this, reply] {
             reply->deleteLater();
+            const QByteArray body = reply->readAll();
             if (reply->error() != QNetworkReply::NoError) {
                 setBusy(false);
-                setError(reply->errorString());
+                setError(tr("Couldn't download the backup. %1").arg(driveError("restore download", reply, body)));
                 setStatus({});
                 return;
             }
@@ -507,7 +582,7 @@ void BackupService::restoreArchive(const QString &fileId)
                 setError(tr("Couldn't store the download."));
                 return;
             }
-            file.write(reply->readAll());
+            file.write(body);
             file.close();
             QString error;
             const bool ok = applyArchive(path, &error);
@@ -564,81 +639,124 @@ bool BackupService::importFromFile(const QUrl &file)
 
 void BackupService::mergeDriveBackups()
 {
-    if (!GoogleAuth::instance()->signedIn())
+    mergeDriveBackups(false);
+}
+
+void BackupService::mergeDriveBackups(bool retried)
+{
+    if (m_busy || !GoogleAuth::instance()->signedIn())
         return;
-    GoogleAuth::instance()->withAccessToken([this](const QString &token, const QString &error) {
-        if (token.isEmpty()) {
-            setError(error);
-            return;
-        }
-        QUrl url(QStringLiteral("https://www.googleapis.com/drive/v3/files"));
-        QUrlQuery query;
-        query.addQueryItem(QStringLiteral("spaces"), QStringLiteral("appDataFolder"));
-        query.addQueryItem(QStringLiteral("pageSize"), QStringLiteral("100"));
-        query.addQueryItem(QStringLiteral("fields"), QStringLiteral("files(id,name)"));
-        query.addQueryItem(QStringLiteral("q"),
-                           QStringLiteral("name contains 'langplayer-backup-' and trashed = false"));
-        url.setQuery(query);
-        QNetworkRequest req{url};
-        req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
-        QNetworkReply *reply = nam()->get(req);
-        connect(reply, &QNetworkReply::finished, this, [this, reply, token] {
-            reply->deleteLater();
-            if (reply->error() != QNetworkReply::NoError)
-                return;
-            QStringList ids;
-            const QJsonArray files =
-                QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("files")).toArray();
-            static const QRegularExpression pattern(QStringLiteral("^langplayer-backup-\\d{8}T\\d{6}Z\\.tar$"));
-            for (const QJsonValue &value : files) {
-                const QJsonObject obj = value.toObject();
-                if (pattern.match(obj.value(QStringLiteral("name")).toString()).hasMatch())
-                    ids << obj.value(QStringLiteral("id")).toString();
-            }
-            if (ids.isEmpty()) {
-                refreshArchives();
+    setBusy(true);
+    setError({});
+    setStatus(tr("Checking Drive for backups…"));
+    GoogleAuth::instance()->withAccessToken(
+        [this, retried](const QString &token, const QString &error) {
+            if (token.isEmpty()) {
+                setBusy(false);
+                setStatus({});
+                setError(error);
                 return;
             }
-            setStatus(tr("Merging words from Drive backups…"));
-            auto remaining = std::make_shared<int>(ids.size());
-            auto addedTotal = std::make_shared<int>(0);
-            for (const QString &id : ids) {
-                QUrl durl(QStringLiteral("https://www.googleapis.com/drive/v3/files/%1").arg(id));
-                QUrlQuery dq;
-                dq.addQueryItem(QStringLiteral("alt"), QStringLiteral("media"));
-                durl.setQuery(dq);
-                QNetworkRequest dreq{durl};
-                dreq.setRawHeader("Authorization", "Bearer " + token.toUtf8());
-                QNetworkReply *d = nam()->get(dreq);
-                connect(d, &QNetworkReply::finished, this, [this, d, remaining, addedTotal] {
-                    d->deleteLater();
-                    if (d->error() == QNetworkReply::NoError) {
-                        const QList<Archive::File> files = Archive::readTar(d->readAll(), nullptr);
-                        for (const Archive::File &f : files) {
-                            if (f.first != u"words.sqlite")
-                                continue;
-                            const QString snapshot =
-                                QStandardPaths::writableLocation(QStandardPaths::TempLocation) +
-                                QStringLiteral("/langplayer-merge-%1.sqlite").arg(QString::number(quintptr(d), 16));
-                            QFile out(snapshot);
-                            if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                                out.write(f.second);
-                                out.close();
-                                int added = 0;
-                                WordStore::instance()->mergeDatabase(snapshot, &added, nullptr);
-                                *addedTotal += added;
-                                QFile::remove(snapshot);
+            QUrl url(QStringLiteral("https://www.googleapis.com/drive/v3/files"));
+            QUrlQuery query;
+            query.addQueryItem(QStringLiteral("spaces"), QStringLiteral("appDataFolder"));
+            query.addQueryItem(QStringLiteral("pageSize"), QStringLiteral("100"));
+            query.addQueryItem(QStringLiteral("fields"), QStringLiteral("files(id,name)"));
+            query.addQueryItem(QStringLiteral("q"),
+                               QStringLiteral("name contains 'langplayer-backup-' and trashed = false"));
+            url.setQuery(query);
+            QNetworkReply *reply = nam()->get(driveRequest(url, token));
+            connect(reply, &QNetworkReply::finished, this, [this, reply, token, retried] {
+                reply->deleteLater();
+                const QByteArray body = reply->readAll();
+                if (reply->error() != QNetworkReply::NoError) {
+                    if (httpStatus(reply) == 401 && !retried) {
+                        qWarning() << "Google Drive merge list got HTTP 401; refreshing token and retrying";
+                        setBusy(false);
+                        GoogleAuth::instance()->invalidateAccessToken();
+                        mergeDriveBackups(true);
+                        return;
+                    }
+                    setBusy(false);
+                    setStatus({});
+                    setError(tr("Couldn't check Drive for backups. %1").arg(driveError("merge list", reply, body)));
+                    return;
+                }
+                QStringList ids;
+                const QJsonArray files =
+                    QJsonDocument::fromJson(body).object().value(QStringLiteral("files")).toArray();
+                for (const QJsonValue &value : files) {
+                    const QJsonObject obj = value.toObject();
+                    if (isLangPlayerBackup(obj.value(QStringLiteral("name")).toString()))
+                        ids << obj.value(QStringLiteral("id")).toString();
+                }
+                if (ids.isEmpty()) {
+                    setBusy(false);
+                    m_archives.clear();
+                    setStatus(tr("No backups found for %1. Backups live in this app's private Drive folder, tied to "
+                                 "the Google account and the app build that made them, so a backup from an "
+                                 "older build with a different Google client will not appear here. To move "
+                                 "words from another computer, use Export to file there and Import from "
+                                 "file here.")
+                                  .arg(GoogleAuth::instance()->email()));
+                    emit changed();
+                    return;
+                }
+                setStatus(tr("Merging words from Drive backups…"));
+                auto remaining = std::make_shared<int>(ids.size());
+                auto addedTotal = std::make_shared<int>(0);
+                auto failures = std::make_shared<int>(0);
+                for (const QString &id : ids) {
+                    QUrl durl(QStringLiteral("https://www.googleapis.com/drive/v3/files/%1").arg(id));
+                    QUrlQuery dq;
+                    dq.addQueryItem(QStringLiteral("alt"), QStringLiteral("media"));
+                    durl.setQuery(dq);
+                    QNetworkReply *d = nam()->get(driveRequest(durl, token, 60000));
+                    connect(d, &QNetworkReply::finished, this, [this, d, remaining, addedTotal, failures] {
+                        d->deleteLater();
+                        const QByteArray download = d->readAll();
+                        if (d->error() != QNetworkReply::NoError) {
+                            ++*failures;
+                            driveError("merge download", d, download);
+                        } else {
+                            bool merged = false;
+                            const QList<Archive::File> files = Archive::readTar(download, nullptr);
+                            for (const Archive::File &f : files) {
+                                if (f.first != u"words.sqlite")
+                                    continue;
+                                const QString snapshot =
+                                    QStandardPaths::writableLocation(QStandardPaths::TempLocation) +
+                                    QStringLiteral("/langplayer-merge-%1.sqlite").arg(QString::number(quintptr(d), 16));
+                                QFile out(snapshot);
+                                if (out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                                    out.write(f.second);
+                                    out.close();
+                                    int added = 0;
+                                    QString mergeError;
+                                    if (WordStore::instance()->mergeDatabase(snapshot, &added, &mergeError)) {
+                                        *addedTotal += added;
+                                        merged = true;
+                                    } else {
+                                        qWarning() << "Google Drive merge of downloaded backup failed:" << mergeError;
+                                    }
+                                    QFile::remove(snapshot);
+                                }
                             }
+                            if (!merged)
+                                ++*failures;
                         }
-                    }
-                    if (--*remaining == 0) {
-                        setStatus(
-                            tr("Drive backups merged. %1 word(s) added; words already on this computer were kept.")
-                                .arg(*addedTotal));
-                        refreshArchives();
-                    }
-                });
-            }
-        });
-    });
+                        if (--*remaining == 0) {
+                            setBusy(false);
+                            setStatus(
+                                tr("Drive backups merged. %1 word(s) added; words already on this computer were kept.")
+                                    .arg(*addedTotal));
+                            if (*failures > 0)
+                                setError(tr("%1 Drive backup(s) could not be downloaded or merged.").arg(*failures));
+                            refreshArchives(false, true);
+                        }
+                    });
+                }
+            });
+        },
+        retried);
 }

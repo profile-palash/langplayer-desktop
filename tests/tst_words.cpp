@@ -3,6 +3,7 @@
 #include "archive.h"
 #include "backup.h"
 #include "contextprompt.h"
+#include "googleauth.h"
 #include "learning.h"
 #include "translation.h"
 #include "wordstore.h"
@@ -215,6 +216,29 @@ private slots:
         QVERIFY(BackupSchedule::isDue(recent, QStringLiteral("hour"), now));
         const QDateTime next = BackupSchedule::nextRunUtc(recent, QStringLiteral("hour"), now);
         QCOMPARE(next, now);
+    }
+
+    void googleApiErrorParsing()
+    {
+        // Drive API error shape.
+        const QByteArray drive =
+            R"({"error":{"code":401,"message":"Invalid Credentials","errors":[{"reason":"authError"}]}})";
+        QCOMPARE(GoogleApi::errorMessage(401, drive, QStringLiteral("fallback")),
+                 QStringLiteral("Google request failed (HTTP 401, authError): Invalid Credentials"));
+        QVERIFY(!GoogleApi::isInvalidGrant(drive));
+
+        // OAuth token endpoint error shape.
+        const QByteArray oauth =
+            R"({"error":"invalid_grant","error_description":"Token has been expired or revoked."})";
+        QCOMPARE(GoogleApi::errorMessage(400, oauth, QStringLiteral("fallback")),
+                 QStringLiteral("Google request failed (HTTP 400, invalid_grant): Token has been expired or revoked."));
+        QVERIFY(GoogleApi::isInvalidGrant(oauth));
+
+        // Non-JSON / empty bodies fall back to the network error text.
+        QCOMPARE(GoogleApi::errorMessage(0, {}, QStringLiteral("Connection timed out")),
+                 QStringLiteral("Connection timed out"));
+        QCOMPARE(GoogleApi::errorMessage(503, QByteArrayLiteral("<html>down</html>"), QStringLiteral("Unavailable")),
+                 QStringLiteral("Google request failed (HTTP 503): Unavailable"));
     }
 
     void archiveRoundTrip()

@@ -537,9 +537,12 @@ QList<WordStore::Row> WordStore::rowsInRange(const QString &rangeKey) const
     if (!m_db.isOpen())
         return rows;
     QSqlQuery q(m_db);
+    // saved_at only has millisecond resolution, so words saved in the same millisecond tie.
+    // Break ties by id (insertion order) so the newest word is always first; without it SQLite
+    // may return tied rows in any order.
     q.exec(QStringLiteral("SELECT id, word, word_norm, cues, dict_definition, ai_context_definition, saved_at, "
                           "correct_count, wrong_count, consecutive_correct, status, translation, ipa, language "
-                          "FROM saved_words ORDER BY saved_at DESC"));
+                          "FROM saved_words ORDER BY saved_at DESC, id DESC"));
     const QDateTime now = QDateTime::currentDateTime();
     while (q.next()) {
         Row row = rowFromQuery(q);
@@ -787,7 +790,7 @@ QVariantList WordStore::attemptHistory() const
     if (!m_db.isOpen())
         return out;
     QSqlQuery q(m_db);
-    if (!q.exec(QStringLiteral("SELECT at, correct FROM match_attempts ORDER BY at ASC")))
+    if (!q.exec(QStringLiteral("SELECT at, correct FROM match_attempts ORDER BY at ASC, id ASC")))
         return out;
     while (q.next())
         out << QVariantMap{{QStringLiteral("at"), q.value(0).toString()},

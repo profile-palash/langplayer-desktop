@@ -72,6 +72,11 @@ private:
     void pruneOldBackups(const QString &token, const QString &keepId);
     void listBackupsForPrune(const QString &token, const QString &keepId, const QString &pageToken, QStringList found,
                              bool keepSeen);
+    // retried: this attempt already used a force-refreshed token after a 401.
+    // keepMessage: do not clear/overwrite the current status/error on success (the caller,
+    // e.g. merge or prune, has a more specific message to keep on screen).
+    void refreshArchives(bool retried, bool keepMessage);
+    void mergeDriveBackups(bool retried);
 
     bool m_busy = false;
     QString m_status;
