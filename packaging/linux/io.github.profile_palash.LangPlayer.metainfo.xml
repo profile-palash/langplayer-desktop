@@ -5,9 +5,9 @@
   <project_license>GPL-3.0-or-later</project_license>
   <name>LangPlayer</name>
   <developer id="io.github.profile_palash">
-    <name>LangPlayer contributors</name>
+    <name>Palash</name>
   </developer>
-  <summary>Learn languages from films and series</summary>
+  <summary>Learn languages with movies</summary>
   <description>
     <p>
       LangPlayer is a video player built on mpv for learning languages. Every word in a subtitle can be
@@ -22,19 +22,65 @@
       <li>Line-by-line translation with free or API-key providers</li>
       <li>External .srt, .vtt and .ass files, and subtitle delay with Z and X</li>
       <li>Clean, Study and Cinema layouts, mpv-style keyboard shortcuts</li>
+      <li>Save words and practise them in a matching game and context recall</li>
+      <li>Optional local subtitle generation with Whisper, and OpenSubtitles search</li>
+      <li>Export and import your vocabulary as a file; no analytics or telemetry</li>
     </ul>
+    <p>
+      Note: this Flatpak build is compiled publicly from source, so it has no
+      built-in Google client secret. Google Drive backup works if you add your
+      own Google client in Settings, and Export to file / Import from file
+      always moves your vocabulary between computers.
+    </p>
   </description>
+  <categories>
+    <category>Education</category>
+    <category>AudioVideo</category>
+    <category>Player</category>
+  </categories>
+  <keywords>
+    <keyword>language learning</keyword>
+    <keyword>subtitles</keyword>
+    <keyword>dual subtitles</keyword>
+    <keyword>vocabulary</keyword>
+    <keyword>dictionary</keyword>
+    <keyword>movies</keyword>
+  </keywords>
   <launchable type="desktop-id">io.github.profile_palash.LangPlayer.desktop</launchable>
   <url type="homepage">https://github.com/profile-palash/langplayer-desktop</url>
   <url type="bugtracker">https://github.com/profile-palash/langplayer-desktop/issues</url>
+  <url type="help">https://github.com/profile-palash/langplayer-desktop/blob/main/docs/USER_GUIDE.md</url>
+  <url type="vcs-browser">https://github.com/profile-palash/langplayer-desktop</url>
+  <!-- Screenshot URLs are pinned to the v0.1.1 tag, not the main branch. -->
   <screenshots>
     <screenshot type="default">
-      <caption>Study layout with the transcript</caption>
-      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/main/docs/images/study.png</image>
+      <caption>Study layout with dual subtitles and the transcript</caption>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.1/docs/images/study.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Cinema layout with dual subtitles over the film</caption>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.1/docs/images/cinema.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Click any word for its translation and dictionary meaning</caption>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.1/docs/images/dictionary.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Home screen: choose your study and native languages</caption>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.1/docs/images/home.png</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.1.0" date="2026-12-17"/>
+<release version="0.1.1" date="2026-12-23">
+      <description>
+        <p>Google Drive backup errors are now shown instead of failing silently, word pronunciation uses Qt text-to-speech, dropdowns use the default look, and you can bring your own Google client for Drive backups.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-17">
+      <description>
+        <p>First public release.</p>
+      </description>
+    </release>
   </releases>
 </component>

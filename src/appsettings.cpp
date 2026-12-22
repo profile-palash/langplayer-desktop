@@ -333,6 +333,24 @@ void AppSettings::setGoogleRefreshToken(const QString &v)
     store("google/refreshToken", v, &AppSettings::googleRefreshTokenChanged);
 }
 
+QString AppSettings::googleOwnClientId() const
+{
+    return m_settings.value("google/ownClientId").toString();
+}
+void AppSettings::setGoogleOwnClientId(const QString &v)
+{
+    store("google/ownClientId", v, &AppSettings::googleOwnClientChanged);
+}
+
+QString AppSettings::googleOwnClientSecret() const
+{
+    return m_settings.value("google/ownClientSecret").toString();
+}
+void AppSettings::setGoogleOwnClientSecret(const QString &v)
+{
+    store("google/ownClientSecret", v, &AppSettings::googleOwnClientChanged);
+}
+
 QString AppSettings::backupSchedule() const
 {
     return m_settings.value("backup/schedule", "off").toString();
@@ -419,6 +437,10 @@ QJsonObject AppSettings::exportJson() const
     for (const QString &key : keys) {
         if (key.startsWith(QStringLiteral("speech/")))
             continue;
+        // Bring-your-own Google credentials are secrets for this computer only;
+        // they must never travel inside a backup file.
+        if (key.startsWith(QStringLiteral("google/ownClient")))
+            continue;
         object.insert(key, QJsonValue::fromVariant(m_settings.value(key)));
     }
     if (!object.contains(QStringLiteral("contextAi/prompt")))
@@ -431,6 +453,8 @@ void AppSettings::importJson(const QJsonObject &object)
     for (auto it = object.begin(); it != object.end(); ++it) {
         // Backups from older versions may carry speech-source settings and API keys; ignore them.
         if (it.key().startsWith(QStringLiteral("speech/")))
+            continue;
+        if (it.key().startsWith(QStringLiteral("google/ownClient")))
             continue;
         m_settings.setValue(it.key(), it.value().toVariant());
     }

@@ -187,6 +187,34 @@ Open them with <kbd>Ctrl</kbd>+<kbd>,</kbd> or the gear button.
 
 The languages, the layout, the volume and the last 10 videos are remembered too.
 
+## Backups
+
+Settings → Backups can back up your saved words, settings and prompt template
+to a hidden folder in your Google Drive, on a schedule or on demand. Sign in
+with Google there; words from Drive backups are merged with the words on this
+computer. Only the latest backup is kept.
+
+Some builds (for example the Flathub build, which is compiled publicly from
+source) have no built-in Google client secret, so Google sign-in is hidden
+there. **Export to file / Import from file** always works for moving words
+between computers.
+
+### Your own Google client (advanced)
+
+You can use your own Google Cloud OAuth client instead of the built-in one —
+this also enables Drive backup in builds without a built-in secret:
+
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
+   create an OAuth client of type **Desktop app** and enable the Google Drive API.
+2. Download its JSON (`client_secret_*.json`).
+3. In Settings → Backups → *Your own Google client*, import that JSON, or paste
+   the client ID and secret.
+
+Your secret is stored in the settings file on this computer only (not
+encrypted) and is never included in backup exports. Changing the client signs
+you out: refresh tokens and Drive backups belong to the client that created
+them, so backups made with a different client will not appear.
+
 ## Where LangPlayer keeps its files
 
 | | Linux | Windows | macOS |

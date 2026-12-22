@@ -6,6 +6,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -57,6 +58,40 @@ bool isInvalidGrant(const QByteArray &body)
 {
     return QJsonDocument::fromJson(body).object().value(QStringLiteral("error")).toString() ==
            QStringLiteral("invalid_grant");
+}
+
+bool parseClientJson(const QByteArray &json, QString *clientId, QString *clientSecret, QString *error)
+{
+    const auto failWith = [error](const QString &message) {
+        if (error)
+            *error = message;
+        return false;
+    };
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject())
+        return failWith(QStringLiteral("That file is not a Google OAuth client JSON file."));
+    const QJsonObject root = doc.object();
+    if (root.contains(QStringLiteral("web")) && !root.contains(QStringLiteral("installed")))
+        return failWith(
+            QStringLiteral("That is a Web application client. Create a Desktop app client in Google Cloud Console "
+                           "and download its JSON instead."));
+    const QJsonObject installed = root.value(QStringLiteral("installed")).toObject();
+    const QString id = installed.value(QStringLiteral("client_id")).toString().trimmed();
+    const QString secret = installed.value(QStringLiteral("client_secret")).toString().trimmed();
+    if (id.isEmpty() || secret.isEmpty())
+        return failWith(QStringLiteral("That JSON has no client_id/client_secret. Download the Desktop app client JSON "
+                                       "(client_secret_*.json) from Google Cloud Console."));
+    if (!id.endsWith(QStringLiteral(".apps.googleusercontent.com")) || id.contains(QLatin1Char(' ')) ||
+        secret.contains(QLatin1Char(' ')))
+        return failWith(QStringLiteral("That does not look like a Google Desktop app client ID and secret."));
+    if (clientId)
+        *clientId = id;
+    if (clientSecret)
+        *clientSecret = secret;
+    if (error)
+        error->clear();
+    return true;
 }
 
 } // namespace GoogleApi
@@ -120,6 +155,79 @@ GoogleAuth *GoogleAuth::create(QQmlEngine *, QJSEngine *)
     return auth;
 }
 
+bool GoogleAuth::usingOwnClient() const
+{
+    AppSettings *settings = AppSettings::instance();
+    return !settings->googleOwnClientId().trimmed().isEmpty() && !settings->googleOwnClientSecret().trimmed().isEmpty();
+}
+
+QString GoogleAuth::ownClientId() const
+{
+    return AppSettings::instance()->googleOwnClientId();
+}
+
+bool GoogleAuth::configured() const
+{
+    return !clientId().isEmpty() && !clientSecret().isEmpty();
+}
+
+bool GoogleAuth::setOwnClient(const QString &clientId, const QString &clientSecret)
+{
+    const QString id = clientId.trimmed();
+    const QString secret = clientSecret.trimmed();
+    if (id.isEmpty() || secret.isEmpty() || !id.endsWith(QStringLiteral(".apps.googleusercontent.com")) ||
+        id.contains(QLatin1Char(' ')) || secret.contains(QLatin1Char(' '))) {
+        setError(tr("Enter a Google Desktop app client ID (ending in "
+                    ".apps.googleusercontent.com) and its client secret."));
+        return false;
+    }
+    AppSettings *settings = AppSettings::instance();
+    if (settings->googleOwnClientId() == id && settings->googleOwnClientSecret() == secret)
+        return true;
+    // Refresh tokens and Drive appDataFolder backups belong to the client that
+    // created them, so changing client ends the current sign-in.
+    if (signedIn())
+        signOut();
+    settings->setGoogleOwnClientId(id);
+    settings->setGoogleOwnClientSecret(secret);
+    invalidateAccessToken();
+    setError({});
+    emit configuredChanged();
+    return true;
+}
+
+bool GoogleAuth::importOwnClientJson(const QUrl &fileUrl)
+{
+    const QString path = fileUrl.toLocalFile();
+    QFile file(path);
+    if (path.isEmpty() || !file.open(QIODevice::ReadOnly)) {
+        setError(tr("Could not read that file."));
+        return false;
+    }
+    QString id;
+    QString secret;
+    QString parseError;
+    if (!GoogleApi::parseClientJson(file.readAll(), &id, &secret, &parseError)) {
+        setError(parseError);
+        return false;
+    }
+    return setOwnClient(id, secret);
+}
+
+void GoogleAuth::clearOwnClient()
+{
+    AppSettings *settings = AppSettings::instance();
+    if (settings->googleOwnClientId().isEmpty() && settings->googleOwnClientSecret().isEmpty())
+        return;
+    if (usingOwnClient() && signedIn())
+        signOut();
+    settings->setGoogleOwnClientId({});
+    settings->setGoogleOwnClientSecret({});
+    invalidateAccessToken();
+    setError({});
+    emit configuredChanged();
+}
+
 bool GoogleAuth::signedIn() const
 {
     return !m_email.isEmpty() && !AppSettings::instance()->googleRefreshToken().isEmpty();
@@ -127,6 +235,11 @@ bool GoogleAuth::signedIn() const
 
 QString GoogleAuth::clientId() const
 {
+    // Bring-your-own credentials win over the compiled-in client, so Flathub-style
+    // builds (no compiled secret) and anyone who prefers their own Google Cloud
+    // project can still use Drive backups.
+    if (usingOwnClient())
+        return AppSettings::instance()->googleOwnClientId().trimmed();
     // LangPlayer's published Google Cloud "Desktop app" OAuth client. A client ID is public.
     return QStringLiteral("98984485296-tg9kkbk2jbsmg983e0p46nnl0ob52bbu.apps.googleusercontent.com");
 }
@@ -141,6 +254,8 @@ QString GoogleAuth::clientId() const
 
 QString GoogleAuth::clientSecret() const
 {
+    if (usingOwnClient())
+        return AppSettings::instance()->googleOwnClientSecret().trimmed();
     // Google's token endpoint still requires the Desktop client secret, even with PKCE.
     // For an installed app Google does not treat this value as confidential.
     return QString::fromLatin1(LANGPLAYER_STRINGIFY(LANGPLAYER_GOOGLE_CLIENT_SECRET));
@@ -222,6 +337,14 @@ void GoogleAuth::signIn()
 {
     if (m_busy)
         return;
+    if (!configured()) {
+        // Builds without a compiled-in client secret (e.g. Flathub) cannot complete
+        // Google's token exchange; say so instead of failing at Google with a
+        // cryptic invalid_request. Export/Import still moves words between computers.
+        fail(tr("Google Drive backup is not available in this build. "
+                "Use Export to file and Import from file to move your words."));
+        return;
+    }
     setError({});
     setBusy(true);
     m_verifier = randomToken(32);
@@ -377,6 +500,10 @@ void GoogleAuth::invalidateAccessToken()
 void GoogleAuth::withAccessToken(const std::function<void(const QString &, const QString &)> &callback,
                                  bool forceRefresh)
 {
+    if (!configured()) {
+        callback({}, tr("Google Drive backup is not available in this build."));
+        return;
+    }
     if (!signedIn()) {
         callback({}, tr("Sign in with Google first."));
         return;

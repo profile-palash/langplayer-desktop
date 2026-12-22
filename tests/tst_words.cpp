@@ -12,6 +12,7 @@
 #include <QDateTime>
 #include <QFile>
 #include <QHash>
+#include <QSignalSpy>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QStandardPaths>
@@ -239,6 +240,81 @@ private slots:
                  QStringLiteral("Connection timed out"));
         QCOMPARE(GoogleApi::errorMessage(503, QByteArrayLiteral("<html>down</html>"), QStringLiteral("Unavailable")),
                  QStringLiteral("Google request failed (HTTP 503): Unavailable"));
+    }
+
+    void googleAuthUnconfiguredBuild()
+    {
+        // Test builds have no compiled-in Google client secret, like the Flathub
+        // build: sign-in must explain itself instead of failing at Google.
+        GoogleAuth auth;
+        if (auth.configured())
+            QSKIP("build has a Google client secret compiled in");
+        QSignalSpy finished(&auth, &GoogleAuth::signInFinished);
+        auth.signIn();
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.first().first().toBool(), false);
+        QVERIFY(auth.error().contains(QStringLiteral("not available in this build")));
+        QVERIFY(!auth.busy());
+    }
+
+    void googleClientJsonParsing()
+    {
+        QString id;
+        QString secret;
+        QString error;
+        const QByteArray good = QByteArrayLiteral(
+            "{\"installed\":{\"client_id\":\"123-abc.apps.googleusercontent.com\","
+            "\"client_secret\":\"s3cr3t\",\"auth_uri\":\"https://accounts.google.com/o/oauth2/auth\"}}");
+        QVERIFY(GoogleApi::parseClientJson(good, &id, &secret, &error));
+        QCOMPARE(id, QStringLiteral("123-abc.apps.googleusercontent.com"));
+        QCOMPARE(secret, QStringLiteral("s3cr3t"));
+        QVERIFY(error.isEmpty());
+
+        QVERIFY(!GoogleApi::parseClientJson(QByteArrayLiteral("not json"), &id, &secret, &error));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(!GoogleApi::parseClientJson(
+            QByteArrayLiteral("{\"web\":{\"client_id\":\"1.apps.googleusercontent.com\",\"client_secret\":\"x\"}}"),
+            &id, &secret, &error));
+        QVERIFY(error.contains(QStringLiteral("Desktop app")));
+        QVERIFY(!GoogleApi::parseClientJson(QByteArrayLiteral("{\"installed\":{\"client_id\":\"nope\"}}"), &id, &secret,
+                                            &error));
+    }
+
+    void googleOwnClientPrecedence()
+    {
+        GoogleAuth auth;
+        auth.clearOwnClient();
+        auth.signOut();
+        const QString compiledId = auth.clientId();
+        QVERIFY(!compiledId.isEmpty());
+
+        QVERIFY(!auth.setOwnClient(QStringLiteral("bad-id"), QStringLiteral("secret")));
+        QVERIFY(!auth.usingOwnClient());
+
+        // Pretend to be signed in under the previous client.
+        AppSettings::instance()->setGoogleEmail(QStringLiteral("user@example.com"));
+        AppSettings::instance()->setGoogleRefreshToken(QStringLiteral("refresh-token"));
+        auth.reload();
+        QVERIFY(auth.signedIn());
+
+        QVERIFY(auth.setOwnClient(QStringLiteral("123-abc.apps.googleusercontent.com"), QStringLiteral("own-secret")));
+        QVERIFY(auth.usingOwnClient());
+        QVERIFY(auth.configured());
+        QCOMPARE(auth.clientId(), QStringLiteral("123-abc.apps.googleusercontent.com"));
+        QCOMPARE(auth.clientSecret(), QStringLiteral("own-secret"));
+        // Changing client ends the old sign-in: its refresh token belongs to
+        // the previous client.
+        QVERIFY(!auth.signedIn());
+        QVERIFY(AppSettings::instance()->googleRefreshToken().isEmpty());
+
+        // Own credentials must never travel inside a backup export.
+        const QJsonObject exported = AppSettings::instance()->exportJson();
+        QVERIFY(!exported.contains(QStringLiteral("google/ownClientId")));
+        QVERIFY(!exported.contains(QStringLiteral("google/ownClientSecret")));
+
+        auth.clearOwnClient();
+        QVERIFY(!auth.usingOwnClient());
+        QCOMPARE(auth.clientId(), compiledId);
     }
 
     void archiveRoundTrip()
