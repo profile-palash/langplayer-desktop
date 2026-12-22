@@ -170,3 +170,37 @@ jobs:
           else
             gh release create "$TAG" dist/*               --repo "$TARGET_REPO"               --title "$TAG"               --generate-notes               --latest
           fi
+
+      # Keep the homepage download buttons pointed at the latest release files.
+      # The homepage reads assets/data/latest-release.json from its own site, so
+      # the buttons get direct file links even when the public GitHub API is
+      # rate-limited for a visitor.
+      - name: Update latest-release data on the homepage
+        env:
+          GH_TOKEN: ${{ secrets.HOMEPAGE_RELEASE_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          TARGET_REPO: profile-palash/LangPlayer
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "HOMEPAGE_RELEASE_TOKEN is not set; skipping homepage download data"
+            exit 0
+          fi
+          latest="$(gh api "repos/$TARGET_REPO/releases/latest" --jq .tag_name)"
+          gh release view "$latest" --repo "$TARGET_REPO" \
+            --json tagName,publishedAt,url,assets \
+            --jq '{tag: .tagName, published_at: .publishedAt, html_url: .url, assets: [.assets[] | {name, size, url}]}' \
+            > latest-release.json
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${TARGET_REPO}.git" homepage
+          mkdir -p homepage/assets/data
+          cp latest-release.json homepage/assets/data/latest-release.json
+          cd homepage
+          if git diff --quiet && git ls-files --error-unmatch assets/data/latest-release.json >/dev/null 2>&1; then
+            echo "Homepage download data already matches $latest"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/data/latest-release.json
+          git commit -m "Point homepage downloads at $latest"
+          git push origin HEAD:main
