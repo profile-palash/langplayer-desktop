@@ -729,6 +729,11 @@ Dialog {
         required property var host
         SectionTitle { text: qsTr("Google account") }
         Hint {
+            visible: !GoogleAuth.configured
+            text: qsTr("Google Drive backup is not available in this build (for example the Flathub build, which is compiled publicly from source). Add your own Google client below to enable it, or use Export to file / Import from file to move your words between computers.")
+        }
+        Hint {
+            visible: GoogleAuth.configured
             text: qsTr("Google sign-in is only used for backups to Google Drive. Translation and the other features work without it. When you sign in, words from your Drive backups are merged with the words saved on this computer, so nothing is lost.")
         }
         Label {
@@ -745,7 +750,7 @@ Dialog {
                 text: qsTr("Sign in")
                 flat: true
                 focusPolicy: Qt.NoFocus
-                visible: !GoogleAuth.signedIn
+                visible: GoogleAuth.configured && !GoogleAuth.signedIn
                 onClicked: host.signInRequested("account", "")
             }
             Button {
@@ -757,12 +762,65 @@ Dialog {
             }
         }
 
+        SectionTitle { text: qsTr("Your own Google client (advanced)") }
+        Hint {
+            text: GoogleAuth.usingOwnClient
+                  ? qsTr("Using your own Google client %1. Backups made with a different client will not appear. Your secret is stored in the settings file on this computer only and is never included in backup exports.").arg(GoogleAuth.ownClientId)
+                  : qsTr("Optional: use your own Google Cloud Desktop app client instead of the built-in one. This enables Drive backup in builds without a built-in secret, such as the Flathub build. Import the client_secret JSON from Google Cloud Console, or paste the client ID and secret. Changing the client signs you out, and backups made with a different client will not appear.")
+        }
+        TextField {
+            id: ownClientIdField
+            Layout.fillWidth: true
+            placeholderText: qsTr("Client ID (…apps.googleusercontent.com)")
+        }
+        TextField {
+            id: ownClientSecretField
+            Layout.fillWidth: true
+            placeholderText: qsTr("Client secret")
+            echoMode: TextInput.Password
+        }
+        RowLayout {
+            Button {
+                text: qsTr("Save own client")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                enabled: ownClientIdField.text.length > 0 && ownClientSecretField.text.length > 0
+                onClicked: {
+                    if (GoogleAuth.setOwnClient(ownClientIdField.text, ownClientSecretField.text)) {
+                        ownClientIdField.text = ""
+                        ownClientSecretField.text = ""
+                    }
+                }
+            }
+            Button {
+                text: qsTr("Import client JSON…")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                onClicked: ownClientJsonDialog.open()
+            }
+            Button {
+                text: qsTr("Remove own client")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                visible: GoogleAuth.usingOwnClient
+                onClicked: GoogleAuth.clearOwnClient()
+            }
+        }
+        FileDialog {
+            id: ownClientJsonDialog
+            title: qsTr("Import Google client JSON")
+            fileMode: FileDialog.OpenFile
+            nameFilters: [qsTr("Google client JSON (*.json)"), qsTr("All files (*)")]
+            onAccepted: GoogleAuth.importOwnClientJson(selectedFile)
+        }
+
         SectionTitle { text: qsTr("Google Drive backups") }
         Hint {
             text: qsTr("Off, every hour, twice a day, daily or weekly. Archives go to the hidden Drive app folder and include saved words, settings and the prompt template. Only the latest backup is kept; older LangPlayer backups are deleted after each successful backup.")
         }
         ComboBox {
             id: scheduleBox
+            enabled: GoogleAuth.configured
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
             readonly property var schedules: [
@@ -806,7 +864,7 @@ Dialog {
                 text: qsTr("Back up now")
                 flat: true
                 focusPolicy: Qt.NoFocus
-                enabled: !BackupService.busy
+                enabled: GoogleAuth.configured && !BackupService.busy
                 onClicked: {
                     if (!GoogleAuth.signedIn)
                         host.signInRequested("backup", "")
@@ -818,7 +876,7 @@ Dialog {
                 text: qsTr("Refresh list")
                 flat: true
                 focusPolicy: Qt.NoFocus
-                enabled: !BackupService.busy
+                enabled: GoogleAuth.configured && !BackupService.busy
                 onClicked: BackupService.refreshArchives()
             }
         }

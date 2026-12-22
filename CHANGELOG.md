@@ -5,8 +5,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-23
+
 ### Added
 
+- Bring your own Google client: Settings → Backups can import a Google Cloud
+  Desktop app client JSON (or paste client ID + secret) to enable Drive backup
+  in builds without a built-in secret, such as the Flathub build. Builds with
+  no usable client hide Google sign-in instead of failing at Google; Export /
+  Import always works.
 - Windows one-click installer (`LangPlayer-<version>-windows-x64-setup.exe`) built with Inno Setup,
   alongside the portable zip.
 - Pronunciation in the dictionary popup: a speaker button, and optional auto-play when a word is
@@ -53,5 +60,6 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.1
 [0.1.0]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.0

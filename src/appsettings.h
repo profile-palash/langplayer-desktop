@@ -139,6 +139,13 @@ public:
     void setGoogleEmail(const QString &v);
     QString googleRefreshToken() const;
     void setGoogleRefreshToken(const QString &v);
+    // Bring-your-own Google OAuth client (for builds without a compiled-in
+    // secret, e.g. Flathub). Stored in the settings file, not encrypted, and
+    // never included in backup exports. Empty when not set.
+    QString googleOwnClientId() const;
+    void setGoogleOwnClientId(const QString &v);
+    QString googleOwnClientSecret() const;
+    void setGoogleOwnClientSecret(const QString &v);
     QString backupSchedule() const;
     void setBackupSchedule(const QString &v);
     QString lastBackupAt() const;
@@ -179,6 +186,7 @@ signals:
     void contextModelsChanged();
     void googleEmailChanged();
     void googleRefreshTokenChanged();
+    void googleOwnClientChanged();
     void backupScheduleChanged();
     void lastBackupAtChanged();
     void lastBackupBytesChanged();

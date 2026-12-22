@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
+#include <QUrl>
 
 #include <functional>
 
@@ -19,6 +20,11 @@ namespace GoogleApi {
 QString errorMessage(int httpStatus, const QByteArray &body, const QString &fallback);
 // True when an OAuth token response says the refresh token is dead (revoked/expired).
 bool isInvalidGrant(const QByteArray &body);
+// Parses a Google Cloud Console OAuth client JSON download
+// (client_secret_*.json, "installed" / Desktop app type). On success fills
+// clientId/clientSecret and returns true; on failure sets error to a message
+// worth showing. Never logs the secret.
+bool parseClientJson(const QByteArray &json, QString *clientId, QString *clientSecret, QString *error);
 
 } // namespace GoogleApi
 
@@ -35,6 +41,11 @@ class GoogleAuth : public QObject
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY signedInChanged)
+    // True when sign-in can work: a compiled-in client secret, or the user's
+    // own OAuth client (bring-your-own, for Flathub-style builds).
+    Q_PROPERTY(bool configured READ configured NOTIFY configuredChanged)
+    Q_PROPERTY(bool usingOwnClient READ usingOwnClient NOTIFY configuredChanged)
+    Q_PROPERTY(QString ownClientId READ ownClientId NOTIFY configuredChanged)
     Q_PROPERTY(QString email READ email NOTIFY emailChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
@@ -46,6 +57,16 @@ public:
     static GoogleAuth *create(QQmlEngine *, QJSEngine *);
 
     bool signedIn() const;
+    bool configured() const;
+    bool usingOwnClient() const;
+    QString ownClientId() const;
+    // Save/remove the user's own OAuth client. Changing the effective client
+    // signs the current account out: refresh tokens and Drive backups are
+    // tied to the client that created them. Returns false + sets error on
+    // invalid input.
+    Q_INVOKABLE bool setOwnClient(const QString &clientId, const QString &clientSecret);
+    Q_INVOKABLE bool importOwnClientJson(const QUrl &fileUrl);
+    Q_INVOKABLE void clearOwnClient();
     QString email() const { return m_email; }
     bool busy() const { return m_busy; }
     QString error() const { return m_error; }
@@ -71,6 +92,7 @@ signals:
     void busyChanged();
     void errorChanged();
     void signInFinished(bool ok);
+    void configuredChanged();
 
 private:
     void setError(const QString &text);

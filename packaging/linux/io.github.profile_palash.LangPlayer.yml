@@ -1,13 +1,32 @@
 # Flatpak manifest for io.github.profile_palash.LangPlayer.
-# Runtime is pinned to the KDE 6.8 SDK (Freedesktop 24.08). User data stays in
+# Runtime is pinned to the KDE 6.8 SDK (Freedesktop 24.08), matching the
+# release workflow's flatpak-builder container. User data stays in
 # $XDG_DATA_HOME, which Flatpak maps to ~/.var/app/io.github.profile_palash.LangPlayer/data.
 #
-# Build: packaging/linux/flatpak.sh
+# This in-repo manifest builds the working tree (type: dir) so the GitHub
+# release bundle can embed the Google client secret from Actions secrets.
+# The Flathub submission uses a copy of this manifest with the LangPlayer
+# source pinned to a public git tag + commit, a current runtime, and no
+# embedded secret: Google sign-in is then hidden until the user adds their
+# own Google client in Settings (Export/Import always works).
+# Build locally with packaging/linux/flatpak.sh.
 app-id: io.github.profile_palash.LangPlayer
 runtime: org.kde.Platform
 runtime-version: '6.8'
 sdk: org.kde.Sdk
 command: langplayer
+# Permissions are deliberately minimal; each one is needed:
+#   ipc            X11 shared memory for video frames
+#   network        translation/dictionary, OpenSubtitles, whisper model
+#                  downloads, HTTP(S) video streaming
+#   wayland/x11    display (xcb fallback for X11 sessions)
+#   pulseaudio     playback and text-to-speech audio
+#   dri            GPU video decoding/rendering via libmpv
+# No filesystem access: videos and subtitles are opened through the
+# file-chooser portal (and drag-and-drop / file URIs), which grants
+# per-file access. Sidecar subtitle auto-detection next to a video and
+# reopening recent files across restarts are limited by this; widening
+# to --filesystem=xdg-videos is the fallback if testing shows it hurts.
 finish-args:
   - --share=ipc
   - --share=network
@@ -30,6 +49,9 @@ modules:
         url: https://github.com/libass/libass.git
         tag: 0.17.3
         commit: e46aedea0a0d17da4c4ef49d84b94a7994664ab5
+        x-checker-data:
+          type: git
+          tag-pattern: ^([\d.]+)$
 
   - name: ffmpeg
     buildsystem: simple
@@ -52,6 +74,9 @@ modules:
         url: https://github.com/FFmpeg/FFmpeg.git
         tag: n7.1
         commit: b08d7969c550a804a59511c7b83f2dd8cc0499b8
+        x-checker-data:
+          type: git
+          tag-pattern: ^n([\d.]+)$
 
   - name: libplacebo
     buildsystem: meson
@@ -66,6 +91,9 @@ modules:
         url: https://github.com/haasn/libplacebo.git
         tag: v6.338.2
         commit: 64c1954570f1cd57f8570a57e51fb0249b57bb90
+        x-checker-data:
+          type: git
+          tag-pattern: ^v([\d.]+)$
 
   - name: mpv
     buildsystem: meson
@@ -81,7 +109,10 @@ modules:
       - type: git
         url: https://github.com/mpv-player/mpv.git
         tag: v0.39.0
-        commit: a0fba7be57f3822d967b04f0f6b6d6341e7516e7
+        commit: a0fba7be57f3822d967b04f0f6d6341e7516e7
+        x-checker-data:
+          type: git
+          tag-pattern: ^v([\d.]+)$
 
   - name: whisper-cpp
     buildsystem: cmake-ninja
@@ -96,6 +127,9 @@ modules:
         url: https://github.com/ggml-org/whisper.cpp.git
         tag: v1.7.5
         commit: 51c6961c7b64b406833f4b6a4a20e67142f69225
+        x-checker-data:
+          type: git
+          tag-pattern: ^v([\d.]+)$
       # GCC 14 no longer ships libstdc++fs; filesystem support is in libstdc++.
       - type: patch
         path: patches/whisper-no-stdc++fs.patch
