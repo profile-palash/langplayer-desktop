@@ -89,15 +89,6 @@ Dialog {
         return ready ? a.name : qsTr("%1 (not set up)").arg(a.name)
     }
 
-    component FlatCombo: ComboBox {
-        id: box
-        focusPolicy: Qt.NoFocus
-        background: Rectangle {
-            radius: 6
-            color: box.hovered || box.pressed ? Theme.raised : "transparent"
-        }
-    }
-
     contentItem: RowLayout {
         spacing: 0
 
@@ -229,8 +220,9 @@ Dialog {
     component AppearancePage: PageColumn {
         SectionTitle { text: qsTr("Appearance") }
         Label { text: qsTr("Theme"); color: Theme.muted }
-        FlatCombo {
+        ComboBox {
             id: themeBox
+            focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
             readonly property var modes: [
                 { key: "light", label: qsTr("Light") },
@@ -254,19 +246,12 @@ Dialog {
         required property var host
         SectionTitle { text: qsTr("Translation") }
         Label { text: qsTr("Provider"); color: Theme.muted }
-        FlatCombo {
+        ComboBox {
             id: providerBox
+            focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
             model: host.providers
             textRole: "label"
-            contentItem: Label {
-                leftPadding: 8
-                rightPadding: providerBox.indicator.width + 8
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                color: Theme.text
-                text: host.current ? host.current.label : ""
-            }
             Component.onCompleted: sync()
             function sync() {
                 currentIndex = Math.max(0, host.providers.findIndex(p => p.key === Settings.translationProvider))
@@ -310,145 +295,7 @@ Dialog {
 
         SectionTitle { text: qsTr("Pronunciation") }
         Hint {
-            text: qsTr("Only the source chosen here is used. If it cannot speak the word, the dictionary card says why instead of trying another source.")
-        }
-        FlatCombo {
-            id: speechBox
-            Layout.fillWidth: true
-            readonly property var sources: [
-                { key: "dictionary", label: qsTr("Dictionary audio link") },
-                { key: "tts", label: qsTr("Qt text-to-speech") },
-                { key: "espeak", label: qsTr("eSpeak NG with the dictionary IPA") },
-                { key: "google", label: qsTr("Google Cloud Text-to-Speech") },
-                { key: "azure", label: qsTr("Microsoft Azure Speech") },
-                { key: "polly", label: qsTr("Amazon Polly") },
-                { key: "custom", label: qsTr("Custom speech API") }
-            ]
-            model: sources
-            textRole: "label"
-            function sync() { currentIndex = Math.max(0, sources.findIndex(m => m.key === Settings.speechSource)) }
-            Component.onCompleted: sync()
-            onActivated: index => Settings.speechSource = sources[index].key
-            Connections {
-                target: Settings
-                function onSpeechChanged() { speechBox.sync() }
-            }
-        }
-
-        // Google Cloud TTS
-        Label { visible: Settings.speechSource === "google"; text: qsTr("Google Cloud API key"); color: Theme.muted }
-        TextField {
-            visible: Settings.speechSource === "google"
-            Layout.fillWidth: true
-            echoMode: TextInput.Password
-            text: Settings.speechGoogleKey
-            placeholderText: qsTr("API key with the Text-to-Speech API enabled")
-            onEditingFinished: Settings.speechGoogleKey = text
-        }
-
-        // Azure
-        Label { visible: Settings.speechSource === "azure"; text: qsTr("Azure Speech key"); color: Theme.muted }
-        TextField {
-            visible: Settings.speechSource === "azure"
-            Layout.fillWidth: true
-            echoMode: TextInput.Password
-            text: Settings.speechAzureKey
-            onEditingFinished: Settings.speechAzureKey = text
-        }
-        Label { visible: Settings.speechSource === "azure"; text: qsTr("Azure region"); color: Theme.muted }
-        TextField {
-            visible: Settings.speechSource === "azure"
-            Layout.fillWidth: true
-            text: Settings.speechAzureRegion
-            placeholderText: qsTr("For example eastus")
-            onEditingFinished: Settings.speechAzureRegion = text
-        }
-        Label { visible: Settings.speechSource === "azure"; text: qsTr("Voice (optional)"); color: Theme.muted }
-        TextField {
-            visible: Settings.speechSource === "azure"
-            Layout.fillWidth: true
-            text: Settings.speechAzureVoice
-            placeholderText: qsTr("Leave empty to use the default voice for the study language")
-            onEditingFinished: Settings.speechAzureVoice = text
-        }
-
-        // Polly
-        Label { visible: Settings.speechSource === "polly"; text: qsTr("AWS access key ID"); color: Theme.muted }
-        TextField {
-            visible: Settings.speechSource === "polly"
-            Layout.fillWidth: true
-            text: Settings.speechPollyAccessKey
-            onEditingFinished: Settings.speechPollyAccessKey = text
-        }
-        Label { visible: Settings.speechSource === "polly"; text: qsTr("AWS secret access key"); color: Theme.muted }
-        TextField {
-            visible: Settings.speechSource === "polly"
-            Layout.fillWidth: true
-            echoMode: TextInput.Password
-            text: Settings.speechPollySecretKey
-            onEditingFinished: Settings.speechPollySecretKey = text
-        }
-        Label { visible: Settings.speechSource === "polly"; text: qsTr("AWS region"); color: Theme.muted }
-        TextField {
-            visible: Settings.speechSource === "polly"
-            Layout.fillWidth: true
-            text: Settings.speechPollyRegion
-            placeholderText: "us-east-1"
-            onEditingFinished: Settings.speechPollyRegion = text
-        }
-        Label { visible: Settings.speechSource === "polly"; text: qsTr("Voice"); color: Theme.muted }
-        TextField {
-            visible: Settings.speechSource === "polly"
-            Layout.fillWidth: true
-            text: Settings.speechPollyVoice
-            placeholderText: "Joanna"
-            onEditingFinished: Settings.speechPollyVoice = text
-        }
-
-        // Custom
-        Label { visible: Settings.speechSource === "custom"; text: qsTr("URL"); color: Theme.muted }
-        TextField {
-            visible: Settings.speechSource === "custom"
-            Layout.fillWidth: true
-            text: Settings.speechCustomUrl
-            placeholderText: qsTr("https://example.com/speak?text={word}&lang={lang}")
-            onEditingFinished: Settings.speechCustomUrl = text
-        }
-        Label { visible: Settings.speechSource === "custom"; text: qsTr("Method"); color: Theme.muted }
-        FlatCombo {
-            id: methodBox
-            visible: Settings.speechSource === "custom"
-            Layout.fillWidth: true
-            model: ["GET", "POST"]
-            function sync() { currentIndex = Math.max(0, model.indexOf(Settings.speechCustomMethod)) }
-            Component.onCompleted: sync()
-            onActivated: index => Settings.speechCustomMethod = model[index]
-        }
-        Label { visible: Settings.speechSource === "custom"; text: qsTr("Headers (one per line, Name: value)"); color: Theme.muted }
-        TextArea {
-            visible: Settings.speechSource === "custom"
-            Layout.fillWidth: true
-            Layout.preferredHeight: 70
-            text: Settings.speechCustomHeaders
-            onEditingFinished: Settings.speechCustomHeaders = text
-            background: Rectangle { color: Theme.panel; radius: 6 }
-        }
-        Label { visible: Settings.speechSource === "custom"; text: qsTr("Body (POST only)"); color: Theme.muted }
-        TextArea {
-            visible: Settings.speechSource === "custom"
-            Layout.fillWidth: true
-            Layout.preferredHeight: 70
-            text: Settings.speechCustomBody
-            onEditingFinished: Settings.speechCustomBody = text
-            background: Rectangle { color: Theme.panel; radius: 6 }
-        }
-        Hint {
-            visible: Settings.speechSource === "custom"
-            text: qsTr("Placeholders: {word}, {lang}, {ipa}. The reply must be audio.")
-        }
-        Hint {
-            visible: Settings.speechSource === "espeak"
-            text: qsTr("Needs espeak-ng installed on this computer.")
+            text: qsTr("Words are spoken with Qt text-to-speech.")
         }
     }
 
@@ -459,22 +306,12 @@ Dialog {
             text: qsTr("Shown under the dictionary definition. Placeholders: {word}, {cues}, {line1} through {line5}. Line 3 is the subtitle you clicked.")
         }
         Label { text: qsTr("AI API"); color: Theme.muted }
-        FlatCombo {
+        ComboBox {
             id: contextBox
+            focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
             model: host.contextChoices
             textRole: "label"
-            contentItem: Label {
-                leftPadding: 8
-                rightPadding: contextBox.indicator.width + 8
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                color: Theme.text
-                text: {
-                    const c = host.contextChoices.find(m => m.key === Settings.contextProvider)
-                    return c ? c.label : (host.contextChoices.length ? qsTr("Choose an AI API") : qsTr("No AI APIs yet"))
-                }
-            }
             function sync() { currentIndex = host.contextChoices.findIndex(m => m.key === Settings.contextProvider) }
             Component.onCompleted: sync()
             onActivated: index => Settings.contextProvider = host.contextChoices[index].key
@@ -527,11 +364,6 @@ Dialog {
                     function onContextProviderChanged() { Qt.callLater(contextModelBox.sync); Settings.refreshContextModels() }
                     function onContextModelsChanged() { if (!contextModelBox.activeFocus) Qt.callLater(contextModelBox.sync) }
                     function onAiApisChanged() { Qt.callLater(contextModelBox.sync) }
-                }
-                background: Rectangle {
-                    radius: 6
-                    color: Theme.panel
-                    border.color: contextModelBox.activeFocus ? Theme.cyan : Theme.border
                 }
             }
             Button {
@@ -696,8 +528,9 @@ Dialog {
                         RowLayout {
                             Layout.fillWidth: true
                             Label { text: qsTr("Type"); color: Theme.muted; Layout.preferredWidth: 80 }
-                            FlatCombo {
+                            ComboBox {
                                 id: typeBox
+                                focusPolicy: Qt.NoFocus
                                 Layout.fillWidth: true
                                 model: card.types
                                 textRole: "label"
@@ -764,8 +597,9 @@ Dialog {
                 Layout.preferredWidth: 220
                 placeholderText: qsTr("Name")
             }
-            FlatCombo {
+            ComboBox {
                 id: newType
+                focusPolicy: Qt.NoFocus
                 Layout.preferredWidth: 200
                 readonly property var types: [
                     { key: "openai", label: qsTr("OpenAI-compatible") },
@@ -791,8 +625,9 @@ Dialog {
     component AsrPage: PageColumn {
         SectionTitle { text: qsTr("Local ASR") }
         Label { text: qsTr("Whisper model"); color: Theme.muted }
-        FlatCombo {
+        ComboBox {
             id: asrBox
+            focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
             readonly property var asrModels: [
                 { id: "tiny", label: qsTr("Tiny") },
@@ -846,8 +681,9 @@ Dialog {
         required property var host
         SectionTitle { text: qsTr("Playback") }
         Label { text: qsTr("Hardware decoding"); color: Theme.muted }
-        FlatCombo {
+        ComboBox {
             id: hwdecBox
+            focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
             readonly property var values: ["auto-safe", "auto", "no"]
             model: [qsTr("Automatic (safe)"), qsTr("Automatic (any)"), qsTr("Off")]
@@ -920,8 +756,9 @@ Dialog {
         Hint {
             text: qsTr("Off, every hour, twice a day, daily or weekly. Archives go to the hidden Drive app folder and include saved words, settings and the prompt template. Only the latest backup is kept; older LangPlayer backups are deleted after each successful backup.")
         }
-        FlatCombo {
+        ComboBox {
             id: scheduleBox
+            focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
             readonly property var schedules: [
                 { key: "off", label: qsTr("Off") },

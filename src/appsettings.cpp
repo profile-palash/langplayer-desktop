@@ -43,6 +43,10 @@ void AppSettings::migrate()
     m_settings.remove(QStringLiteral("google/clientId"));
     m_settings.remove(QStringLiteral("google/clientSecret"));
 
+    // Speaking a word uses Qt text-to-speech only. Drop the old speech-source settings
+    // (including any API keys stored for them) so they are ignored and do not linger.
+    m_settings.remove(QStringLiteral("speech"));
+
     // AI API keys used to be one shared key under Translation. Give it to the AI APIs that
     // used it: the translation provider if that needed a key, otherwise Context AI's provider.
     if (!m_settings.value(QStringLiteral("ai/migrated"), false).toBool()) {
@@ -214,33 +218,6 @@ void AppSettings::setSubtitleScale(double v) { store("subtitles/scale", v, &AppS
 bool AppSettings::autoPlayWordAudio() const { return m_settings.value("dictionary/autoPlayAudio", true).toBool(); }
 void AppSettings::setAutoPlayWordAudio(bool v) { store("dictionary/autoPlayAudio", v, &AppSettings::autoPlayWordAudioChanged); }
 
-// clang-format off
-QString AppSettings::speechSource() const { return m_settings.value("speech/source", "dictionary").toString(); }
-void AppSettings::setSpeechSource(const QString &v) { store("speech/source", v, &AppSettings::speechChanged); }
-QString AppSettings::speechGoogleKey() const { return m_settings.value("speech/googleKey").toString(); }
-void AppSettings::setSpeechGoogleKey(const QString &v) { store("speech/googleKey", v, &AppSettings::speechChanged); }
-QString AppSettings::speechAzureKey() const { return m_settings.value("speech/azureKey").toString(); }
-void AppSettings::setSpeechAzureKey(const QString &v) { store("speech/azureKey", v, &AppSettings::speechChanged); }
-QString AppSettings::speechAzureRegion() const { return m_settings.value("speech/azureRegion").toString(); }
-void AppSettings::setSpeechAzureRegion(const QString &v) { store("speech/azureRegion", v, &AppSettings::speechChanged); }
-QString AppSettings::speechAzureVoice() const { return m_settings.value("speech/azureVoice").toString(); }
-void AppSettings::setSpeechAzureVoice(const QString &v) { store("speech/azureVoice", v, &AppSettings::speechChanged); }
-QString AppSettings::speechPollyAccessKey() const { return m_settings.value("speech/pollyAccessKey").toString(); }
-void AppSettings::setSpeechPollyAccessKey(const QString &v) { store("speech/pollyAccessKey", v, &AppSettings::speechChanged); }
-QString AppSettings::speechPollySecretKey() const { return m_settings.value("speech/pollySecretKey").toString(); }
-void AppSettings::setSpeechPollySecretKey(const QString &v) { store("speech/pollySecretKey", v, &AppSettings::speechChanged); }
-QString AppSettings::speechPollyRegion() const { return m_settings.value("speech/pollyRegion", "us-east-1").toString(); }
-void AppSettings::setSpeechPollyRegion(const QString &v) { store("speech/pollyRegion", v, &AppSettings::speechChanged); }
-QString AppSettings::speechPollyVoice() const { return m_settings.value("speech/pollyVoice", "Joanna").toString(); }
-void AppSettings::setSpeechPollyVoice(const QString &v) { store("speech/pollyVoice", v, &AppSettings::speechChanged); }
-QString AppSettings::speechCustomUrl() const { return m_settings.value("speech/customUrl").toString(); }
-void AppSettings::setSpeechCustomUrl(const QString &v) { store("speech/customUrl", v, &AppSettings::speechChanged); }
-QString AppSettings::speechCustomMethod() const { return m_settings.value("speech/customMethod", "GET").toString(); }
-void AppSettings::setSpeechCustomMethod(const QString &v) { store("speech/customMethod", v, &AppSettings::speechChanged); }
-QString AppSettings::speechCustomHeaders() const { return m_settings.value("speech/customHeaders").toString(); }
-void AppSettings::setSpeechCustomHeaders(const QString &v) { store("speech/customHeaders", v, &AppSettings::speechChanged); }
-QString AppSettings::speechCustomBody() const { return m_settings.value("speech/customBody").toString(); }
-void AppSettings::setSpeechCustomBody(const QString &v) { store("speech/customBody", v, &AppSettings::speechChanged); }
 QString AppSettings::themeMode() const { return m_settings.value("appearance/theme", "system").toString(); }
 void AppSettings::setThemeMode(const QString &v) { store("appearance/theme", v, &AppSettings::themeModeChanged); }
 // clang-format on
@@ -367,8 +344,11 @@ QJsonObject AppSettings::exportJson() const
 {
     QJsonObject object;
     const QStringList keys = m_settings.allKeys();
-    for (const QString &key : keys)
+    for (const QString &key : keys) {
+        if (key.startsWith(QStringLiteral("speech/")))
+            continue;
         object.insert(key, QJsonValue::fromVariant(m_settings.value(key)));
+    }
     if (!object.contains(QStringLiteral("contextAi/prompt")))
         object.insert(QStringLiteral("contextAi/prompt"), contextPrompt());
     return object;
@@ -376,8 +356,12 @@ QJsonObject AppSettings::exportJson() const
 
 void AppSettings::importJson(const QJsonObject &object)
 {
-    for (auto it = object.begin(); it != object.end(); ++it)
+    for (auto it = object.begin(); it != object.end(); ++it) {
+        // Backups from older versions may carry speech-source settings and API keys; ignore them.
+        if (it.key().startsWith(QStringLiteral("speech/")))
+            continue;
         m_settings.setValue(it.key(), it.value().toVariant());
+    }
     // A backup from an older version still has the old key layout.
     if (object.contains(QStringLiteral("translation/apiKey")) || object.contains(QStringLiteral("google/clientSecret"))
         || object.contains(QStringLiteral("google/clientId"))) {

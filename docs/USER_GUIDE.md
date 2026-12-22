@@ -146,8 +146,8 @@ and a card shows:
 - the translation into your Native language;
 - definitions from Wiktionary in your Study language's entry (for English, from the Free
   Dictionary API);
-- a speaker button that plays a free pronunciation when the dictionary provides one (auto-play can
-  be turned off in Settings → Dictionary);
+- a speaker button that speaks the word with Qt text-to-speech (auto-play can be turned off in
+  Settings → Dictionary);
 - buttons to copy the word and to open its full Wiktionary page.
 
 Press <kbd>Space</kbd>, <kbd>A</kbd>, <kbd>S</kbd> or <kbd>D</kbd> (or resume from the controls) to

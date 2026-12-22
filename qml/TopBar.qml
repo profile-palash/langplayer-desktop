@@ -11,8 +11,6 @@ ToolBar {
     property Session session
     // While a video is open the controls sit quieter so they don't compete with the picture.
     readonly property bool watching: session && session.hasMedia
-    readonly property color controlsColor: watching ? Theme.muted : Theme.text
-    readonly property color chevronColor: Theme.muted
     readonly property real controlsOpacity: watching ? 0.72 : 1
 
     signal homeRequested()
@@ -32,50 +30,6 @@ ToolBar {
         width: parent.width
         height: 1
         color: Theme.border
-    }
-
-    component FlatLangBox: ComboBox {
-        id: box
-        required property color labelColor
-        required property color arrowColor
-        required property real fade
-
-        focusPolicy: Qt.NoFocus
-        implicitWidth: 118
-        implicitHeight: 28
-        topInset: 0
-        bottomInset: 0
-        leftPadding: 4
-        rightPadding: 22
-        font.pixelSize: 12
-        opacity: fade
-
-        background: Item {}
-        contentItem: Text {
-            text: box.displayText
-            font: box.font
-            color: box.labelColor
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-        }
-        indicator: Canvas {
-            id: chevron
-            x: box.width - width - 4
-            y: (box.height - height) / 2
-            width: 10
-            height: 6
-            opacity: box.fade
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.reset()
-                ctx.fillStyle = box.arrowColor
-                ctx.moveTo(0, 0)
-                ctx.lineTo(width, 0)
-                ctx.lineTo(width / 2, height)
-                ctx.closePath()
-                ctx.fill()
-            }
-        }
     }
 
     RowLayout {
@@ -118,11 +72,11 @@ ToolBar {
                 font.pixelSize: 11
                 opacity: bar.watching ? 0.85 : 1
             }
-            FlatLangBox {
+            ComboBox {
                 id: studyCombo
-                labelColor: bar.controlsColor
-                arrowColor: bar.chevronColor
-                fade: bar.controlsOpacity
+                focusPolicy: Qt.NoFocus
+                implicitWidth: 118
+                implicitHeight: 28
                 model: Settings.languages
                 textRole: "name"
                 valueRole: "code"
@@ -141,11 +95,11 @@ ToolBar {
                 Layout.leftMargin: 6
                 opacity: bar.watching ? 0.85 : 1
             }
-            FlatLangBox {
+            ComboBox {
                 id: nativeCombo
-                labelColor: bar.controlsColor
-                arrowColor: bar.chevronColor
-                fade: bar.controlsOpacity
+                focusPolicy: Qt.NoFocus
+                implicitWidth: 118
+                implicitHeight: 28
                 model: Settings.languages
                 textRole: "name"
                 valueRole: "code"
