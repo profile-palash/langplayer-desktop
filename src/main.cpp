@@ -135,8 +135,8 @@ int main(int argc, char *argv[])
     // a direct build on the same machine works. Fall back to the CA bundle shipped in the
     // AppImage (packaging/linux/appimage.sh) when the system store comes up empty.
     if (QSslConfiguration::defaultConfiguration().caCertificates().isEmpty()) {
-        const QString bundled = QCoreApplication::applicationDirPath() +
-                                QStringLiteral("/../share/ca-certificates/ca-certificates.crt");
+        const QString bundled =
+            QCoreApplication::applicationDirPath() + QStringLiteral("/../share/ca-certificates/ca-certificates.crt");
         const QList<QSslCertificate> certs = QSslCertificate::fromPath(bundled, QSsl::Pem);
         if (!certs.isEmpty()) {
             QSslConfiguration config = QSslConfiguration::defaultConfiguration();
