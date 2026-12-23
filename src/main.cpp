@@ -4,13 +4,20 @@
 #include "session.h"
 
 #include <QCommandLineParser>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
 #include <QFileOpenEvent>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QKeySequence>
 #include <QQmlApplicationEngine>
+#include <QQmlError>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSslCertificate>
+#include <QSslConfiguration>
+#include <QStandardPaths>
 #include <QSurfaceFormat>
 #include <QTimer>
 #include <QtQml/QQmlExtensionPlugin>
@@ -121,6 +128,24 @@ int main(int argc, char *argv[])
     // libmpv refuses to start unless numbers are formatted the C way.
     std::setlocale(LC_NUMERIC, "C");
 
+#if defined(Q_OS_LINUX)
+    // The AppImage bundles OpenSSL, whose compiled-in CA paths (and Qt's system-CA search)
+    // match the build distribution, not necessarily the user's: with no CA certificates
+    // found, every HTTPS request (translation, dictionary, Drive) fails verification while
+    // a direct build on the same machine works. Fall back to the CA bundle shipped in the
+    // AppImage (packaging/linux/appimage.sh) when the system store comes up empty.
+    if (QSslConfiguration::defaultConfiguration().caCertificates().isEmpty()) {
+        const QString bundled = QCoreApplication::applicationDirPath() +
+                                QStringLiteral("/../share/ca-certificates/ca-certificates.crt");
+        const QList<QSslCertificate> certs = QSslCertificate::fromPath(bundled, QSsl::Pem);
+        if (!certs.isEmpty()) {
+            QSslConfiguration config = QSslConfiguration::defaultConfiguration();
+            config.setCaCertificates(certs);
+            QSslConfiguration::setDefaultConfiguration(config);
+        }
+    }
+#endif
+
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Language-learning video player built on mpv."));
     parser.addHelpOption();
@@ -134,9 +159,30 @@ int main(int argc, char *argv[])
     QQuickStyle::setStyle(QStringLiteral("Material"));
 
     QQmlApplicationEngine engine;
+    // Belt and braces for the Windows bundle: windeployqt puts QML modules in qml/ next to
+    // the exe, while MSYS2's Qt only searches share/qt6/qml unless qt.conf redirects it.
+    engine.addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/qml"));
+    QStringList startupErrors;
+    QObject::connect(&engine, &QQmlEngine::warnings, &app, [&startupErrors](const QList<QQmlError> &warnings) {
+        for (const QQmlError &warning : warnings)
+            startupErrors << warning.toString();
+    });
     engine.loadFromModule("LangPlayer", "Main");
-    if (engine.rootObjects().isEmpty())
+    if (engine.rootObjects().isEmpty()) {
+        // A GUI-subsystem app has no console, so without this a broken bundle (for example
+        // QML modules Qt cannot find) exits with no window and no message at all.
+        const QString logDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        QDir().mkpath(logDir);
+        QFile log(logDir + QStringLiteral("/startup-error.log"));
+        if (log.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            const QString report =
+                QStringLiteral("LangPlayer %1 failed to start at %2\n%3\n")
+                    .arg(QStringLiteral(LANGPLAYER_VERSION), QDateTime::currentDateTime().toString(Qt::ISODate),
+                         startupErrors.join(u'\n'));
+            log.write(report.toUtf8());
+        }
         return 1;
+    }
 
     FileOpenFilter fileOpen(&engine);
     app.installEventFilter(&fileOpen);

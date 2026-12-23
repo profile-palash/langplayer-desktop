@@ -1,7 +1,7 @@
 ; Inno Setup script for LangPlayer.
 ; Built from the portable folder produced by packaging/windows/deploy.sh:
 ;
-;   iscc /DMyAppVersion=0.1.1 packaging/windows/langplayer.iss
+;   iscc /DMyAppVersion=0.1.2 packaging/windows/langplayer.iss
 ;
 ; Output: build-windows/LangPlayer-<version>-windows-x64-setup.exe
 

@@ -10,7 +10,7 @@
 # or aqtinstall, which is universal, and libmpv from fetch-libmpv.sh.
 #
 #   packaging/macos/fetch-libmpv.sh
-#   QT_ROOT_DIR=~/Qt/6.9.3/macos MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
+#   QT_ROOT_DIR=~/Qt/6.12.1/macos MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
 #
 # It is ad-hoc signed; see docs/PACKAGING.md for signing and notarising with a Developer ID.
 set -euo pipefail
@@ -31,7 +31,7 @@ require_secret=ON
 [ -n "${LANGPLAYER_ALLOW_NO_GOOGLE_SECRET:-}" ] && require_secret=OFF
 cmake_args=(-DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF -DCMAKE_PREFIX_PATH="$qt"
   -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="$require_secret"
-  -DCMAKE_OSX_ARCHITECTURES="$archs" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0)
+  -DCMAKE_OSX_ARCHITECTURES="$archs" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4)
 deploy_args=()
 if [ -n "${MPV_ROOT:-}" ]; then
   mpv_root="$(cd "$MPV_ROOT" && pwd)"
