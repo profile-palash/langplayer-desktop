@@ -265,6 +265,11 @@ void Session::close()
 
     m_subTracks.clear();
     m_audioTracks.clear();
+    if (!m_qualityHeights.isEmpty() || m_qualityHeight != 0) {
+        m_qualityHeights.clear();
+        m_qualityHeight = 0;
+        emit qualityChanged();
+    }
     m_asr.cancel();
     ++m_autoCaptionGeneration;
     m_autoCaptionsChecked = false;
@@ -479,6 +484,36 @@ QVariantList Session::subtitleOptions() const
     return out;
 }
 
+QVariantList Session::qualityOptions() const
+{
+    QVariantList out;
+    for (int height : m_qualityHeights)
+        out << QVariantMap{{QStringLiteral("height"), height},
+                           {QStringLiteral("label"), QStringLiteral("%1p").arg(height)},
+                           {QStringLiteral("active"), height == m_qualityHeight}};
+    return out;
+}
+
+void Session::setQuality(int height)
+{
+    if (!m_player || m_location.isEmpty() || height == m_qualityHeight)
+        return;
+    m_qualityHeight = height;
+    emit qualityChanged();
+    const QString format = height > 0
+                               ? QStringLiteral("bestvideo[height<=%1]+bestaudio/best[height<=%1]/best").arg(height)
+                               : QStringLiteral("bestvideo+bestaudio/best");
+    m_player->setMpvProperty(QStringLiteral("ytdl-format"), format);
+    // Reload the same link at the same position, keeping play/pause as it was.
+    const double position = m_player->position();
+    const bool paused = m_player->paused();
+    m_autoCaptionsChecked = false;
+    m_player->command(
+        {QStringLiteral("loadfile"), m_location, QStringLiteral("replace"), QStringLiteral("-1"),
+         QStringLiteral("start=%1,pause=%2").arg(QString::number(position, 'f', 3), paused ? u"yes" : u"no")});
+    emit osd(height > 0 ? tr("Quality %1p").arg(height) : tr("Quality Auto"));
+}
+
 QVariantList Session::audioOptions() const
 {
     QVariantList out;
@@ -673,6 +708,19 @@ void Session::maybeLoadAutoCaptions()
         if (!entries.isEmpty())
             info = entries.first().toObject();
     }
+    // Available resolutions for the quality selector, from the same yt-dlp answer.
+    QList<int> heights;
+    for (const QJsonValue &v : info.value(QStringLiteral("formats")).toArray()) {
+        const int height = v.toObject().value(QStringLiteral("height")).toInt();
+        if (height > 0 && !heights.contains(height))
+            heights << height;
+    }
+    std::sort(heights.begin(), heights.end(), std::greater<>());
+    if (heights != m_qualityHeights) {
+        m_qualityHeights = heights;
+        emit qualityChanged();
+    }
+
     const QJsonObject autos = info.value(QStringLiteral("automatic_captions")).toObject();
     if (autos.isEmpty())
         return;

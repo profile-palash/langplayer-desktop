@@ -27,8 +27,8 @@ QString YtDlp::find()
 
     const QString home = QDir::homePath();
     QStringList dirs = {home + QStringLiteral("/.local/bin"), QStringLiteral("/usr/local/bin"),
-                        QStringLiteral("/opt/homebrew/bin"), QStringLiteral("/usr/bin"),
-                        QStringLiteral("/snap/bin"), home + QStringLiteral("/.local/share/pipx/bin")};
+                        QStringLiteral("/opt/homebrew/bin"),  QStringLiteral("/usr/bin"),
+                        QStringLiteral("/snap/bin"),          home + QStringLiteral("/.local/share/pipx/bin")};
 #ifdef Q_OS_WIN
     const QString local = qEnvironmentVariable("LOCALAPPDATA");
     const QString profile = qEnvironmentVariable("USERPROFILE");
@@ -55,6 +55,6 @@ bool YtDlp::needsYtDlp(const QString &url)
     // Only YouTube links get the install message, and only when the user tries to
     // open one. Nothing is shown at startup, in settings, or for other links.
     const QString host = QUrl(url).host().toLower();
-    return host == u"youtube.com" || host.endsWith(u".youtube.com") || host == u"youtu.be"
-        || host == u"youtube-nocookie.com" || host.endsWith(u".youtube-nocookie.com");
+    return host == u"youtube.com" || host.endsWith(u".youtube.com") || host == u"youtu.be" ||
+           host == u"youtube-nocookie.com" || host.endsWith(u".youtube-nocookie.com");
 }
