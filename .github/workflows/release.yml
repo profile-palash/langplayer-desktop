@@ -105,6 +105,7 @@ jobs:
         run: |
           $shot = Join-Path $env:RUNNER_TEMP 'windows.png'
           $env:LANGPLAYER_SCREENSHOT = $shot
+          $env:QT_QPA_PLATFORM = 'offscreen'
           $proc = Start-Process -FilePath 'build-windows\LangPlayer\langplayer.exe' -PassThru
           if (-not $proc.WaitForExit(60000)) { $proc.Kill(); throw 'langplayer.exe did not exit' }
           if ($proc.ExitCode -ne 0) { throw "langplayer.exe exited with $($proc.ExitCode)" }
