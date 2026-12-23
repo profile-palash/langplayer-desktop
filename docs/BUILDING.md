@@ -42,7 +42,7 @@ sudo apt install g++ cmake ninja-build qt6-base-dev qt6-declarative-dev qml6-mod
 Ubuntu 24.04 ships Qt 6.4, which is too old. Install a newer Qt with the
 [Qt online installer](https://www.qt.io/download-qt-installer-oss) or
 [aqtinstall](https://github.com/miurahr/aqtinstall), and pass its path with
-`-DCMAKE_PREFIX_PATH=$HOME/Qt/6.8.3/gcc_64`.
+`-DCMAKE_PREFIX_PATH=$HOME/Qt/6.12.1/gcc_64`.
 
 Build and run:
 
@@ -98,7 +98,7 @@ Visual Studio (MSVC) works too if you have Qt for MSVC and a libmpv development 
 [shinchiro's builds](https://github.com/shinchiro/mpv-winbuild-cmake/releases)). Point CMake at them:
 
 ```bat
-cmake -S . -B build -DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64 -DMPV_ROOT=C:\libmpv
+cmake -S . -B build -DCMAKE_PREFIX_PATH=C:\Qt\6.12.1\msvc2022_64 -DMPV_ROOT=C:\libmpv
 ```
 
 `MPV_ROOT` is searched for `include/mpv/client.h` and `mpv.lib` / `libmpv.dll.a`.

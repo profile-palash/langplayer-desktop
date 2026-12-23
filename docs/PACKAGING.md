@@ -34,7 +34,7 @@ runs all of them when a version tag is pushed.
 ```sh
 packaging/linux/appimage.sh
 # or, with a Qt from the online installer or aqtinstall:
-QMAKE=$HOME/Qt/6.8.3/gcc_64/bin/qmake packaging/linux/appimage.sh
+QMAKE=$HOME/Qt/6.12.1/gcc_64/bin/qmake packaging/linux/appimage.sh
 ```
 
 The script downloads [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) and its Qt plugin
@@ -142,10 +142,10 @@ VideoToolbox hardware decoding) with mpv's API headers:
 ```sh
 brew install cmake ninja
 packaging/macos/fetch-libmpv.sh
-QT_ROOT_DIR=~/Qt/6.9.3/macos MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
+QT_ROOT_DIR=~/Qt/6.12.1/macos MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
 ```
 
-Output: `build-macos/LangPlayer-<version>-macos-universal.dmg`, for macOS 12 and newer.
+Output: `build-macos/LangPlayer-<version>-macos-universal.dmg`, for macOS 14.4 and newer (Qt 6.12 requires it).
 
 **With Homebrew, for your own Mac.** Simpler, but Homebrew builds only for the Mac it runs on (and
 no longer ships Intel packages), so the app runs only on Macs with the same CPU and the same or a

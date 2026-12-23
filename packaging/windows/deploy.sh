@@ -29,6 +29,17 @@ cp "$work/build/langplayer.exe" "$dist/"
 windeployqt6 --release --qmldir "$root/qml" --no-translations --no-system-d3d-compiler --no-opengl-sw \
   "$dist/langplayer.exe"
 
+# MSYS2's Qt looks for QML modules under share/qt6/qml (its prefix layout), but windeployqt
+# puts them in qml/ next to the exe. Without qt.conf the app exits silently at startup:
+# loadFromModule fails to find QtQuick and main() returns 1 before any window appears.
+cat > "$dist/qt.conf" <<'QTCONF'
+[Paths]
+Prefix=.
+Plugins=.
+Imports=qml
+Qml2Imports=qml
+QTCONF
+
 # Saved words use the SQLite driver only. The other Qt SQL plugins need client libraries we do not ship.
 if [ -d "$dist/sqldrivers" ]; then
   find "$dist/sqldrivers" -type f ! -iname '*sqlite*' -delete

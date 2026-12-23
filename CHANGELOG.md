@@ -5,6 +5,22 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-23
+
+### Changed
+
+- Release builds now use Qt 6.12.1 (AppImage and macOS; Windows and Linux CI already tracked
+  6.12). The macOS build now requires macOS 14.4 or newer, which Qt 6.12 requires.
+
+### Fixed
+
+- The Windows app now opens after install. The bundle was missing `qt.conf`, so Qt could not
+  find its QML modules and the app exited silently before showing a window. Startup failures
+  are now also written to a log file instead of disappearing.
+- The Linux AppImage now bundles CA certificates and uses them when the system certificate
+  store is empty, so translation, dictionary, and other HTTPS features work on systems whose
+  certificate layout Qt cannot find.
+
 ## [0.1.1] - 2026-12-23
 
 ### Added
@@ -60,6 +76,7 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.2
 [0.1.1]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.1
 [0.1.0]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.0

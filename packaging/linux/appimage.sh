@@ -2,7 +2,7 @@
 # Builds LangPlayer-<version>-x86_64.AppImage with linuxdeploy and its Qt plugin.
 #
 #   packaging/linux/appimage.sh            # uses qmake6 / qmake from PATH
-#   QMAKE=/opt/Qt/6.8.3/gcc_64/bin/qmake packaging/linux/appimage.sh
+#   QMAKE=/opt/Qt/6.12.1/gcc_64/bin/qmake packaging/linux/appimage.sh
 #
 # Build on the oldest distribution you want to support: an AppImage runs on systems with the same
 # or a newer glibc than the one it was built on.
@@ -62,6 +62,22 @@ cd "$work"
 
 restore_sql
 trap - EXIT
+
+# Bundle a CA certificate store. The bundled OpenSSL/Qt look for system CAs in
+# distribution-specific paths; on a user's distribution that does not match, no CA
+# certificates are found and every HTTPS request (translation, dictionary, Drive)
+# fails verification. src/main.cpp loads this bundle when the system store is empty.
+ca_bundle=
+for candidate in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt \
+                 /etc/ssl/cert.pem /etc/ssl/certs/ca-bundle.pem; do
+  if [ -f "$candidate" ]; then ca_bundle="$candidate"; break; fi
+done
+if [ -z "$ca_bundle" ]; then
+  echo "error: no CA certificate bundle found on the build system" >&2
+  exit 1
+fi
+mkdir -p "$work/AppDir/usr/share/ca-certificates"
+cp "$ca_bundle" "$work/AppDir/usr/share/ca-certificates/ca-certificates.crt"
 
 if [ -d "$work/AppDir" ]; then
   while IFS= read -r -d '' dir; do
