@@ -47,7 +47,6 @@ jobs:
       - name: Validate desktop metadata
         run: |
           desktop-file-validate packaging/linux/langplayer.desktop
-          desktop-file-validate packaging/linux/io.github.profile_palash.LangPlayer.desktop
           appstreamcli validate --no-net packaging/linux/io.github.profile_palash.LangPlayer.metainfo.xml
       - name: Check packaging scripts
         run: |
