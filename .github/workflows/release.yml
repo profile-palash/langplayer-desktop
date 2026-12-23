@@ -23,13 +23,13 @@ jobs:
             libspeechd2
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.3'
-          modules: 'qtspeech qtmultimedia'
+          version: '6.12.1'
+          modules: 'qtspeech qtmultimedia qttasktree'
           cache: true
       - name: Build AppImage
         env:
           LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
-        run: QMAKE="$QT_ROOT_DIR/bin/qmake" packaging/linux/appimage.sh
+        run: QMAKE="$QT_ROOT_DIR/bin/qmake" bash packaging/linux/appimage.sh
       - uses: actions/upload-artifact@v7
         with:
           name: appimage
@@ -48,15 +48,15 @@ jobs:
       # 6.9 rather than 6.8: open-source 6.8.3 still links the AGL framework, which current Xcode lacks.
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '6.9.3'
-          modules: 'qtspeech qtmultimedia'
+          version: '6.12.1'
+          modules: 'qtspeech qtmultimedia qttasktree'
           cache: true
       - name: Fetch libmpv
         run: packaging/macos/fetch-libmpv.sh
       - name: Build app and disk image
         env:
           LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
-        run: MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
+        run: MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" bash packaging/macos/deploy.sh
       - name: Check both architectures are in the app
         run: |
           for bin in build-macos/LangPlayer.app/Contents/MacOS/LangPlayer \
@@ -99,7 +99,17 @@ jobs:
       - name: Build portable zip and installer
         env:
           LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
-        run: packaging/windows/deploy.sh
+        run: bash packaging/windows/deploy.sh
+      - name: Start the packaged Windows app
+        shell: pwsh
+        run: |
+          $shot = Join-Path $env:RUNNER_TEMP 'windows.png'
+          $env:LANGPLAYER_SCREENSHOT = $shot
+          $proc = Start-Process -FilePath 'build-windows\LangPlayer\langplayer.exe' -PassThru
+          if (-not $proc.WaitForExit(60000)) { $proc.Kill(); throw 'langplayer.exe did not exit' }
+          if ($proc.ExitCode -ne 0) { throw "langplayer.exe exited with $($proc.ExitCode)" }
+          if (-not (Test-Path $shot) -or (Get-Item $shot).Length -eq 0) { throw 'no screenshot: app did not draw its window' }
+          Write-Host 'Windows package started, loaded the interface and drew it'
       - uses: actions/upload-artifact@v7
         with:
           name: windows
