@@ -10,6 +10,7 @@
 #include "randomreader.h"
 #include "streamregistry.h"
 #include "wordstore.h"
+#include "ytdlp.h"
 
 #include <QDir>
 #include <QFile>
@@ -202,6 +203,10 @@ void Session::open(const QString &input)
     const QString path = local ? url.toLocalFile() : QString();
     if (local && !QFileInfo::exists(path)) {
         setError(tr("File not found: %1").arg(path));
+        return;
+    }
+    if (!local && YtDlp::needsYtDlp(url.toString()) && YtDlp::find().isEmpty()) {
+        setError(tr("Please install yt-dlp on your computer to open this link."));
         return;
     }
 

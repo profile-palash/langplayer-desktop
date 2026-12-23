@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Moving the pointer from a subtitle word to the dictionary popup no longer resumes the
+  video: playback stays paused while the dictionary is open, wherever the pointer goes.
+  Space and A/S/D still take priority, closing the dictionary and playing.
+
 ## [0.1.2] - 2026-12-23
 
 ### Changed

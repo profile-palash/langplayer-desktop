@@ -281,6 +281,7 @@ ApplicationWindow {
         enabled: window.playerKeys
         onActivated: {
             window.dismissStudyPopups()
+            window.player.paused = false
             appSession.stepSubtitle(-1)
         }
     }
@@ -290,6 +291,7 @@ ApplicationWindow {
         enabled: window.playerKeys
         onActivated: {
             window.dismissStudyPopups()
+            window.player.paused = false
             appSession.repeatSubtitle()
         }
     }
@@ -299,6 +301,7 @@ ApplicationWindow {
         enabled: window.playerKeys
         onActivated: {
             window.dismissStudyPopups()
+            window.player.paused = false
             appSession.stepSubtitle(1)
         }
     }

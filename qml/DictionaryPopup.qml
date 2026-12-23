@@ -72,15 +72,11 @@ Popup {
         border.color: Theme.border
     }
 
+    onOpened: HoverHub.popupOpen = true
     onClosed: {
-        HoverHub.popupHovered = false
+        HoverHub.popupOpen = false
         if (popup.session)
             popup.session.closeDictionary()
-    }
-
-    HoverHandler {
-        id: popupHover
-        onHoveredChanged: HoverHub.popupHovered = popup.opened && hovered
     }
 
     Connections {
