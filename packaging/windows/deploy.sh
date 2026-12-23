@@ -40,6 +40,29 @@ Imports=qml
 Qml2Imports=qml
 QTCONF
 
+# windeployqt does not copy the offscreen platform plugin, but the release
+# smoke test runs the packaged exe with QT_QPA_PLATFORM=offscreen (GitHub's
+# Windows runners have no GPU). Ship it next to qwindows.dll; fail loudly if
+# MSYS2's Qt layout changes instead of shipping a package the smoke test
+# cannot start.
+mingw_root="$(cygpath -u "${MINGW_PREFIX:-/ucrt64}")"
+qoffscreen=""
+for candidate in \
+  "$mingw_root/share/qt6/plugins/platforms/qoffscreen.dll" \
+  "$mingw_root/lib/qt6/plugins/platforms/qoffscreen.dll" \
+  "$mingw_root/qt6/plugins/platforms/qoffscreen.dll"; do
+  if [ -f "$candidate" ]; then
+    qoffscreen="$candidate"
+    break
+  fi
+done
+if [ -z "$qoffscreen" ]; then
+  echo "qoffscreen.dll not found under $mingw_root; cannot ship offscreen platform plugin" >&2
+  exit 1
+fi
+mkdir -p "$dist/platforms"
+cp "$qoffscreen" "$dist/platforms/"
+
 # Saved words use the SQLite driver only. The other Qt SQL plugins need client libraries we do not ship.
 if [ -d "$dist/sqldrivers" ]; then
   find "$dist/sqldrivers" -type f ! -iname '*sqlite*' -delete
