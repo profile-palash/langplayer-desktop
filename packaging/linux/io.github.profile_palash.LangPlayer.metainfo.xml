@@ -26,12 +26,6 @@
       <li>Optional local subtitle generation with Whisper, and OpenSubtitles search</li>
       <li>Export and import your vocabulary as a file; no analytics or telemetry</li>
     </ul>
-    <p>
-      Note: this Flatpak build is compiled publicly from source, so it has no
-      built-in Google client secret. Google Drive backup works if you add your
-      own Google client in Settings, and Export to file / Import from file
-      always moves your vocabulary between computers.
-    </p>
   </description>
   <categories>
     <category>Education</category>
@@ -46,7 +40,7 @@
     <keyword>dictionary</keyword>
     <keyword>movies</keyword>
   </keywords>
-  <launchable type="desktop-id">io.github.profile_palash.LangPlayer.desktop</launchable>
+  <launchable type="desktop-id">langplayer.desktop</launchable>
   <url type="homepage">https://github.com/profile-palash/langplayer-desktop</url>
   <url type="bugtracker">https://github.com/profile-palash/langplayer-desktop/issues</url>
   <url type="help">https://github.com/profile-palash/langplayer-desktop/blob/main/docs/USER_GUIDE.md</url>

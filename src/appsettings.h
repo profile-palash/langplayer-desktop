@@ -140,7 +140,7 @@ public:
     QString googleRefreshToken() const;
     void setGoogleRefreshToken(const QString &v);
     // Bring-your-own Google OAuth client (for builds without a compiled-in
-    // secret, e.g. Flathub). Stored in the settings file, not encrypted, and
+    // secret, e.g. self-compiled). Stored in the settings file, not encrypted, and
     // never included in backup exports. Empty when not set.
     QString googleOwnClientId() const;
     void setGoogleOwnClientId(const QString &v);

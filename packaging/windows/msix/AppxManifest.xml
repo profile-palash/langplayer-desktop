@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  LangPlayer Microsoft Store (MSIX) manifest template.
+
+  Do NOT upload a package built from this file as-is. The three placeholders
+  below must be replaced with the exact values Partner Center assigns after
+  the app name is reserved (Product management > Product identity):
+
+    __PARTNER_CENTER_IDENTITY_NAME__        Package/Identity/Name
+    __PARTNER_CENTER_PUBLISHER__            Package/Identity/Publisher (CN=...)
+    __PARTNER_CENTER_PUBLISHER_DISPLAY_NAME__  Package/Properties/PublisherDisplayName
+
+  build-msix.ps1 / build-msix.sh do that substitution for you. Version is
+  four-part; the Store reserves the fourth part, so it stays 0
+  (0.1.2 -> 0.1.2.0). Bump the first three parts for every Store submission.
+
+  This is a Desktop Bridge (full-trust) package: the same portable folder
+  packaging/windows/deploy.sh produces, wrapped in an MSIX. The Store
+  re-signs the package, so the file you upload is left unsigned.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  IgnorableNamespaces="uap rescap desktop">
+
+  <Identity
+    Name="__PARTNER_CENTER_IDENTITY_NAME__"
+    Publisher="__PARTNER_CENTER_PUBLISHER__"
+    Version="0.1.2.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>LangPlayer</DisplayName>
+    <PublisherDisplayName>__PARTNER_CENTER_PUBLISHER_DISPLAY_NAME__</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <!-- Windows 10 1809 (17763) is the first release with MSIX; Qt 6.12 needs newer in practice. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Applications>
+    <Application Id="LangPlayer"
+      Executable="langplayer.exe"
+      EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="LangPlayer"
+        Description="Learn a language from films and series: click any subtitle word for its meaning."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile
+          Wide310x150Logo="Assets\Wide310x150Logo.png"
+          Square71x71Logo="Assets\Square71x71Logo.png"
+          Square310x310Logo="Assets\Square310x310Logo.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- Restricted capability: explain it under Submission options in Partner Center.
+         LangPlayer is a normal desktop program: it opens video/subtitle files the
+         user picks anywhere on disk, plays them with mpv, and keeps settings and
+         saved words in the user's profile. It cannot run in an app container. -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

@@ -42,7 +42,7 @@ class GoogleAuth : public QObject
     QML_SINGLETON
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY signedInChanged)
     // True when sign-in can work: a compiled-in client secret, or the user's
-    // own OAuth client (bring-your-own, for Flathub-style builds).
+    // own OAuth client (bring-your-own, for no-secret builds).
     Q_PROPERTY(bool configured READ configured NOTIFY configuredChanged)
     Q_PROPERTY(bool usingOwnClient READ usingOwnClient NOTIFY configuredChanged)
     Q_PROPERTY(QString ownClientId READ ownClientId NOTIFY configuredChanged)
