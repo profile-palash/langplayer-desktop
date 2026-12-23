@@ -1,0 +1,84 @@
+# Paste-ready: save as .github/workflows/msix.yml in langplayer-desktop.
+# (Muse's GitHub connector cannot push workflow files, so this is pasted in
+# through the browser or by Palash - see WINDOWS-STORE.md.)
+#
+# Builds the portable Windows folder exactly like the release workflow, then
+# wraps it in an UNSIGNED MSIX and uploads it as a workflow artifact.
+# Download the artifact and upload the .msix to Partner Center by hand;
+# Microsoft signs it. Nothing is published automatically.
+#
+# Before the first run, add these repository VARIABLES (Settings > Secrets
+# and variables > Actions > Variables) from Partner Center > your app >
+# Product management > Product identity. They are not secrets:
+#   MSIX_IDENTITY_NAME          e.g. 12345Palash.LangPlayer
+#   MSIX_PUBLISHER              e.g. CN=00000000-0000-0000-0000-000000000000
+#   MSIX_PUBLISHER_DISPLAY_NAME e.g. Palash
+name: MSIX (Microsoft Store)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Four-part Store version (trailing 0)"
+        required: true
+        default: "0.1.2.0"
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    name: Windows MSIX
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: zip
+          pacboy: >-
+            toolchain:p cmake:p ninja:p qt6-base:p qt6-declarative:p qt6-speech:p qt6-tools:p mpv:p zlib:p
+      - name: Build portable folder
+        env:
+          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
+        run: bash packaging/windows/deploy.sh
+      - name: Start the packaged Windows app
+        shell: pwsh
+        run: |
+          $shot = Join-Path $env:RUNNER_TEMP 'windows.png'
+          $env:LANGPLAYER_SCREENSHOT = $shot
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $proc = Start-Process -FilePath 'build-windows\LangPlayer\langplayer.exe' -PassThru
+          if (-not $proc.WaitForExit(60000)) { $proc.Kill(); throw 'langplayer.exe did not exit' }
+          if ($proc.ExitCode -ne 0) { throw "langplayer.exe exited with $($proc.ExitCode)" }
+          if (-not (Test-Path $shot) -or (Get-Item $shot).Length -eq 0) { throw 'no screenshot: app did not draw its window' }
+      - name: Generate tile assets
+        shell: pwsh
+        run: |
+          python -m pip install --quiet Pillow
+          python packaging/windows/msix/generate-assets.py
+      - name: Pack unsigned MSIX
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          if (-not $env:MSIX_IDENTITY_NAME -or -not $env:MSIX_PUBLISHER -or -not $env:MSIX_PUBLISHER_DISPLAY_NAME) {
+            throw 'Set the MSIX_IDENTITY_NAME / MSIX_PUBLISHER / MSIX_PUBLISHER_DISPLAY_NAME repository variables from Partner Center Product identity first.'
+          }
+          .\packaging\windows\msix\build-msix.ps1 `
+            -DistDir build-windows\LangPlayer `
+            -IdentityName $env:MSIX_IDENTITY_NAME `
+            -Publisher $env:MSIX_PUBLISHER `
+            -PublisherDisplayName $env:MSIX_PUBLISHER_DISPLAY_NAME `
+            -Version "${{ inputs.version }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: msix
+          path: build-windows/LangPlayer_*_x64.msix
+          if-no-files-found: error

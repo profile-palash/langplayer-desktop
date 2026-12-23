@@ -244,7 +244,7 @@ private slots:
 
     void googleAuthUnconfiguredBuild()
     {
-        // Test builds have no compiled-in Google client secret, like the Flathub
+        // Test builds have no compiled-in Google client secret, like a self-compiled
         // build: sign-in must explain itself instead of failing at Google.
         GoogleAuth auth;
         if (auth.configured())

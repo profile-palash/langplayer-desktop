@@ -1,3 +1,20 @@
+# Paste-ready: replace .github/workflows/release.yml in langplayer-desktop with
+# this whole file. (Muse's GitHub connector cannot push workflow files, so this
+# is pasted through the browser or pushed by Palash.)
+#
+# Changes vs the v0.1.2 release workflow:
+#   * flatpak job REMOVED (no more LangPlayer.flatpak asset).
+#   * linux-packages job ADDED: .deb (Debian trixie), .rpm (Fedora), .pkg.tar.zst
+#     (Arch), each built+smoke-installed in its own distro container.
+#   * macos job unchanged (no signing for now).
+#   * publish now needs [appimage, linux-packages, macos, windows] and checks
+#     every expected asset type is in dist/ before publishing; the desktop
+#     release and the homepage mirror both upload dist/*, so the .deb/.rpm/
+#     .pkg.tar.zst are included automatically.
+#   * MSIX is NOT part of this workflow. It stays a separate manual
+#     workflow_dispatch file: paste msix-workflow.yml as
+#     .github/workflows/msix.yml (unsigned, uploaded to Partner Center by hand).
+#
 name: Release
 
 # Push a tag like v0.2.0 to build every package and attach it to a draft GitHub release.
@@ -38,6 +55,70 @@ jobs:
   # One universal disk image for Apple silicon and Intel Macs. Homebrew builds only for the Mac it
   # runs on (and has no Intel packages any more), so this uses the official Qt, which is universal,
   # and a prebuilt universal libmpv.
+
+  # Native distro packages, each built in its own distribution container so the
+  # binary links that distribution's Qt 6 / libmpv (a .deb built against Qt 6.12
+  # would not run on distro Qt). Debian trixie has Qt 6.8 (app needs 6.5+).
+  linux-packages:
+    name: Linux ${{ matrix.format }} package
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - format: deb
+            image: debian:trixie
+            install: apt-get update && apt-get install -y cmake ninja-build g++ qt6-base-dev qt6-declarative-dev qt6-speech-dev qt6-multimedia-dev libmpv-dev zlib1g-dev libgl1-mesa-dev dpkg-dev file ca-certificates git
+          - format: rpm
+            image: fedora:42
+            install: dnf install -y cmake ninja-build gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtspeech-devel qt6-qtmultimedia-devel mpv-libs-devel zlib-devel mesa-libGL-devel rpm-build file git
+          - format: pacman
+            image: archlinux:latest
+            install: pacman -Syu --noconfirm cmake ninja gcc qt6-base qt6-declarative qt6-speech qt6-multimedia mpv zlib zstd git
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: ${{ matrix.install }}
+      - name: Build ${{ matrix.format }} package
+        env:
+          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
+          LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET: 'ON'
+        run: |
+          set -euo pipefail
+          bash packaging/linux/build-linux-packages.sh ${{ matrix.format }}
+          ls -lh dist/
+      - name: Inspect package contents
+        run: |
+          set -euo pipefail
+          case "${{ matrix.format }}" in
+            deb) dpkg-deb --info dist/*.deb; dpkg-deb -c dist/*.deb | grep -q 'usr/bin/langplayer';;
+            rpm) rpm -qip dist/*.rpm; rpm -qlp dist/*.rpm | grep -qx /usr/bin/langplayer;;
+            pacman) tar --zstd -tf dist/*.pkg.tar.zst | grep -qx usr/bin/langplayer;;
+          esac
+      - name: Smoke-install the package
+        run: |
+          set -euo pipefail
+          case "${{ matrix.format }}" in
+            deb) apt-get install -y ./dist/*.deb;;
+            rpm) dnf install -y ./dist/*.rpm;;
+            pacman) pacman -U --noconfirm dist/*.pkg.tar.zst;;
+          esac
+          test -x /usr/bin/langplayer
+          if ldd /usr/bin/langplayer | grep -q 'not found'; then
+            ldd /usr/bin/langplayer | grep 'not found' >&2; exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-package-${{ matrix.format }}
+          if-no-files-found: error
+          path: dist/*
+
+  # One universal disk image for Apple silicon and Intel Macs. Homebrew builds only for the Mac it
+  # runs on (and has no Intel packages any more), so this uses the official Qt, which is universal,
+  # and a prebuilt universal libmpv.
+
+  # Native distro packages (.deb / .rpm / Arch .pkg.tar.zst) from one staged install.
   macos:
     name: macOS universal
     runs-on: macos-latest
@@ -118,39 +199,9 @@ jobs:
             build-windows/LangPlayer-*-windows-x64.zip
             build-windows/LangPlayer-*-windows-x64-setup.exe
 
-  flatpak:
-    name: Linux Flatpak
-    runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.8
-      options: --privileged
-    steps:
-      - uses: actions/checkout@v7
-      # The Flatpak sandbox does not inherit environment variables, so the secret is written to an
-      # untracked file in the source tree, which the manifest copies in and CMake reads.
-      - name: Provide the Google client secret to the Flatpak build
-        env:
-          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
-        run: |
-          if [ -z "$LANGPLAYER_GOOGLE_CLIENT_SECRET" ]; then
-            echo "LANGPLAYER_GOOGLE_CLIENT_SECRET is not set" >&2
-            exit 1
-          fi
-          umask 077
-          printf '%s' "$LANGPLAYER_GOOGLE_CLIENT_SECRET" > .google-client-secret
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          bundle: LangPlayer.flatpak
-          manifest-path: packaging/linux/io.github.profile_palash.LangPlayer.yml
-          cache-key: flatpak-kde-6.8
-      - uses: actions/upload-artifact@v7
-        with:
-          name: flatpak
-          path: LangPlayer.flatpak
-
   publish:
     name: Publish release
-    needs: [appimage, macos, windows, flatpak]
+    needs: [appimage, linux-packages, macos, windows]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     steps:
@@ -158,6 +209,17 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Check every expected package is present
+        run: |
+          set -euo pipefail
+          ls -lh dist/
+          for pattern in '*.AppImage' '*.deb' '*.rpm' '*.pkg.tar.zst' '*.dmg' \
+                         '*-windows-x64.zip' '*-windows-x64-setup.exe'; do
+            if ! compgen -G "dist/$pattern" > /dev/null; then
+              echo "missing release asset: dist/$pattern" >&2
+              exit 1
+            fi
+          done
       - name: Publish desktop release
         uses: softprops/action-gh-release@v3
         with:

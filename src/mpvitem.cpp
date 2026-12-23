@@ -3,6 +3,7 @@
 #include "appsettings.h"
 #include "mpvnode.h"
 #include "streamregistry.h"
+#include "ytdlp.h"
 
 #include <QGuiApplication>
 #include <QOpenGLContext>
@@ -227,6 +228,11 @@ MpvItem::MpvItem(QQuickItem *parent)
     opt("sub-visibility", "no");
     opt("sid", "no");
     opt("volume", QByteArray::number(settings->volume()));
+    // Online videos use the user's own yt-dlp (never bundled). Point mpv's hook at the
+    // copy we found, since a GUI app's PATH often misses where users installed it.
+    opt("ytdl", "yes");
+    if (const QString ytdlp = YtDlp::find(); !ytdlp.isEmpty())
+        opt("script-opts", "ytdl_hook-ytdl_path=" + ytdlp.toUtf8());
 
     if (mpv_initialize(handle) < 0) {
         qWarning("mpv: mpv_initialize failed");

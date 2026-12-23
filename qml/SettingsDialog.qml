@@ -730,7 +730,7 @@ Dialog {
         SectionTitle { text: qsTr("Google account") }
         Hint {
             visible: !GoogleAuth.configured
-            text: qsTr("Google Drive backup is not available in this build (for example the Flathub build, which is compiled publicly from source). Add your own Google client below to enable it, or use Export to file / Import from file to move your words between computers.")
+            text: qsTr("Google Drive backup is not available in this build (for example a build compiled from source). Add your own Google client below to enable it, or use Export to file / Import from file to move your words between computers.")
         }
         Hint {
             visible: GoogleAuth.configured
@@ -766,7 +766,7 @@ Dialog {
         Hint {
             text: GoogleAuth.usingOwnClient
                   ? qsTr("Using your own Google client %1. Backups made with a different client will not appear. Your secret is stored in the settings file on this computer only and is never included in backup exports.").arg(GoogleAuth.ownClientId)
-                  : qsTr("Optional: use your own Google Cloud Desktop app client instead of the built-in one. This enables Drive backup in builds without a built-in secret, such as the Flathub build. Import the client_secret JSON from Google Cloud Console, or paste the client ID and secret. Changing the client signs you out, and backups made with a different client will not appear.")
+                  : qsTr("Optional: use your own Google Cloud Desktop app client instead of the built-in one. This enables Drive backup in builds without a built-in secret, such as a build you compile yourself. Import the client_secret JSON from Google Cloud Console, or paste the client ID and secret. Changing the client signs you out, and backups made with a different client will not appear.")
         }
         TextField {
             id: ownClientIdField

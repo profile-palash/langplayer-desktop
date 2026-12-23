@@ -1,4 +1,5 @@
 #include "session.h"
+#include "ytdlp.h"
 
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -27,6 +28,18 @@ private slots:
     {
         QStandardPaths::setTestModeEnabled(true);
         std::setlocale(LC_NUMERIC, "C");
+    }
+
+    void ytDlpDetection()
+    {
+        QVERIFY(YtDlp::needsYtDlp(QStringLiteral("https://www.youtube.com/watch?v=abc")));
+        QVERIFY(YtDlp::needsYtDlp(QStringLiteral("https://youtu.be/abc")));
+        QVERIFY(!YtDlp::needsYtDlp(QStringLiteral("https://example.com/movie.mp4")));
+        QVERIFY(!YtDlp::needsYtDlp(QStringLiteral("https://vimeo.com/123")));
+        QVERIFY(!YtDlp::needsYtDlp(QStringLiteral("/home/user/movie.mkv")));
+        qputenv("LANGPLAYER_YTDLP_PATH", "/nonexistent/yt-dlp");
+        QVERIFY(YtDlp::find().isEmpty());
+        qunsetenv("LANGPLAYER_YTDLP_PATH");
     }
 
     void activeCueFollowsTime()

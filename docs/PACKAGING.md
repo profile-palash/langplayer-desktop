@@ -9,6 +9,7 @@ runs all of them when a version tag is pushed.
 - [Linux: Arch package](#linux-arch-package)
 - [Linux: other distributions](#linux-other-distributions)
 - [Windows](#windows)
+- [Windows: Microsoft Store (MSIX)](#windows-microsoft-store-msix)
 - [macOS](#macos)
 - [Licences of bundled libraries](#licences-of-bundled-libraries)
 
@@ -73,29 +74,26 @@ package, copy it, set `sha256sums` (`updpkgsums`), and generate `.SRCINFO`
 Runtime dependencies: Qt 6 Base, Qt 6 Declarative (the QtQuick, Controls, Layouts, Shapes and
 Dialogs QML modules), libmpv, zlib. Recommend the Qt Wayland plugin.
 
-## Linux: Flatpak
+## Linux: .deb, .rpm and pacman packages
 
-The manifest is `packaging/linux/io.github.profile_palash.LangPlayer.yml`. It pins the KDE 6.8
-runtime and builds libass, FFmpeg 7.1, libmpv 0.39, whisper.cpp 1.7.5 and
-LangPlayer. The sandbox can open videos through the file portal, use the GPU (`--device=dri`),
-play audio (`--socket=pulseaudio`) and download models (`--share=network`). It does not get blanket
-access to the home directory.
-
-Saved words, downloaded models and backup scratch files use `QStandardPaths::AppDataLocation`.
-Inside Flatpak that is `~/.var/app/io.github.profile_palash.LangPlayer/data`, so an update does not
-wipe them.
+Build on the distribution the package is for, so it links that distribution's
+Qt 6 and libmpv:
 
 ```sh
-flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install --user -y flathub org.kde.Platform//6.8 org.kde.Sdk//6.8
-packaging/linux/flatpak.sh
-flatpak install --user build-flatpak/LangPlayer.flatpak
+packaging/linux/build-linux-packages.sh deb     # Debian/Ubuntu -> dist/*.deb
+packaging/linux/build-linux-packages.sh rpm     # Fedora        -> dist/*.rpm
+packaging/linux/build-linux-packages.sh pacman  # Arch          -> dist/*.pkg.tar.zst
 ```
 
-LangPlayer's Google Cloud OAuth desktop client ID is built into the app. Its client secret is not
-in the source; release builds compile it in from the LANGPLAYER_GOOGLE_CLIENT_SECRET Actions secret.
-There is no Settings field for either, and neither is written to the settings file. Publishing on Flathub still needs a review
-of this manifest; the app ID is `io.github.profile_palash.LangPlayer`.
+Each package installs `/usr/bin/langplayer`, the desktop file, icon, metainfo
+and licence, and declares its Qt 6 / libmpv dependencies (the .deb works its
+library dependencies out with `dpkg-shlibdeps`). The release workflow builds
+all three and checks the package contents before publishing.
+
+LangPlayer's Google client secret is not in the source; release builds compile
+it in from the `LANGPLAYER_GOOGLE_CLIENT_SECRET` Actions secret. Builds
+without it hide Google sign-in; Export/Import and bring-your-own Google
+client still work.
 
 ## Windows
 
@@ -125,6 +123,32 @@ Test the folder or the installed app on a Windows computer that has never had MS
 missing DLL shows up as an error dialog naming it.
 
 Code signing (with `signtool`) stops SmartScreen from warning about an unknown publisher.
+
+## Windows: Microsoft Store (MSIX)
+
+The Store package is the portable folder above, wrapped as a Desktop Bridge
+MSIX (full-trust, `langplayer.exe` as the entry point). Reserve the app name
+in Partner Center first, then copy the three identity values from
+**Product management → Product identity** — the package must match them
+exactly:
+
+```powershell
+packaging/windows/deploy.sh   # in MSYS2, makes build-windows/LangPlayer
+.\packaging\windows\msix\build-msix.ps1 `
+  -DistDir build-windows\LangPlayer `
+  -IdentityName "<Package/Identity/Name>" `
+  -Publisher "<Package/Identity/Publisher>" `
+  -PublisherDisplayName "<Package/Properties/PublisherDisplayName>"
+```
+
+Output: `build-windows/LangPlayer-<version>.0_x64.msix` (four-part version,
+trailing `0` — the Store reserves the fourth part). Upload it to Partner
+Center **unsigned**; Microsoft signs Store packages, so no code-signing
+certificate is needed. Tile assets in `packaging/windows/msix/assets/` are
+generated from `resources/langplayer.png` by
+`packaging/windows/msix/generate-assets.py`. Details, sideload testing and
+the `runFullTrust` explanation for the submission form:
+[packaging/windows/msix/README.md](../packaging/windows/msix/README.md).
 
 ## macOS
 

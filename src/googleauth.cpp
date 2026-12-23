@@ -235,7 +235,7 @@ bool GoogleAuth::signedIn() const
 
 QString GoogleAuth::clientId() const
 {
-    // Bring-your-own credentials win over the compiled-in client, so Flathub-style
+    // Bring-your-own credentials win over the compiled-in client, so no-secret
     // builds (no compiled secret) and anyone who prefers their own Google Cloud
     // project can still use Drive backups.
     if (usingOwnClient())
@@ -338,7 +338,7 @@ void GoogleAuth::signIn()
     if (m_busy)
         return;
     if (!configured()) {
-        // Builds without a compiled-in client secret (e.g. Flathub) cannot complete
+        // Builds without a compiled-in client secret (e.g. self-compiled) cannot complete
         // Google's token exchange; say so instead of failing at Google with a
         // cryptic invalid_request. Export/Import still moves words between computers.
         fail(tr("Google Drive backup is not available in this build. "

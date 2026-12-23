@@ -194,9 +194,8 @@ to a hidden folder in your Google Drive, on a schedule or on demand. Sign in
 with Google there; words from Drive backups are merged with the words on this
 computer. Only the latest backup is kept.
 
-Some builds (for example the Flathub build, which is compiled publicly from
-source) have no built-in Google client secret, so Google sign-in is hidden
-there. **Export to file / Import from file** always works for moving words
+Some builds (for example ones you compile yourself from source) have no
+built-in Google client secret, so Google sign-in is hidden there. **Export to file / Import from file** always works for moving words
 between computers.
 
 ### Your own Google client (advanced)

@@ -72,6 +72,7 @@ qt_add_qml_module(langplayer_core
     src/googleauth.cpp src/googleauth.h
     src/learning.cpp src/learning.h
     src/wordstore.cpp src/wordstore.h
+    src/ytdlp.cpp src/ytdlp.h
     src/bytesource.cpp src/bytesource.h
     src/cuemodel.cpp src/cuemodel.h
     src/languages.cpp src/languages.h
@@ -99,7 +100,7 @@ target_compile_definitions(langplayer_core PUBLIC LANGPLAYER_VERSION="${PROJECT_
 
 # Google Drive backup sign-in needs LangPlayer's Desktop OAuth client secret. It is not kept in the
 # source: it comes from -DLANGPLAYER_GOOGLE_CLIENT_SECRET=..., the environment variable of the same
-# name, or an untracked file (.google-client-secret in the source tree, used by the Flatpak build,
+# name, or an untracked file (.google-client-secret in the source tree, used by some package builds,
 # or ~/.config/langplayer-build/google-client-secret for local builds). Builds without it still work,
 # but Google sign-in for backups cannot finish.
 set(LANGPLAYER_GOOGLE_CLIENT_SECRET "" CACHE STRING "Google Desktop OAuth client secret compiled into LangPlayer")
@@ -181,8 +182,6 @@ install(TARGETS langplayer
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(UNIX AND NOT APPLE)
   install(FILES packaging/linux/langplayer.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-  install(FILES packaging/linux/io.github.profile_palash.LangPlayer.desktop
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
   install(FILES resources/langplayer.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
     RENAME io.github.profile_palash.LangPlayer.svg)

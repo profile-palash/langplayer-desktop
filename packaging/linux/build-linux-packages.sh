@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Build native Linux packages: .deb (Debian/Ubuntu), .rpm (Fedora) and
+# .pkg.tar.zst (Arch) from one staged /usr install tree.
+#
+#   packaging/linux/build-linux-packages.sh                 # build + all three
+#   packaging/linux/build-linux-packages.sh deb|rpm|pacman  # build + one
+#   packaging/linux/build-linux-packages.sh <build-dir> <stage>/usr
+#                                                           # package a staged tree (CI)
+#
+# Output: dist/langplayer_<version>_amd64.deb, dist/langplayer-<version>-1.x86_64.rpm,
+#         dist/langplayer-<version>-1-x86_64.pkg.tar.zst
+# Dependency names are written per distribution below; the binary itself links
+# Qt 6 / libmpv from the build system, so build on the oldest release you support.
+# Google secret: LANGPLAYER_GOOGLE_CLIENT_SECRET env when set (release builds).
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+dist="$root/dist"; mkdir -p "$dist"
+version="$(sed -n '/^project(langplayer/,/)/s/.*VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")"
+[ -n "$version" ] || { echo "error: could not read version" >&2; exit 1; }
+formats="${FORMATS:-deb rpm pacman}"; stage=""
+case "${1:-}" in
+  deb|rpm|pacman) formats="$1";;
+  "") ;;
+  *) stage="$(cd "$(dirname "$2")" && pwd)";;  # $2 = <stage>/usr
+esac
+if [ -z "$stage" ]; then
+  work="$root/build-linux-packages"; stage="$work/stage"
+  generator=(); command -v ninja >/dev/null && generator=(-G Ninja)
+  cmake -S "$root" -B "$work/build" "${generator[@]}" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr -DLANGPLAYER_BUILD_TESTS=OFF \
+    -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="${LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET:-OFF}"
+  cmake --build "$work/build"
+  rm -rf "$stage"; DESTDIR="$stage" cmake --install "$work/build"
+fi
+test -x "$stage/usr/bin/langplayer"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+
+for format in $formats; do case "$format" in
+deb)
+  cp -a "$stage" "$tmp/deb"; mkdir -p "$tmp/deb/DEBIAN"; chmod 755 "$tmp/deb/DEBIAN"
+  cat > "$tmp/deb/DEBIAN/control" <<EOF
+Package: langplayer
+Version: $version
+Section: video
+Priority: optional
+Architecture: amd64
+Depends: libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6widgets6t64 | libqt6widgets6, libqt6network6t64 | libqt6network6, libqt6qml6, libqt6quick6, libqt6sql6, libqt6sql6-sqlite, libqt6texttospeech6, libqt6multimedia6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, libmpv2 | libmpv1, libsqlite3-0, libc6, libstdc++6
+Maintainer: Palash <https://langplayer.palashh.com.bd/>
+Homepage: https://langplayer.palashh.com.bd/
+Description: Learn languages with movies
+ Watch films and series with two subtitle languages, click any word for its
+ meaning and pronunciation, save words and practise them with games.
+EOF
+  dpkg-deb --root-owner-group --build "$tmp/deb" "$dist/langplayer_${version}_amd64.deb"
+  dpkg-deb -c "$dist/langplayer_${version}_amd64.deb" | grep -q 'usr/bin/langplayer';;
+rpm)
+  mkdir -p "$tmp/rpmbuild"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+  cat > "$tmp/rpmbuild/SPECS/langplayer.spec" <<EOF
+Name: langplayer
+Version: $version
+Release: 1
+Summary: Learn languages with movies
+License: GPL-3.0-or-later
+URL: https://langplayer.palashh.com.bd/
+Requires: qt6-qtbase, qt6-qtdeclarative, qt6-qtspeech, qt6-qtmultimedia, mpv-libs, sqlite-libs
+%description
+Watch films and series with two subtitle languages, click any word for its
+meaning and pronunciation, save words and practise them with games.
+%install
+cp -a $stage/. %{buildroot}/
+%files
+/usr/bin/langplayer
+/usr/share/applications/*
+/usr/share/icons/hicolor/scalable/apps/*
+/usr/share/metainfo/*
+/usr/share/licenses/langplayer/*
+EOF
+  rpmbuild --define "_topdir $tmp/rpmbuild" --target x86_64 -bb "$tmp/rpmbuild/SPECS/langplayer.spec"
+  cp "$tmp"/rpmbuild/RPMS/x86_64/langplayer-"$version"-1.x86_64.rpm "$dist/"
+  rpm -qlp "$dist/langplayer-$version-1.x86_64.rpm" | grep -qx /usr/bin/langplayer;;
+pacman)
+  mkdir -p "$tmp/pkg"; cp -a "$stage/." "$tmp/pkg/"
+  size="$(du -sb "$tmp/pkg" | cut -f1)"
+  cat > "$tmp/pkg/.PKGINFO" <<EOF
+pkgname = langplayer
+pkgbase = langplayer
+pkgver = $version-1
+pkgdesc = Learn languages with movies
+url = https://langplayer.palashh.com.bd/
+builddate = $(date +%s)
+packager = Palash
+size = $size
+arch = x86_64
+license = GPL-3.0-or-later
+depend = qt6-base
+depend = qt6-declarative
+depend = qt6-speech
+depend = qt6-multimedia
+depend = mpv
+depend = sqlite
+EOF
+  (cd "$tmp/pkg" && tar --zstd -cf "$dist/langplayer-$version-1-x86_64.pkg.tar.zst" .PKGINFO usr)
+  tar --zstd -tf "$dist/langplayer-$version-1-x86_64.pkg.tar.zst" | grep -qx usr/bin/langplayer;;
+esac; done
+echo "Built in $dist:"; ls -1 "$dist"

@@ -66,6 +66,8 @@ class Session : public QObject
     Q_PROPERTY(int syncOffsetMs READ syncOffsetMs WRITE setSyncOffsetMs NOTIFY syncOffsetMsChanged)
     Q_PROPERTY(QVariantList subtitleOptions READ subtitleOptions NOTIFY tracksChanged)
     Q_PROPERTY(QVariantList audioOptions READ audioOptions NOTIFY tracksChanged)
+    Q_PROPERTY(QVariantList qualityOptions READ qualityOptions NOTIFY qualityChanged)
+    Q_PROPERTY(int qualityHeight READ qualityHeight NOTIFY qualityChanged)
     Q_PROPERTY(QString subtitleKey READ subtitleKey NOTIFY tracksChanged)
     Q_PROPERTY(QString subtitleLabel READ subtitleLabel NOTIFY tracksChanged)
     Q_PROPERTY(QString subtitleSource READ subtitleSource NOTIFY tracksChanged)
@@ -102,6 +104,8 @@ public:
     void setSyncOffsetMs(int ms);
     QVariantList subtitleOptions() const;
     QVariantList audioOptions() const;
+    QVariantList qualityOptions() const;
+    int qualityHeight() const { return m_qualityHeight; }
     QString subtitleKey() const { return m_subKey; }
     QString subtitleLabel() const;
     QString subtitleSource() const { return m_subSource; }
@@ -119,6 +123,7 @@ public:
     Q_INVOKABLE void cycleSubtitle();
     Q_INVOKABLE void selectAudio(int trackId);
     Q_INVOKABLE void cycleAudio();
+    Q_INVOKABLE void setQuality(int height);
     Q_INVOKABLE void stepSubtitle(int delta);
     Q_INVOKABLE void repeatSubtitle();
     Q_INVOKABLE void seekToCue(int index);
@@ -152,6 +157,7 @@ signals:
     void autoPauseChanged();
     void syncOffsetMsChanged();
     void tracksChanged();
+    void qualityChanged();
     void subtitleStatusChanged();
     void dictionaryOpenChanged();
     void wordSavedChanged();
@@ -230,6 +236,8 @@ private:
     QString m_subKey = QStringLiteral("off");
     QString m_subSource;
     bool m_userPicked = false;
+    QList<int> m_qualityHeights;
+    int m_qualityHeight = 0; // 0 = Auto
 
     CueList m_cues;
     int m_activeIndex = -1;

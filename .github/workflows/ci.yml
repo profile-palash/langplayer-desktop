@@ -1,3 +1,16 @@
+# Paste-ready: replace .github/workflows/ci.yml in langplayer-desktop with
+# this whole file. (Muse's GitHub connector cannot push workflow files.)
+#
+# Changes vs the current ci.yml, Linux (Arch) job only:
+#   * `test -x packaging/linux/flatpak.sh` and the Flatpak manifest
+#     (`test -f ...LangPlayer.yml`) checks removed (Flatpak is gone).
+#   * New "Check packaging scripts" step: bash -n syntax check on every
+#     packaging/**/*.sh, plus existence checks for build-linux-packages.sh
+#     and appimage.sh.
+# Everything else (job names linux/macos/windows, triggers, the commented-out
+# push trigger, desktop/metainfo validation) is unchanged, so the existing
+# branch-protection required checks keep matching.
+#
 name: CI
 
 on:
@@ -34,10 +47,15 @@ jobs:
       - name: Validate desktop metadata
         run: |
           desktop-file-validate packaging/linux/langplayer.desktop
-          desktop-file-validate packaging/linux/io.github.profile_palash.LangPlayer.desktop
           appstreamcli validate --no-net packaging/linux/io.github.profile_palash.LangPlayer.metainfo.xml
-          test -f packaging/linux/io.github.profile_palash.LangPlayer.yml
-          test -x packaging/linux/flatpak.sh
+      - name: Check packaging scripts
+        run: |
+          # Syntax-check every packaging shell script (bash -n parses, never runs).
+          # Scripts are invoked as `bash <script>` in the workflows, so this does
+          # not require the executable bit, which pushes through some tools lose.
+          find packaging -name '*.sh' -print0 | sort -z | xargs -0 -r -n1 bash -n
+          test -f packaging/linux/build-linux-packages.sh
+          test -f packaging/linux/appimage.sh
 
   macos:
     name: macOS

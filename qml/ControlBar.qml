@@ -11,7 +11,7 @@ Item {
     property Session session
     property MpvItem player
     property bool fullscreen: false
-    readonly property bool menuOpen: subMenu.opened || audioMenu.opened || speedMenu.opened
+    readonly property bool menuOpen: subMenu.opened || audioMenu.opened || speedMenu.opened || qualityMenu.opened
     readonly property bool hovered: hover.hovered
     readonly property var speeds: [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
 
@@ -109,6 +109,13 @@ Item {
             }
             IconButton {
                 baseColor: Theme.overlayText
+                visible: bar.session.qualityOptions.length > 0
+                text: bar.session.qualityHeight > 0 ? bar.session.qualityHeight + "p" : qsTr("Auto")
+                tip: qsTr("Video quality")
+                onClicked: qualityMenu.popup(this, 0, -qualityMenu.implicitHeight - 4)
+            }
+            IconButton {
+                baseColor: Theme.overlayText
                 text: bar.player.speed + "×"
                 tip: qsTr("Speed ([ and ], Backspace resets)")
                 onClicked: speedMenu.popup(this, 0, -speedMenu.implicitHeight - 4)
@@ -193,6 +200,29 @@ Item {
             visible: bar.session.audioOptions.length === 0
             height: visible ? implicitHeight : 0
             text: qsTr("No audio tracks yet")
+        }
+    }
+
+    Menu {
+        id: qualityMenu
+        width: 200
+        MenuItem {
+            text: qsTr("Auto")
+            checkable: true
+            checked: bar.session.qualityHeight === 0
+            onTriggered: bar.session.setQuality(0)
+        }
+        Instantiator {
+            model: bar.session.qualityOptions
+            delegate: MenuItem {
+                required property var modelData
+                text: modelData.label
+                checkable: true
+                checked: modelData.active
+                onTriggered: bar.session.setQuality(modelData.height)
+            }
+            onObjectAdded: (index, object) => qualityMenu.insertItem(index + 1, object)
+            onObjectRemoved: (index, object) => qualityMenu.removeItem(object)
         }
     }
 
