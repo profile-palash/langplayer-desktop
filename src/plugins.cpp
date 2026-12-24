@@ -218,7 +218,7 @@ void Plugins::resolve(const Plugin &plugin, const QString &url, int qualityHeigh
 {
     QString program;
     QStringList args;
-    const QString entry = QDir(plugin.dir).filePath(plugin.entryFile);
+    const QString entry = QDir::toNativeSeparators(QDir(plugin.dir).filePath(plugin.entryFile));
     if (plugin.entryType == u"python") {
         program = QStandardPaths::findExecutable(QStringLiteral("python3"));
         if (program.isEmpty())
@@ -274,8 +274,9 @@ void Plugins::resolve(const Plugin &plugin, const QString &url, int qualityHeigh
                 finish(json, {});
             return;
         }
-        finish({}, code == 0 ? tr("The %1 plugin sent an unreadable answer.").arg(name)
-                             : tr("The %1 plugin failed.").arg(name));
+        const QString detail = QString::fromUtf8(process->readAllStandardError()).trimmed().left(200);
+        finish({}, detail.isEmpty() ? tr("The %1 plugin failed.").arg(name)
+                                    : tr("The %1 plugin failed: %2").arg(name, detail));
     });
     connect(process, &QProcess::errorOccurred, this, [finish, name = plugin.name](QProcess::ProcessError) {
         finish({}, tr("The %1 plugin could not start.").arg(name));
