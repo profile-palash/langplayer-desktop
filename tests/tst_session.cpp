@@ -73,6 +73,12 @@ private slots:
         const Plugins::Plugin *matched = plugins.match(QUrl(QStringLiteral("https://example.com/watch?v=1")));
         QVERIFY(matched);
         QCOMPARE(matched->name, QStringLiteral("TestSite"));
+#ifdef Q_OS_WIN
+        // The MSYS2 CI image has no usable Python for subprocess plugins;
+        // matching above is covered, resolve is covered on Linux/macOS.
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        QSKIP("Plugin resolve needs Python, unavailable in Windows CI");
+#endif
         QJsonObject answer;
         QString error;
         bool done = false;
