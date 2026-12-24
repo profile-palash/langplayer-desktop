@@ -19,10 +19,13 @@ Dialog {
     }
 
     property string pendingSection: ""
+    property int currentTab: 0
     function openPage(pageId) {
         pendingSection = pageId
+        currentTab = pageId === "plugins" ? 1 : 0
         open()
-        scrollToSection(pageId)
+        if (currentTab === 0)
+            scrollToSection(pageId)
     }
     function scrollToSection(pageId) {
         const item = sectionItems[pageId]
@@ -47,6 +50,7 @@ Dialog {
     padding: 0
     clip: true
     Overlay.modal: ModalDim {}
+    background: Rectangle { color: Theme.bg; radius: 12; border.color: Theme.border }
 
     readonly property var pages: [
         { id: "appearance", icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, or follow your desktop.") },
@@ -58,7 +62,6 @@ Dialog {
         { id: "subtitles", icon: "subtitles", title: qsTr("Subtitles"), info: qsTr("Size and timing of subtitle text.") },
         { id: "playback", icon: "play", title: qsTr("Video"), info: qsTr("How videos play.") },
         { id: "backup", icon: "download", title: qsTr("Backup"), info: qsTr("Keep your saved words safe.") },
-        { id: "plugins", icon: "puzzle", title: qsTr("Add-ons"), info: qsTr("Extra features, one tap to install.") },
         { id: "about", icon: "check", title: qsTr("About"), info: qsTr("Version, updates and links.") }
     ]
     // Channel 1 and 2, then every AI API by its custom name.
@@ -89,7 +92,21 @@ Dialog {
         return ready ? a.name : qsTr("%1 (not set up)").arg(a.name)
     }
 
-    contentItem: ScrollView {
+    contentItem: ColumnLayout {
+        spacing: 0
+        TabBar {
+            id: settingsTabs
+            Layout.fillWidth: true
+            currentIndex: dialog.currentTab
+            onCurrentIndexChanged: dialog.currentTab = currentIndex
+            TabButton { text: qsTr("All settings") }
+            TabButton { text: qsTr("Add-ons") }
+        }
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: dialog.currentTab
+        ScrollView {
         id: settingsScroll
         clip: true
         contentWidth: availableWidth
@@ -135,6 +152,26 @@ Dialog {
                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border; visible: sectionCol.index < dialog.pages.length - 1 }
                 }
             }
+        }
+        }
+        ScrollView {
+            id: addonsScroll
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ColumnLayout {
+                width: addonsScroll.availableWidth
+                spacing: 14
+                RowLayout {
+                    Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.topMargin: 20; spacing: 10
+                    Icon { name: "puzzle"; size: 20; color: Theme.cyan }
+                    Label { text: qsTr("Add-ons"); font.bold: true; font.pixelSize: 17; color: Theme.cyan }
+                    Info { help: qsTr("Extra features, one tap to install.") }
+                    Item { Layout.fillWidth: true }
+                }
+                PluginsPage { Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.bottomMargin: 20 }
+            }
+        }
         }
     }
     Component { id: appearanceComp; AppearancePage {} }
@@ -982,23 +1019,50 @@ Dialog {
     }
 
     component PluginsPage: PageColumn {
+        id: pluginsPage
+        property string query: ""
+        function groupOf(e) {
+            if (e.kind === "dictionary") return qsTr("Dictionaries (offline)")
+            if (e.kind === "speech" || /speech|subtitle/i.test(e.name + " " + e.help)) return qsTr("Speech")
+            return qsTr("Video sources")
+        }
+        function matches(e) {
+            const q = query.trim().toLowerCase()
+            return q.length === 0 || (e.name + " " + e.help + " " + (e.author || "")).toLowerCase().includes(q)
+        }
+        readonly property var groups: {
+            const order = [qsTr("Video sources"), qsTr("Speech"), qsTr("Dictionaries (offline)")]
+            const out = []
+            for (const g of order) {
+                const items = Plugins.registry.filter(e => groupOf(e) === g && matches(e))
+                if (items.length > 0) out.push({ title: g, items: items })
+            }
+            return out
+        }
         Hint { text: qsTr("Extra features you can add. Only install add-ons you trust.") }
-        Hint { text: qsTr("Tap Install. No file to find, no setup.") }
+        TextField {
+            Layout.fillWidth: true
+            placeholderText: qsTr("Search add-ons…")
+            onTextChanged: pluginsPage.query = text
+        }
         RowLayout { Layout.fillWidth: true
             Hint { Layout.fillWidth: true; text: Plugins.registryLoaded ? qsTr("List from the community registry. Official = made by LangPlayer.") : qsTr("Loading add-on list…") }
             Button { text: qsTr("Refresh"); flat: true; focusPolicy: Qt.NoFocus; onClicked: Plugins.refreshRegistry() } }
         Component.onCompleted: Plugins.refreshRegistry()
-        Repeater { model: Plugins.registry; delegate: RowLayout { required property var modelData; Layout.fillWidth: true
-            ColumnLayout { Layout.fillWidth: true; spacing: 2
-                RowLayout { spacing: 8
-                    Label { text: modelData.name; color: Theme.text; font.bold: true }
-                    Label { text: modelData.official ? qsTr("Official") : qsTr("Community"); color: modelData.official ? Theme.cyan : Theme.muted; font.pixelSize: 11 } }
-                Hint { text: modelData.help + (modelData.author ? qsTr("  ·  by %1").arg(modelData.author) : "") } }
-            Button { readonly property bool done: modelData.installed || (modelData.kind === "dictionary" && DictionaryPacks.packs.some(pack => pack.id === modelData.id))
-                text: done ? qsTr("Installed") : qsTr("Install")
-                enabled: !done && !Plugins.busy && !DictionaryPacks.busy
-                onClicked: modelData.kind === "dictionary" ? DictionaryPacks.installFromLatestUrl(modelData.latestUrl)
-                                                            : Plugins.installFromRegistry(modelData.key) } } }
+        Hint { visible: Plugins.registryLoaded && pluginsPage.groups.length === 0; text: qsTr("No add-ons match your search.") }
+        Repeater { model: pluginsPage.groups; delegate: ColumnLayout { required property var modelData; Layout.fillWidth: true; spacing: 8
+            SectionTitle { text: modelData.title }
+            Repeater { model: modelData.items; delegate: RowLayout { required property var modelData; Layout.fillWidth: true
+                ColumnLayout { Layout.fillWidth: true; spacing: 2
+                    RowLayout { spacing: 8
+                        Label { text: modelData.name; color: Theme.text; font.bold: true }
+                        Label { text: modelData.official ? qsTr("Official") : qsTr("Community"); color: modelData.official ? Theme.cyan : Theme.muted; font.pixelSize: 11 } }
+                    Hint { text: modelData.help + (modelData.author ? qsTr("  ·  by %1").arg(modelData.author) : "") } }
+                Button { readonly property bool done: modelData.installed || (modelData.kind === "dictionary" && DictionaryPacks.packs.some(pack => pack.id === modelData.id))
+                    text: done ? qsTr("Installed") : qsTr("Install")
+                    enabled: !done && !Plugins.busy && !DictionaryPacks.busy
+                    onClicked: modelData.kind === "dictionary" ? DictionaryPacks.installFromLatestUrl(modelData.latestUrl)
+                                                                : Plugins.installFromRegistry(modelData.key) } } } } }
         Button {
             text: qsTr("Install from a file…")
             focusPolicy: Qt.NoFocus
