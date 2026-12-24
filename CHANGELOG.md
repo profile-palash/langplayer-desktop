@@ -5,8 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-24
+
 ### Added
 
+- Native Linux packages: .deb, .rpm and Arch .pkg.tar.zst, alongside the AppImage.
 - Source plugins: install a plugin package in Settings → Plugins to open links from
   a website, with update checks. History shows Local, Web, or the plugin name.
 
@@ -93,7 +96,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.3
 [0.1.2]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.2
 [0.1.1]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.1
 [0.1.0]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.0
