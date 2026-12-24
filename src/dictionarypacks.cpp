@@ -143,6 +143,16 @@ DictionaryPacks::Result DictionaryPacks::lookup(const QString &word, const QStri
     }
     return {};
 }
+QString DictionaryPacks::meaning(const QString &word, const QString &lang) const
+{
+    const auto r = lookup(word, lang);
+    if (!r.found() || r.entries.first().definitions.isEmpty())
+        return {};
+    QString out = r.entries.first().definitions.first();
+    if (out.size() > 160)
+        out = out.left(157) + QStringLiteral("…");
+    return out;
+}
 bool DictionaryPacks::installPackage(const QByteArray &zip, const QString &sha, QString *error)
 {
     if (zip.size() > kMax) {

@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Match Game deals 4 larger, colourful word tiles automatically (picked by
+  SQL, widening past the selected saved range when needed), with a Cues
+  section beside the game showing the selected word's subtitle lines.
+- Game words now shrink to fit their tiles, and a Text A−/A+ control beside
+  the Practice language picker sets the game text size (remembered).
+
 ### Fixed
 
 - Videos from source plugins play again on newer libmpv (0.38+), whose

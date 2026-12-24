@@ -49,7 +49,7 @@ Dialog {
         }
 
         Label { text: qsTr("Model"); font.bold: true; color: Theme.cyan }
-        ComboBox {
+        PlainComboBox {
             id: modelBox
             Layout.fillWidth: true
             focusPolicy: Qt.NoFocus
@@ -91,7 +91,7 @@ Dialog {
         }
 
         Label { text: qsTr("Audio track"); font.bold: true; color: Theme.cyan }
-        ComboBox {
+        PlainComboBox {
             id: audioBox
             Layout.fillWidth: true
             focusPolicy: Qt.NoFocus

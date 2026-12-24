@@ -29,6 +29,7 @@ set(langplayer_qml
   qml/Theme.qml
   qml/Icon.qml
   qml/IconButton.qml
+  qml/PlainComboBox.qml
   qml/TopBar.qml
   qml/HomeView.qml
   qml/PlayerView.qml

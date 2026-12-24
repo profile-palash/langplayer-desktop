@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import LangPlayer
 
 // Subtitle text where every word is a link: hover highlights it, a click asks for its meaning.
@@ -17,14 +18,24 @@ Text {
     // Only the word glyphs count, not the spaces between words or the empty parts of the
     // subtitle block: the pointer must be over one of the word links.
     function updateTextHover() {
-        const on = hover.hovered && root.linkAt(hover.point.position.x, hover.point.position.y).length > 0
-        if (on !== overText) {
-            overText = on
-            textHoverChanged(on)
+        const link = hover.hovered ? root.linkAt(hover.point.position.x, hover.point.position.y) : ""
+        const on = link.length > 0
+        // Offline pack: instant meaning on hover, playback keeps running.
+        // No pack / no entry: keep the usual hover-pause.
+        hoverMeaning = on && session ? DictionaryPacks.meaning(session.wordAt(source, parseInt(link)), Settings.studyLang) : ""
+        const pauseHover = on && hoverMeaning.length === 0
+        if (pauseHover !== overText) {
+            overText = pauseHover
+            textHoverChanged(pauseHover)
         }
     }
+    ToolTip.visible: hoverMeaning.length > 0
+    ToolTip.text: hoverMeaning
+    ToolTip.delay: 0
+    ToolTip.timeout: -1
 
     property bool overText: false
+    property string hoverMeaning: ""
 
     textFormat: Text.RichText
     text: session ? session.wordHtml(source, hoveredWord, color) : ""
@@ -32,6 +43,7 @@ Text {
 
     onSourceChanged: {
         hoveredWord = -1
+        hoverMeaning = ""
         if (overText) {
             overText = false
             textHoverChanged(false)

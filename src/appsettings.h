@@ -35,6 +35,8 @@ class AppSettings : public QObject
     // type is openai | gemini | deepl | anthropic.
     Q_PROPERTY(QVariantList aiApis READ aiApis NOTIFY aiApisChanged)
     Q_PROPERTY(double subtitleScale READ subtitleScale WRITE setSubtitleScale NOTIFY subtitleScaleChanged)
+    // Text size in the Practice games (0.8-1.4, chosen beside the language picker there).
+    Q_PROPERTY(double gameFontScale READ gameFontScale WRITE setGameFontScale NOTIFY gameFontScaleChanged)
     // Speak a word with Qt text-to-speech when it is clicked.
     Q_PROPERTY(bool autoPlayWordAudio READ autoPlayWordAudio WRITE setAutoPlayWordAudio NOTIFY autoPlayWordAudioChanged)
     // light | dark | system
@@ -117,6 +119,8 @@ public:
     Q_INVOKABLE void refreshContextModels();
     double subtitleScale() const;
     void setSubtitleScale(double v);
+    double gameFontScale() const;
+    void setGameFontScale(double v);
     bool autoPlayWordAudio() const;
     void setAutoPlayWordAudio(bool v);
     QString themeMode() const;
@@ -183,6 +187,7 @@ signals:
     void translationProviderChanged();
     void aiApisChanged();
     void subtitleScaleChanged();
+    void gameFontScaleChanged();
     void autoPlayWordAudioChanged();
     void themeModeChanged();
     void hwdecChanged();

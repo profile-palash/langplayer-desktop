@@ -78,7 +78,7 @@ Dialog {
                 onAccepted: dialog.runSearch()
             }
 
-            ComboBox {
+            PlainComboBox {
                 id: languageBox
                 Layout.preferredWidth: 160
                 focusPolicy: Qt.NoFocus

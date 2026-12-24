@@ -148,10 +148,12 @@ ApplicationWindow {
         }
     }
 
-    header: TopBar {
-        visible: !window.fullscreen && !window.learningOpen
-        // Learning is its own full-window screen; a hidden header must not keep a gap.
-        height: window.learningOpen ? 0 : implicitHeight
+    header: Column {
+        visible: !window.fullscreen
+        spacing: 0
+
+        TopBar {
+            width: parent.width
         session: appSession
         onHomeRequested: window.goHome()
         onOpenRequested: videoDialog.open()
@@ -159,7 +161,56 @@ ApplicationWindow {
         onSettingsRequested: settingsDialog.open()
         onLearningRequested: window.learningOpen = !window.learningOpen
         onTranslateRequested: window.toggleTranslate()
-        onShortcutsRequested: shortcuts.open()
+            onShortcutsRequested: shortcuts.open()
+        }
+
+        // Two main areas: Play and Practice, right under the header.
+        Item {
+            width: parent.width
+            height: 44
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: tabRow.implicitWidth + 8
+                height: 36
+                radius: 18
+                color: Theme.glass
+
+                Row {
+                    id: tabRow
+                    anchors.centerIn: parent
+                    spacing: 4
+
+                    Repeater {
+                        model: [{ name: qsTr("Play"), practice: false },
+                                { name: qsTr("Practice"), practice: true }]
+                        delegate: AbstractButton {
+                            id: mainTab
+                            required property var modelData
+                            readonly property bool selected: window.learningOpen === modelData.practice
+                            focusPolicy: Qt.NoFocus
+                            implicitWidth: 118
+                            implicitHeight: 28
+                            onClicked: window.learningOpen = modelData.practice
+                            background: Rectangle {
+                                radius: 14
+                                color: mainTab.selected ? Theme.glassStrong
+                                       : mainTab.hovered ? Theme.hoverWash : "transparent"
+                            }
+                            contentItem: Label {
+                                text: mainTab.modelData.name
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                color: mainTab.selected ? Theme.text : Theme.muted
+                                font.pixelSize: 14
+                                font.bold: mainTab.selected
+                            }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     HomeView {

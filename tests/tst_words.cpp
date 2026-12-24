@@ -12,6 +12,7 @@
 #include <QDateTime>
 #include <QFile>
 #include <QHash>
+#include <QSet>
 #include <QSignalSpy>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -476,6 +477,50 @@ private slots:
         QCOMPARE(game.score(), scoreBeforeRecall);
         QTRY_VERIFY(game.recallIndex() == 1);
         QCOMPARE(game.recallPick(), -1);
+    }
+
+    void matchGameAutomaticallyDealsFourOlderSavedWords()
+    {
+        WordStore *store = WordStore::instance();
+        AppSettings::instance()->setStudyLang(QStringLiteral("en"));
+        for (int i = 0; i < 8; ++i) {
+            const QString word = QStringLiteral("oldword%1").arg(i);
+            const QStringList cues{QString(), QString(), word, QString(), QString()};
+            QVERIFY(store->save(word, cues, QStringLiteral("meaning %1").arg(i), {}, {}, {},
+                                QStringLiteral("en")) >= 0);
+        }
+        // 8 words in the database, backdated far outside the Week range: the SQL match
+        // query must still deal a 4-word round automatically from the older saved words.
+        store->closeDatabase();
+        {
+            QSqlDatabase db =
+                QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("backdate-match"));
+            db.setDatabaseName(AppPaths::wordsDatabasePath());
+            QVERIFY(db.open());
+            QSqlQuery q(db);
+            QVERIFY(q.exec(QStringLiteral(
+                "UPDATE saved_words SET saved_at = '2020-01-01T00:00:00.000Z'")));
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("backdate-match"));
+        QVERIFY(store->openDatabase());
+        QCOMPARE(store->countInRange(QStringLiteral("week")), 0);
+
+        LearningGame game;
+        game.setRange(QStringLiteral("week"));
+        QCOMPARE(game.matchAvailable(), 4);
+        QVERIFY(game.matchReady());
+        game.startRound();
+        QVERIFY(game.roundActive());
+        QCOMPARE(game.words().size(), 4);
+        QCOMPARE(game.meanings().size(), 4);
+        QSet<QString> dealt;
+        for (const QVariant &value : game.words())
+            dealt.insert(value.toMap().value(QStringLiteral("text")).toString());
+        QCOMPARE(dealt.size(), 4);
+        // Every dealt word carries its five cues for the Cues section.
+        for (const QVariant &value : game.words())
+            QCOMPARE(value.toMap().value(QStringLiteral("cues")).toStringList().size(), 5);
     }
 
     void savedWordsKeepTheirStudyLanguage()
