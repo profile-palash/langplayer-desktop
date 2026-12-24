@@ -25,13 +25,6 @@ ToolBar {
     Material.elevation: 0
     implicitHeight: 48
 
-    Rectangle {
-        anchors.bottom: parent.bottom
-        width: parent.width
-        height: 1
-        color: Theme.border
-    }
-
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 12
@@ -54,7 +47,7 @@ ToolBar {
         }
 
         Label {
-            Layout.fillWidth: true
+            Layout.maximumWidth: 220
             Layout.leftMargin: 12
             text: bar.session.mediaName
             color: Theme.muted
@@ -62,6 +55,7 @@ ToolBar {
             font.pixelSize: 12
         }
 
+        Item { Layout.fillWidth: true }
         RowLayout {
             spacing: 2
             opacity: bar.controlsOpacity
@@ -72,7 +66,7 @@ ToolBar {
                 font.pixelSize: 11
                 opacity: bar.watching ? 0.85 : 1
             }
-            ComboBox {
+            PlainComboBox {
                 id: studyCombo
                 focusPolicy: Qt.NoFocus
                 implicitWidth: 118
@@ -95,7 +89,7 @@ ToolBar {
                 Layout.leftMargin: 6
                 opacity: bar.watching ? 0.85 : 1
             }
-            ComboBox {
+            PlainComboBox {
                 id: nativeCombo
                 focusPolicy: Qt.NoFocus
                 implicitWidth: 118
@@ -117,16 +111,16 @@ ToolBar {
                 tip: qsTr("Show a translation under each subtitle (T)")
                 onClicked: bar.translateRequested()
             }
+        }
+        Item { Layout.fillWidth: true }
+        RowLayout {
+            spacing: 2
+            opacity: bar.controlsOpacity
             IconButton {
                 iconName: "layout"
                 text: Settings.layout === "clean" ? qsTr("Clean") : Settings.layout === "study" ? qsTr("Study") : qsTr("Cinema")
                 tip: qsTr("Switch layout: Clean, Study, Cinema (L)")
                 onClicked: bar.cycleLayoutRequested()
-            }
-            IconButton {
-                iconName: "school"
-                tip: qsTr("Learning")
-                onClicked: bar.learningRequested()
             }
             IconButton {
                 iconName: "keyboard"

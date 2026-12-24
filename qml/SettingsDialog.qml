@@ -237,7 +237,7 @@ Dialog {
     }
     component AppearancePage: PageColumn {
         Label { text: qsTr("Theme"); color: Theme.muted }
-        ComboBox {
+        PlainComboBox {
             id: themeBox
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
@@ -262,7 +262,7 @@ Dialog {
     component TranslationPage: PageColumn {
         required property var host
         Label { text: qsTr("Provider"); color: Theme.muted }
-        ComboBox {
+        PlainComboBox {
             id: providerBox
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
@@ -342,7 +342,7 @@ Dialog {
             text: qsTr("Shown under the dictionary definition. Placeholders: {word}, {cues}, {line1} through {line5}. Line 3 is the subtitle you clicked.")
         }
         Label { text: qsTr("AI API"); color: Theme.muted }
-        ComboBox {
+        PlainComboBox {
             id: contextBox
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
@@ -363,7 +363,7 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            ComboBox {
+            PlainComboBox {
                 id: contextModelBox
                 Layout.fillWidth: true
                 editable: true
@@ -563,7 +563,7 @@ Dialog {
                         RowLayout {
                             Layout.fillWidth: true
                             Label { text: qsTr("Type"); color: Theme.muted; Layout.preferredWidth: 80 }
-                            ComboBox {
+                            PlainComboBox {
                                 id: typeBox
                                 focusPolicy: Qt.NoFocus
                                 Layout.fillWidth: true
@@ -632,7 +632,7 @@ Dialog {
                 Layout.preferredWidth: 220
                 placeholderText: qsTr("Name")
             }
-            ComboBox {
+            PlainComboBox {
                 id: newType
                 focusPolicy: Qt.NoFocus
                 Layout.preferredWidth: 200
@@ -659,7 +659,7 @@ Dialog {
 
     component AsrPage: PageColumn {
         Label { text: qsTr("Whisper model"); color: Theme.muted }
-        ComboBox {
+        PlainComboBox {
             id: asrBox
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
@@ -713,7 +713,7 @@ Dialog {
     component PlaybackPage: PageColumn {
         required property var host
         Label { text: qsTr("Hardware decoding"); color: Theme.muted }
-        ComboBox {
+        PlainComboBox {
             id: hwdecBox
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
@@ -724,7 +724,7 @@ Dialog {
             onActivated: index => Settings.hwdec = values[index]
         }
         Label { text: qsTr("Default video quality"); color: Theme.muted }
-        ComboBox {
+        PlainComboBox {
             id: qualityBox
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
@@ -810,7 +810,7 @@ Dialog {
         Hint {
             text: qsTr("Off, every hour, twice a day, daily or weekly. Archives go to the hidden Drive app folder and include saved words, settings and the prompt template. Only the latest backup is kept; older LangPlayer backups are deleted after each successful backup.")
         }
-        ComboBox {
+        PlainComboBox {
             id: scheduleBox
             enabled: GoogleAuth.configured
             focusPolicy: Qt.NoFocus

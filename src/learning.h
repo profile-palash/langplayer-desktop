@@ -7,7 +7,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
-// Learning screen model: a four-pair match round, a four-card recall round, and the saved-word
+// Learning screen model: a four-pair match round (filled automatically by SQL from the saved
+// words, widening past the selected range when needed), a four-card recall round, and the saved-word
 // library the list pages read. Match meanings follow the selected source (mixed prefers the
 // Context AI text, then the dictionary). Recall always prefers Context AI, then the dictionary.
 class LearningGame : public QObject
@@ -27,6 +28,8 @@ class LearningGame : public QObject
     Q_PROPERTY(int countLearning READ countLearning NOTIFY changed)
     Q_PROPERTY(int countMastered READ countMastered NOTIFY changed)
     Q_PROPERTY(bool matchReady READ matchReady NOTIFY changed)
+    // Saved words the SQL match query can deal right now, capped at the 4 a round wants.
+    Q_PROPERTY(int matchAvailable READ matchAvailable NOTIFY changed)
     Q_PROPERTY(bool recallReady READ recallReady NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
     Q_PROPERTY(bool roundActive READ roundActive NOTIFY changed)
@@ -73,6 +76,7 @@ public:
     int countLearning() const { return m_learning; }
     int countMastered() const { return m_mastered; }
     bool matchReady() const { return m_matchReady; }
+    int matchAvailable() const { return m_matchAvailable; }
     bool recallReady() const { return m_recallReady; }
     bool canStart() const { return m_matchReady; }
     bool roundActive() const { return m_roundActive; }
@@ -146,6 +150,7 @@ private:
     int m_learning = 0;
     int m_mastered = 0;
     bool m_matchReady = false;
+    int m_matchAvailable = 0;
     bool m_recallReady = false;
     bool m_roundActive = false;
     bool m_roundComplete = false;

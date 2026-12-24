@@ -34,6 +34,7 @@ Q_OBJECT QML_NAMED_ELEMENT(DictionaryPacks) QML_SINGLETON Q_PROPERTY(QVariantLis
     bool busy() const { return m_busy; }
     Result lookup(const QString &word, const QString &lang) const;
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE QString meaning(const QString &word, const QString &lang) const;
     Q_INVOKABLE bool installFromFile(const QUrl &url);
     Q_INVOKABLE void removePack(const QString &id);
     Q_INVOKABLE void checkUpdate(const QString &id);

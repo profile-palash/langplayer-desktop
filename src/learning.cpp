@@ -64,7 +64,7 @@ void shuffleRows(QList<WordStore::Row> *list)
     }
 }
 
-QList<WordStore::Row> pickFour(const QList<WordStore::Row> &pool, const QList<qint64> &avoid)
+QList<WordStore::Row> pickRows(const QList<WordStore::Row> &pool, const QList<qint64> &avoid, int count)
 {
     QList<WordStore::Row> fresh;
     QList<WordStore::Row> repeated;
@@ -78,12 +78,12 @@ QList<WordStore::Row> pickFour(const QList<WordStore::Row> &pool, const QList<qi
     shuffleRows(&repeated);
     QList<WordStore::Row> picked;
     for (const WordStore::Row &row : fresh) {
-        if (picked.size() == 4)
+        if (picked.size() == count)
             break;
         picked.append(row);
     }
     for (const WordStore::Row &row : repeated) {
-        if (picked.size() == 4)
+        if (picked.size() == count)
             break;
         picked.append(row);
     }
@@ -96,6 +96,8 @@ QVariantMap wordCard(const WordStore::Row &row)
         {QStringLiteral("id"), row.id},
         {QStringLiteral("text"), row.word},
         {QStringLiteral("status"), row.status},
+        {QStringLiteral("cues"), QVariant(row.cues)},
+        {QStringLiteral("activeCue"), row.cues.value(2)},
         {QStringLiteral("locked"), false},
         {QStringLiteral("correctCount"), row.correctCount},
         {QStringLiteral("wrongCount"), row.wrongCount},
@@ -325,19 +327,19 @@ void LearningGame::refreshCounts()
 
     const QList<WordStore::Row> ranged = languageRows(m_range);
     m_pool = int(ranged.size());
-    int eligible = 0;
     int mixed = 0;
     QSet<QString> mixedTexts;
     for (const WordStore::Row &row : ranged) {
-        if (!meaningText(row, m_meaningSource).text.isEmpty())
-            ++eligible;
         const MeaningText any = meaningText(row, QStringLiteral("mixed"));
         if (!any.text.isEmpty()) {
             ++mixed;
             mixedTexts.insert(any.text);
         }
     }
-    m_matchReady = eligible >= 4;
+    // The match round is 4 words, picked by SQL and widening past the selected range
+    // when needed so older saved words can fill the round.
+    m_matchAvailable = int(WordStore::instance()->matchRows(m_languageFilter, m_meaningSource, m_range, {}, 4).size());
+    m_matchReady = m_matchAvailable >= 4;
     m_recallReady = mixed >= 4 && mixedTexts.size() >= 3;
 }
 
@@ -419,14 +421,16 @@ void LearningGame::reload()
 
 void LearningGame::deal(const QList<qint64> &avoid)
 {
-    const QList<WordStore::Row> pool = eligibleRows(m_meaningSource);
-    if (pool.size() < 4) {
+    // One SQL query deals the 4-word round, automatically widening past the selected
+    // saved range (and avoiding last round's words when possible).
+    const QList<WordStore::Row> picked =
+        WordStore::instance()->matchRows(m_languageFilter, m_meaningSource, m_range, avoid, 4);
+    if (picked.size() < 4) {
         clearMatch();
         refreshCounts();
         emit changed();
         return;
     }
-    const QList<WordStore::Row> picked = pickFour(pool, avoid);
     m_words.clear();
     m_meanings.clear();
     m_placed.clear();
@@ -704,7 +708,7 @@ void LearningGame::startRecall()
 {
     ++m_recallToken;
     const QList<WordStore::Row> pool = eligibleRows(QStringLiteral("mixed"));
-    const QList<WordStore::Row> picked = pickFour(pool, m_recallLastIds);
+    const QList<WordStore::Row> picked = pickRows(pool, m_recallLastIds, 4);
     if (picked.size() < 4) {
         m_recallReady = false;
         m_recallActive = false;

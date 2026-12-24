@@ -224,6 +224,15 @@ bool AppSettings::aiApiConfigured(const QString &provider) const
 double AppSettings::subtitleScale() const { return m_settings.value("subtitles/scale", 1.0).toDouble(); }
 void AppSettings::setSubtitleScale(double v) { store("subtitles/scale", v, &AppSettings::subtitleScaleChanged); }
 
+double AppSettings::gameFontScale() const
+{
+    return qBound(0.8, m_settings.value("practice/gameFontScale", 1.0).toDouble(), 1.4);
+}
+void AppSettings::setGameFontScale(double v)
+{
+    store("practice/gameFontScale", qBound(0.8, v, 1.4), &AppSettings::gameFontScaleChanged);
+}
+
 bool AppSettings::autoPlayWordAudio() const { return m_settings.value("dictionary/autoPlayAudio", true).toBool(); }
 void AppSettings::setAutoPlayWordAudio(bool v) { store("dictionary/autoPlayAudio", v, &AppSettings::autoPlayWordAudioChanged); }
 
@@ -587,6 +596,7 @@ void AppSettings::importJson(const QJsonObject &object)
     emit translationProviderChanged();
     emit aiApisChanged();
     emit subtitleScaleChanged();
+    emit gameFontScaleChanged();
     emit autoPlayWordAudioChanged();
     emit hwdecChanged();
     emit streamEngineChanged();

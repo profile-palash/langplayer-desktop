@@ -28,6 +28,8 @@ Item {
     property bool pendingReturn: false
     property var dragFromMeaning: -1
     property string replayHint: ""
+    // Word whose subtitle cues the Cues section shows (clicked, selected, or dragged).
+    property var cueWordId: -1
 
     readonly property int colWord: 148
     readonly property int colStatus: 108
@@ -49,7 +51,7 @@ Item {
         return String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     }
 
-    function highlighted(cue, word) {
+    function highlighted(cue, word, color) {
         const raw = String(cue || "")
         const target = String(word || "").trim()
         if (target.length === 0 || raw.length === 0)
@@ -61,7 +63,7 @@ Item {
         let match
         while ((match = re.exec(raw)) !== null) {
             out += view.escapeHtml(raw.slice(last, match.index))
-            out += "<font color=\"" + Theme.cyan + "\">" + view.escapeHtml(match[0]) + "</font>"
+            out += "<font color=\"" + (color || Theme.cyan) + "\">" + view.escapeHtml(match[0]) + "</font>"
             last = match.index + match[0].length
             if (match[0].length === 0)
                 break
@@ -87,6 +89,8 @@ Item {
     }
 
     function ensureGames() {
+        if (view.cueWordId >= 0 && !view.cueWord())
+            view.cueWordId = -1
         if (view.tab === "match" && game.matchReady && !game.roundActive)
             game.startRound()
         if (view.tab === "recall" && game.recallReady && !game.recallActive && !game.recallComplete)
@@ -169,6 +173,54 @@ Item {
         if (!card || !card.cues)
             return ""
         return card.cues[index] || ""
+    }
+
+    // The Match Game is the one colourful screen: one colour per word tile.
+    function tileColor(index) {
+        const colors = ["#2f80ed", "#9b51e0", "#f2994a", "#00a676"]
+        return colors[Math.abs(index) % colors.length]
+    }
+
+    function tileSoft(index) {
+        const colors = [[47, 128, 237], [155, 81, 224], [242, 153, 74], [0, 166, 118]]
+        const c = colors[Math.abs(index) % colors.length]
+        return Qt.rgba(c[0] / 255, c[1] / 255, c[2] / 255, 0.18)
+    }
+
+    function wordIndex(id) {
+        const words = game.words || []
+        for (let i = 0; i < words.length; ++i)
+            if (words[i].id === id)
+                return i
+        return 0
+    }
+
+    function cueWord() {
+        const words = game.words || []
+        for (let i = 0; i < words.length; ++i)
+            if (words[i].id === view.cueWordId)
+                return words[i]
+        return null
+    }
+
+    // Non-empty cue lines of the selected word, the saved line marked active.
+    function cueLines() {
+        const word = view.cueWord()
+        const cues = word && word.cues ? word.cues : []
+        const out = []
+        for (let i = 0; i < cues.length; ++i)
+            if (String(cues[i] || "").trim().length > 0)
+                out.push({ text: cues[i], active: i === 2 })
+        return out
+    }
+
+    // Game text size chosen beside the language picker (Settings.gameFontScale).
+    function scaled(base) {
+        return Math.round(base * Settings.gameFontScale)
+    }
+
+    function showCues(id) {
+        view.cueWordId = id
     }
 
     function replayCue() {
@@ -263,8 +315,8 @@ Item {
         signal picked(string name)
         spacing: 6
 
-        function styleFill(name) { return tabs.current === name ? Theme.raised : Theme.panel }
-        function styleLine(name) { return tabs.current === name ? Theme.cyan : Theme.border }
+        function styleFill(name) { return tabs.current === name ? Theme.glassStrong : Theme.glass }
+        function styleLine(name) { return "transparent" }
         function styleText(name) { return tabs.current === name ? Theme.text : Theme.muted }
 
         PillButton {
@@ -399,8 +451,8 @@ Item {
         x: view.dragX - width / 2
         y: view.dragY - height / 2
         z: 40
-        width: 200
-        height: 52
+        width: Math.min(340, Math.max(170, floaterLabel.implicitWidth + 36))
+        height: Math.max(46, view.scaled(52))
         radius: 8
         color: Theme.panel2
         border.color: Theme.cyan
@@ -410,11 +462,19 @@ Item {
         Drag.hotSpot.x: width / 2
         Drag.hotSpot.y: height / 2
         Label {
-            anchors.centerIn: parent
+            id: floaterLabel
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: view.dragText
-            color: Theme.cyan
-            font.pixelSize: 16
+            color: Theme.text
+            font.pixelSize: view.scaled(18)
             font.bold: true
+            fontSizeMode: Text.Fit
+            minimumPixelSize: 11
+            elide: Text.ElideRight
         }
     }
 
@@ -427,30 +487,8 @@ Item {
             Layout.fillWidth: true
             implicitHeight: 36
 
-            Row {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 12
-                PillButton {
-                    text: qsTr("Back")
-                    iconName: "back"
-                    iconSize: 16
-                    fill: Theme.panel
-                    lineColor: Theme.border
-                    labelColor: Theme.text
-                    onClicked: view.leaveOrBack()
-                }
-                Label {
-                    text: qsTr("Learning")
-                    font.pixelSize: 26
-                    font.bold: true
-                    color: Theme.text
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-            }
-
             LearningTabs {
-                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 visible: view.page === "main"
                 current: view.tab
@@ -462,7 +500,7 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 14
-                ComboBox {
+                PlainComboBox {
                     id: languageBox
                     visible: view.page === "main"
                     focusPolicy: Qt.NoFocus
@@ -491,6 +529,44 @@ Item {
                     }
                 }
                 Row {
+                    // Game interface only: Match Game and Context Recall.
+                    visible: view.matchPage || view.recallPage
+                    spacing: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    Label {
+                        text: qsTr("Text")
+                        color: Theme.muted
+                        font.pixelSize: 13
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    PillButton {
+                        text: "A−"
+                        labelSize: 13
+                        implicitHeight: 32
+                        fill: Theme.glass
+                        labelColor: Theme.text
+                        enabled: Settings.gameFontScale > 0.81
+                        onClicked: Settings.gameFontScale = Math.round((Settings.gameFontScale - 0.1) * 10) / 10
+                    }
+                    Label {
+                        text: Math.round(Settings.gameFontScale * 100) + "%"
+                        color: Theme.muted
+                        font.pixelSize: 12
+                        width: 38
+                        horizontalAlignment: Text.AlignHCenter
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    PillButton {
+                        text: "A+"
+                        labelSize: 15
+                        implicitHeight: 32
+                        fill: Theme.glass
+                        labelColor: Theme.text
+                        enabled: Settings.gameFontScale < 1.39
+                        onClicked: Settings.gameFontScale = Math.round((Settings.gameFontScale + 0.1) * 10) / 10
+                    }
+                }
+                Row {
                     visible: view.matchPage
                     spacing: 10
                     Label {
@@ -499,7 +575,7 @@ Item {
                         font.pixelSize: 13
                         anchors.verticalCenter: parent.verticalCenter
                     }
-                    ComboBox {
+                    PlainComboBox {
                         id: rangeBox
                         focusPolicy: Qt.NoFocus
                         implicitWidth: 128
@@ -550,10 +626,18 @@ Item {
                 flickableDirection: Flickable.VerticalFlick
                 interactive: !view.dragging && contentHeight > height + 1
 
-                ColumnLayout {
+                GridLayout {
                     id: matchCol
                     width: matchFlick.width
-                    spacing: 12
+                    columns: matchFlick.width > 1020 ? 2 : 1
+                    columnSpacing: 14
+                    rowSpacing: 14
+
+                    ColumnLayout {
+                        id: gameSection
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 12
 
                     Rectangle {
                         Layout.fillWidth: true
@@ -581,10 +665,12 @@ Item {
                                     font.pixelSize: 12
                                 }
                             }
-                            RowLayout {
+                            GridLayout {
                                 id: tileRow
                                 Layout.fillWidth: true
-                                spacing: 10
+                                columns: matchFlick.width < 560 ? 1 : 2
+                                columnSpacing: 12
+                                rowSpacing: 12
                                 Repeater {
                                     model: game.words
                                     delegate: Item {
@@ -592,7 +678,7 @@ Item {
                                         required property var modelData
                                         required property int index
                                         Layout.fillWidth: true
-                                        implicitHeight: 72
+                                        implicitHeight: Math.max(64, view.scaled(78))
                                         readonly property bool selected: game.selectedWordId === tile.modelData.id
                                                                         || (view.dragging && view.dragId === tile.modelData.id)
                                         readonly property bool flashed: game.wrongFlash && game.wrongWordId === tile.modelData.id
@@ -600,16 +686,12 @@ Item {
 
                                         Rectangle {
                                             anchors.fill: parent
-                                            radius: 8
+                                            radius: 14
                                             visible: !tile.placed
-                                            color: tile.modelData.locked ? Qt.rgba(0, 0.9, 0.46, 0.16)
-                                                   : tile.flashed ? Qt.rgba(0.96, 0.26, 0.21, 0.16)
-                                                   : Theme.panel2
-                                            border.width: 1
-                                            border.color: tile.modelData.locked ? Theme.green
-                                                          : tile.flashed ? Theme.red
-                                                          : tile.selected ? Theme.cyan
-                                                          : "transparent"
+                                            color: tile.flashed ? Qt.rgba(0.96, 0.26, 0.21, 0.18)
+                                                   : view.tileSoft(tile.index)
+                                            border.width: tile.selected ? 3 : 2
+                                            border.color: tile.flashed ? "#eb5757" : view.tileColor(tile.index)
                                             RowLayout {
                                                 anchors.fill: parent
                                                 anchors.leftMargin: 12
@@ -618,28 +700,28 @@ Item {
                                                 Icon {
                                                     name: tile.modelData.locked ? "check" : "drag"
                                                     size: 16
-                                                    color: tile.modelData.locked ? Theme.green : Theme.muted
+                                                    color: view.tileColor(tile.index)
                                                 }
                                                 Label {
                                                     id: tileWordLabel
                                                     Layout.fillWidth: true
                                                     Layout.rightMargin: tileSpeak.visible ? tileSpeak.width + 4 : 0
                                                     horizontalAlignment: Text.AlignLeft
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    Layout.preferredHeight: view.scaled(36)
                                                     text: tile.modelData.text
-                                                    color: tile.modelData.locked ? Theme.green
-                                                           : tile.selected ? Theme.cyan
-                                                           : Theme.text
-                                                    font.pixelSize: 16
+                                                    color: Theme.text
+                                                    font.pixelSize: view.scaled(23)
                                                     font.bold: true
+                                                    fontSizeMode: Text.Fit
+                                                    minimumPixelSize: 11
                                                     elide: Text.ElideRight
                                                 }
                                                 Label {
                                                     text: tile.modelData.locked ? qsTr("Paired")
                                                           : tile.selected ? qsTr("Selected")
                                                           : view.statusLabel(tile.modelData.status)
-                                                    color: tile.modelData.locked ? Theme.green
-                                                           : tile.selected ? Theme.cyan
-                                                           : view.statusColor(tile.modelData.status)
+                                                    color: view.tileColor(tile.index)
                                                     font.pixelSize: 12
                                                     font.bold: true
                                                 }
@@ -673,7 +755,7 @@ Item {
                                             // Right beside the word text (the word is left-aligned in its label).
                                             x: tileWordLabel.mapToItem(tile, Math.min(tileWordLabel.implicitWidth, tileWordLabel.width), 0).x + 4
                                         }
-                                            enabled: !tile.modelData.locked && !tile.placed
+                                            enabled: !tile.placed
                                             preventStealing: true
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
@@ -685,9 +767,10 @@ Item {
                                                 view.pendingMeaningId = -1
                                                 view.pendingReturn = false
                                                 view.dragFromMeaning = -1
+                                                view.showCues(tile.modelData.id)
                                             }
                                             onPositionChanged: mouse => {
-                                                if (!pressed)
+                                                if (!pressed || tile.modelData.locked)
                                                     return
                                                 const p = mapToItem(view, mouse.x, mouse.y)
                                                 if (!moved && Math.hypot(p.x - pressAt.x, p.y - pressAt.y) < 8)
@@ -711,7 +794,7 @@ Item {
                                                 view.dragId = -1
                                                 if (didDrag && meaningId >= 0)
                                                     Qt.callLater(() => game.dropWord(wordId, meaningId))
-                                                else if (!didDrag)
+                                                else if (!didDrag && !tile.modelData.locked)
                                                     Qt.callLater(() => game.selectWord(wordId))
                                             }
                                         }
@@ -722,9 +805,10 @@ Item {
                     }
 
                     GridLayout {
+                        id: meaningGrid
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.max(280, matchFlick.height - 130)
-                        columns: 2
+                        Layout.preferredHeight: Math.max(264, Math.ceil(game.meanings.length / columns) * view.scaled(138))
+                        columns: matchFlick.width < 560 ? 1 : 2
                         columnSpacing: 12
                         rowSpacing: 12
                         Repeater {
@@ -736,13 +820,10 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 radius: Theme.radius
-                                color: slot.modelData.locked ? Qt.rgba(0, 0.9, 0.46, 0.08)
-                                       : slot.flashed ? Qt.rgba(0.96, 0.26, 0.21, 0.1)
-                                       : Theme.panel
-                                border.width: 1
-                                border.color: slot.modelData.locked ? Theme.green
-                                              : slot.flashed ? Theme.red
-                                              : dropZone.containsDrag ? Theme.cyan
+                                color: slot.flashed ? Qt.rgba(0.96, 0.26, 0.21, 0.1) : Theme.panel
+                                border.width: dropZone.containsDrag ? 2 : 1
+                                border.color: slot.flashed ? "#eb5757"
+                                              : dropZone.containsDrag ? view.tileColor(view.wordIndex(view.dragId))
                                               : Theme.border
                                 readonly property bool flashed: game.wrongFlash && game.wrongMeaningId === slot.modelData.id
 
@@ -790,33 +871,39 @@ Item {
                                         id: placedBox
                                         visible: !slot.modelData.locked && slot.modelData.placedWordId >= 0
                                         Layout.fillWidth: true
-                                        implicitHeight: 36
-                                        radius: 8
+                                        implicitHeight: Math.max(44, view.scaled(52))
+                                        radius: 12
                                         readonly property bool wrong: game.wrongFlash
                                                                       && game.wrongMeaningIds.indexOf(slot.modelData.id) >= 0
-                                        color: placedBox.wrong ? Qt.rgba(0.96, 0.26, 0.21, 0.16) : Theme.panel2
-                                        border.width: 1
-                                        border.color: placedBox.wrong ? Theme.red : Theme.cyan
+                                        readonly property int wordIdx: view.wordIndex(slot.modelData.placedWordId)
+                                        color: placedBox.wrong ? Qt.rgba(0.96, 0.26, 0.21, 0.16)
+                                               : view.tileSoft(placedBox.wordIdx)
+                                        border.width: 2
+                                        border.color: placedBox.wrong ? "#eb5757" : view.tileColor(placedBox.wordIdx)
                                         RowLayout {
                                             anchors.fill: parent
                                             anchors.leftMargin: 10
                                             anchors.rightMargin: 10
                                             spacing: 8
-                                            Icon { name: "drag"; size: 16; color: Theme.muted }
+                                            Icon { name: "drag"; size: 18; color: view.tileColor(placedBox.wordIdx) }
                                             Label {
                                                 id: placedWordLabel
                                                 text: slot.modelData.placedWord || ""
-                                                Layout.maximumWidth: placedBox.width - 90
-                                                color: placedBox.wrong ? Theme.red : Theme.cyan
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: view.scaled(32)
+                                                verticalAlignment: Text.AlignVCenter
+                                                color: placedBox.wrong ? "#eb5757" : Theme.text
                                                 font.bold: true
-                                                font.pixelSize: 14
+                                                font.pixelSize: view.scaled(20)
+                                                fontSizeMode: Text.Fit
+                                                minimumPixelSize: 11
                                                 elide: Text.ElideRight
                                             }
                                             Item { Layout.fillWidth: true }
                                             Label {
                                                 visible: placedBox.wrong
                                                 text: qsTr("Not matched")
-                                                color: Theme.red
+                                                color: "#eb5757"
                                                 font.pixelSize: 12
                                                 font.bold: true
                                             }
@@ -842,6 +929,7 @@ Item {
                                                 view.pendingMeaningId = -1
                                                 view.pendingReturn = false
                                                 view.dragFromMeaning = slot.modelData.id
+                                                view.showCues(slot.modelData.placedWordId)
                                             }
                                             onPositionChanged: mouse => {
                                                 if (!pressed)
@@ -876,29 +964,38 @@ Item {
                                     }
 
                                     Rectangle {
+                                        id: lockedBox
                                         visible: slot.modelData.locked
                                         Layout.fillWidth: true
-                                        implicitHeight: 36
-                                        radius: 8
-                                        color: Qt.rgba(0, 0.9, 0.46, 0.22)
+                                        implicitHeight: Math.max(44, view.scaled(52))
+                                        radius: 12
+                                        readonly property int wordIdx: view.wordIndex(slot.modelData.id)
+                                        color: view.tileSoft(lockedBox.wordIdx)
+                                        border.width: 2
+                                        border.color: view.tileColor(lockedBox.wordIdx)
                                         RowLayout {
                                             anchors.fill: parent
                                             anchors.leftMargin: 10
                                             anchors.rightMargin: 10
                                             spacing: 8
-                                            Icon { name: "check"; size: 16; color: Theme.green }
+                                            Icon { name: "check"; size: 18; color: view.tileColor(lockedBox.wordIdx) }
                                             Label {
                                                 text: slot.modelData.word
+                                                Layout.fillWidth: true
+                                                Layout.preferredHeight: view.scaled(32)
+                                                verticalAlignment: Text.AlignVCenter
                                                 color: Theme.text
                                                 font.bold: true
-                                                font.pixelSize: 14
+                                                font.pixelSize: view.scaled(20)
+                                                fontSizeMode: Text.Fit
+                                                minimumPixelSize: 11
                                                 elide: Text.ElideRight
                                             }
                                             SpeakButton { word: slot.modelData.word || "" }
                                             Item { Layout.fillWidth: true }
                                             Label {
                                                 text: qsTr("Matched +%1").arg(slot.modelData.points)
-                                                color: Theme.green
+                                                color: view.tileColor(lockedBox.wordIdx)
                                                 font.pixelSize: 12
                                                 font.bold: true
                                             }
@@ -910,7 +1007,7 @@ Item {
                                         Layout.fillHeight: true
                                         text: slot.modelData.text
                                         color: Theme.text
-                                        font.pixelSize: 16
+                                        font.pixelSize: view.scaled(17)
                                         wrapMode: Text.Wrap
                                         verticalAlignment: Text.AlignTop
                                     }
@@ -927,16 +1024,123 @@ Item {
                                     }
                                 }
                                 TapHandler {
+                                    enabled: slot.modelData.locked && !view.dragging
+                                    onTapped: view.showCues(slot.modelData.id)
+                                }
+                                TapHandler {
                                     enabled: !slot.modelData.locked && !view.dragging
                                              && (game.selectedWordId >= 0 || slot.modelData.placedWordId >= 0)
                                     onTapped: {
                                         if (game.selectedWordId >= 0)
                                             game.selectMeaning(slot.modelData.id)
-                                        else
+                                        else {
+                                            view.showCues(slot.modelData.placedWordId)
                                             game.selectWord(slot.modelData.placedWordId)
+                                        }
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    } // gameSection
+
+                    // Cues section: the selected word's subtitle lines, shown cleanly.
+                    Rectangle {
+                        id: cuesSection
+                        Layout.fillWidth: matchFlick.width <= 1020
+                        Layout.preferredWidth: 360
+                        Layout.fillHeight: true
+                        Layout.alignment: Qt.AlignTop
+                        Layout.minimumHeight: 220
+                        radius: Theme.radius
+                        color: Theme.panel
+                        border.color: Theme.border
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            spacing: 12
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Label {
+                                    text: qsTr("Cues")
+                                    color: Theme.muted
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                }
+                                Item { Layout.fillWidth: true }
+                                Rectangle {
+                                    visible: view.cueWord() !== null
+                                    implicitWidth: 12
+                                    implicitHeight: 12
+                                    radius: 6
+                                    color: view.tileColor(view.wordIndex(view.cueWordId))
+                                }
+                            }
+
+                            Label {
+                                visible: view.cueWord() === null
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                color: Theme.muted
+                                font.pixelSize: 15
+                                text: qsTr("Tap a word to see the lines it came from.")
+                            }
+
+                            Label {
+                                visible: view.cueWord() !== null
+                                Layout.fillWidth: true
+                                text: view.cueWord() ? view.cueWord().text : ""
+                                color: view.tileColor(view.wordIndex(view.cueWordId))
+                                font.pixelSize: view.scaled(26)
+                                font.bold: true
+                                fontSizeMode: Text.Fit
+                                minimumPixelSize: 12
+                                Layout.preferredHeight: view.scaled(38)
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+
+                            Repeater {
+                                model: view.cueLines()
+                                delegate: Rectangle {
+                                    id: matchCueRow
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    implicitHeight: cueText.implicitHeight + 20
+                                    radius: 10
+                                    color: matchCueRow.modelData.active
+                                           ? view.tileSoft(view.wordIndex(view.cueWordId))
+                                           : "transparent"
+                                    Label {
+                                        id: cueText
+                                        x: 12
+                                        y: 10
+                                        width: parent.width - 24
+                                        wrapMode: Text.Wrap
+                                        textFormat: Text.RichText
+                                        color: matchCueRow.modelData.active ? Theme.text : Theme.muted
+                                        font.pixelSize: view.scaled(matchCueRow.modelData.active ? 16 : 14)
+                                        text: view.highlighted(matchCueRow.modelData.text,
+                                                               view.cueWord() ? view.cueWord().text : "",
+                                                               view.tileColor(view.wordIndex(view.cueWordId)))
+                                    }
+                                }
+                            }
+
+                            Label {
+                                visible: view.cueWord() !== null && view.cueLines().length === 0
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                color: Theme.muted
+                                font.pixelSize: 14
+                                text: qsTr("No lines saved with this word.")
+                            }
+
+                            Item { Layout.fillHeight: true }
                         }
                     }
                 }
@@ -1003,10 +1207,14 @@ Item {
                             Label {
                                 text: game.recallCard.word || ""
                                 color: Theme.text
-                                font.pixelSize: 40
+                                font.pixelSize: view.scaled(40)
                                 font.bold: true
+                                fontSizeMode: Text.Fit
+                                minimumPixelSize: 14
+                                verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
-                                Layout.maximumWidth: parent.width - 40
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: view.scaled(54)
                             }
                             SpeakButton { iconSize: 22; word: game.recallCard.word || "" }
                             Item { Layout.fillWidth: true }
@@ -1016,7 +1224,7 @@ Item {
                             textFormat: Text.StyledText
                             wrapMode: Text.Wrap
                             color: Theme.text
-                            font.pixelSize: 16
+                            font.pixelSize: view.scaled(16)
                             text: "\"" + view.highlighted(game.recallCard.activeCue || "", game.recallCard.word || "") + "\""
                         }
 
@@ -1054,7 +1262,7 @@ Item {
                                     contentItem: Label {
                                         text: choice.modelData.text
                                         color: Theme.text
-                                        font.pixelSize: 14
+                                        font.pixelSize: view.scaled(14)
                                         wrapMode: Text.Wrap
                                         verticalAlignment: Text.AlignVCenter
                                         leftPadding: 14
@@ -1128,7 +1336,7 @@ Item {
                                         textFormat: Text.StyledText
                                         wrapMode: Text.Wrap
                                         color: view.recallCue(cueRow.index).length > 0 ? Theme.text : Theme.muted
-                                        font.pixelSize: 13
+                                        font.pixelSize: view.scaled(13)
                                         text: view.recallCue(cueRow.index).length > 0
                                               ? view.highlighted(view.recallCue(cueRow.index), game.recallCard.word || "")
                                               : "—"
@@ -1267,7 +1475,7 @@ Item {
                         labelColor: Theme.muted
                         onClicked: view.listStatus = "weak"
                     }
-                    ComboBox {
+                    PlainComboBox {
                         id: sortBox
                         visible: view.listStatus !== "weak"
                         focusPolicy: Qt.NoFocus
@@ -1908,10 +2116,8 @@ Item {
                         color: Theme.muted
                         font.pixelSize: 13
                         text: !game.matchReady
-                              ? (game.poolCount < 4
-                                 ? qsTr("Fewer than 4 saved words in this range. Widen the filter, or click words in a subtitle and choose Save word.")
-                                 : qsTr("Fewer than 4 words in this range have a meaning for this source. Try Mixed, or save more words."))
-                              : qsTr("Drag a word tile into its matching definition slot above (or click a word, then click a slot).")
+                              ? qsTr("Save at least 4 words to play. Click a word in a subtitle and choose Save word.")
+                              : qsTr("%1 saved words are picked for you. Drag a word tile into its matching definition slot above (or click a word, then click a slot).").arg(game.words.length > 0 ? game.words.length : game.matchAvailable)
                     }
                     Label {
                         visible: game.roundActive

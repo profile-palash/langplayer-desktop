@@ -12,6 +12,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QQmlEngine>
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QUuid>
@@ -548,6 +549,67 @@ QList<WordStore::Row> WordStore::rowsInRange(const QString &rangeKey) const
         Row row = rowFromQuery(q);
         if (inRange(row.savedAt, rangeKey, now))
             rows.append(row);
+    }
+    return rows;
+}
+
+QList<WordStore::Row> WordStore::matchRows(const QString &languageFilter, const QString &meaningSource,
+                                           const QString &rangeKey, const QList<qint64> &avoidIds, int limit) const
+{
+    QList<Row> rows;
+    if (!m_db.isOpen() || limit <= 0)
+        return rows;
+
+    QString meaningCondition;
+    if (meaningSource == u"ai")
+        meaningCondition = QStringLiteral("trim(ai_context_definition) != ''");
+    else if (meaningSource == u"dictionary")
+        meaningCondition = QStringLiteral("trim(dict_definition) != ''");
+    else
+        meaningCondition = QStringLiteral("(trim(ai_context_definition) != '' OR trim(dict_definition) != '')");
+
+    const bool filterLanguage = !languageFilter.trimmed().isEmpty() && languageFilter != u"all";
+    QStringList avoidMarks;
+    for (qsizetype i = 0; i < avoidIds.size(); ++i)
+        avoidMarks << QStringLiteral("?");
+    const QString avoidList = avoidMarks.isEmpty() ? QStringLiteral("-1") : avoidMarks.join(QLatin1Char(','));
+    // No range start (All Time) sorts every saved word as in range.
+    const QString rangeStart = rangeStartIso(rangeKey, QDateTime::currentDateTime());
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT id, word, word_norm, cues, dict_definition, ai_context_definition, saved_at, "
+                             "correct_count, wrong_count, consecutive_correct, status, translation, ipa, language "
+                             "FROM saved_words WHERE %1 %2 "
+                             "ORDER BY CASE WHEN id IN (%3) THEN 1 ELSE 0 END, "
+                             "CASE WHEN saved_at >= ? THEN 0 ELSE 1 END, RANDOM() LIMIT ?")
+                  .arg(meaningCondition,
+                       filterLanguage ? QStringLiteral("AND (language = '' OR lower(language) = lower(?))") : QString(),
+                       avoidList));
+    if (filterLanguage)
+        q.addBindValue(languageFilter.trimmed());
+    for (const qint64 id : avoidIds)
+        q.addBindValue(id);
+    q.addBindValue(rangeStart.isEmpty() ? QStringLiteral("0000") : rangeStart);
+    // Extra candidates so duplicate words/meanings can be dropped and still fill the round.
+    q.addBindValue(limit * 8);
+    if (!q.exec())
+        return rows;
+
+    QSet<QString> seenWords;
+    QSet<QString> seenMeanings;
+    while (q.next() && rows.size() < limit) {
+        const Row row = rowFromQuery(q);
+        const QString wordKey = row.wordNorm.isEmpty() ? normalize(row.word) : row.wordNorm;
+        const QString meaning = meaningSource == u"ai"           ? row.aiContextDefinition.trimmed()
+                                : meaningSource == u"dictionary" ? row.dictDefinition.trimmed()
+                                                                 : row.meaning();
+        const QString meaningKey = meaning.simplified().toLower();
+        if (wordKey.isEmpty() || meaningKey.isEmpty() || seenWords.contains(wordKey) ||
+            seenMeanings.contains(meaningKey))
+            continue;
+        seenWords.insert(wordKey);
+        seenMeanings.insert(meaningKey);
+        rows.append(row);
     }
     return rows;
 }
