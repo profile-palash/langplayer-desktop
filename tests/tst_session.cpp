@@ -45,6 +45,10 @@ private slots:
 
     void pluginResolve()
     {
+        if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty() &&
+            QStandardPaths::findExecutable(QStringLiteral("python")).isEmpty() &&
+            QStandardPaths::findExecutable(QStringLiteral("py")).isEmpty())
+            QSKIP("No Python on this machine");
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());

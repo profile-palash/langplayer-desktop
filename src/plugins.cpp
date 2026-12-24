@@ -223,6 +223,8 @@ void Plugins::resolve(const Plugin &plugin, const QString &url, int qualityHeigh
         program = QStandardPaths::findExecutable(QStringLiteral("python3"));
         if (program.isEmpty())
             program = QStandardPaths::findExecutable(QStringLiteral("python"));
+        if (program.isEmpty())
+            program = QStandardPaths::findExecutable(QStringLiteral("py"));
         args << entry;
     } else if (plugin.entryType == u"node") {
         program = QStandardPaths::findExecutable(QStringLiteral("node"));
