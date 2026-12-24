@@ -307,6 +307,8 @@ void Session::close()
     m_asr.cancel();
     ++m_pluginGeneration;
     m_plugin.reset();
+    m_pluginAudioUrl.clear();
+    m_pluginHeaders.clear();
     if (m_player) {
         m_player->setMpvProperty(QStringLiteral("http-header-fields"), QStringList());
         m_player->setMpvProperty(QStringLiteral("audio-file"), QString());
@@ -512,7 +514,8 @@ QString Session::trackLabel(const Track &t, int ordinal) const
 {
     QString label =
         QStringLiteral("%1: %2").arg(ordinal).arg(t.lang.isEmpty() ? tr("Unknown") : Languages::displayName(t.lang));
-    if (!t.title.isEmpty())
+    // External stream tracks carry the signed stream URL as their title; never show it.
+    if (!t.title.isEmpty() && !t.title.contains(QStringLiteral("://")) && !t.title.contains(u'?'))
         label += QStringLiteral(" — ") + t.title;
     if (!t.codec.isEmpty())
         label += QStringLiteral(" (%1)").arg(t.codec);
@@ -737,6 +740,12 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
         const QString url = stream.value(QStringLiteral("url")).toString();
         if (url.isEmpty())
             continue;
+        const QJsonObject streamHeaders = stream.value(QStringLiteral("headers")).toObject();
+        for (auto it = streamHeaders.constBegin(); it != streamHeaders.constEnd(); ++it) {
+            const QString header = QStringLiteral("%1: %2").arg(it.key(), it.value().toString());
+            if (!headers.contains(header))
+                headers << header;
+        }
         if (kind == u"audio") {
             if (audioUrl.isEmpty())
                 audioUrl = url;
@@ -749,9 +758,6 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
                 m_qualityHeight = actual;
                 emit qualityChanged();
             }
-            const QJsonObject streamHeaders = stream.value(QStringLiteral("headers")).toObject();
-            for (auto it = streamHeaders.constBegin(); it != streamHeaders.constEnd(); ++it)
-                headers << QStringLiteral("%1: %2").arg(it.key(), it.value().toString());
         }
     }
     if (videoUrl.isEmpty() && audioUrl.isEmpty()) {
@@ -769,12 +775,17 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
     if (!m_player)
         return;
     m_loaded = false;
+    m_pluginAudioUrl = audioUrl;
+    m_pluginHeaders = headers;
     m_player->setMpvProperty(QStringLiteral("http-header-fields"), headers);
-    // Separate audio goes through the audio-file option (loadfile's option list
-    // cannot carry a URL with commas); cleared again on close.
-    m_player->setMpvProperty(QStringLiteral("audio-file"), audioUrl);
-    const QVariantMap loadOptions{{QStringLiteral("start"), QString::number(position, 'f', 3)},
-                                  {QStringLiteral("pause"), paused ? QStringLiteral("yes") : QStringLiteral("no")}};
+    QVariantMap loadOptions{{QStringLiteral("start"), QString::number(position, 'f', 3)},
+                            {QStringLiteral("pause"), paused ? QStringLiteral("yes") : QStringLiteral("no")}};
+    // Separate audio must ride in loadfile's option map: setting "audio-file"
+    // as a property afterwards silently fails on mpv 0.37 (property
+    // unavailable), so no audio track ever appears. The map form carries the
+    // URL as its own string, so commas in it are fine.
+    if (!audioUrl.isEmpty())
+        loadOptions.insert(QStringLiteral("audio-file"), audioUrl);
     m_player->loadFile(videoUrl, loadOptions);
 }
 
@@ -1331,9 +1342,14 @@ void Session::generateSubtitlesLocal(int audioTrackId)
     if (path.startsWith(QStringLiteral("file:")))
         path = QUrl(path).toLocalFile();
     const QUrl locUrl = QUrl::fromUserInput(m_location);
-    const bool streaming = locUrl.scheme() == u"http" || locUrl.scheme() == u"https";
-    // Prefer lpstream:// so ASR uses the same HTTP Range path as the main player.
-    if (!m_streamUri.isEmpty())
+    const bool streaming =
+        !m_pluginAudioUrl.isEmpty() || locUrl.scheme() == u"http" || locUrl.scheme() == u"https";
+    // A source plugin's separate audio stream is what ASR should decode;
+    // m_location is only the page link. Otherwise prefer lpstream:// so ASR
+    // uses the same HTTP Range path as the main player.
+    if (!m_pluginAudioUrl.isEmpty())
+        path = m_pluginAudioUrl;
+    else if (!m_streamUri.isEmpty())
         path = m_streamUri;
     else if (!streaming && !path.isEmpty())
         path = QFileInfo(path).absoluteFilePath();
@@ -1347,7 +1363,7 @@ void Session::generateSubtitlesLocal(int audioTrackId)
         aid = m_player->audioId();
     m_asrExternalIndex = -1;
     AppSettings *s = AppSettings::instance();
-    m_asr.generate(path, start, duration, s->studyLang(), aid, streaming);
+    m_asr.generate(path, start, duration, s->studyLang(), aid, streaming, m_pluginHeaders);
     emit osd(streaming ? tr("Generating from played/cached audio — keep the video playing…")
                        : tr("Generating subtitles…"));
 }

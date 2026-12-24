@@ -15,6 +15,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Source-plugin videos (e.g. YouTube) now get their separate audio track:
+  it is passed in the `loadfile` options instead of as a property mpv
+  silently rejects, so audio plays and Generate subtitles (local) can
+  detect and transcribe the track.
 - Videos from source plugins play again on newer libmpv (0.38+), whose
   `loadfile` command needs a playlist index before the options.
 - Playback errors no longer show the full signed stream URL.
