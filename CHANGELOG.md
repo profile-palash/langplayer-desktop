@@ -5,7 +5,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Source plugins: install a plugin package in Settings → Plugins to open links from
+  a website, with update checks. History shows Local, Web, or the plugin name.
+
 ### Fixed
+
+- Online videos now show their real title in the player and in Recent, instead of the
+  link's last part ("watch").
+- History is written to disk as soon as a video opens, failed opens no longer take a
+  Recent slot, and dropping a video together with subtitle files (or dragging a link
+  from a browser) now opens the video.
 
 - Moving the pointer from a subtitle word to the dictionary popup no longer resumes the
   video: playback stays paused while the dictionary is open, wherever the pointer goes.

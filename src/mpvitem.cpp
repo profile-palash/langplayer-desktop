@@ -3,7 +3,6 @@
 #include "appsettings.h"
 #include "mpvnode.h"
 #include "streamregistry.h"
-#include "ytdlp.h"
 
 #include <QGuiApplication>
 #include <QOpenGLContext>
@@ -228,11 +227,9 @@ MpvItem::MpvItem(QQuickItem *parent)
     opt("sub-visibility", "no");
     opt("sid", "no");
     opt("volume", QByteArray::number(settings->volume()));
-    // Online videos use the user's own yt-dlp (never bundled). Point mpv's hook at the
-    // copy we found, since a GUI app's PATH often misses where users installed it.
-    opt("ytdl", "yes");
-    if (const QString ytdlp = YtDlp::find(); !ytdlp.isEmpty())
-        opt("script-opts", "ytdl_hook-ytdl_path=" + ytdlp.toUtf8());
+    // Site links are resolved by source plugins into plain stream URLs; mpv's own
+    // site hook stays off so nothing site-specific lives in the app.
+    opt("ytdl", "no");
 
     if (mpv_initialize(handle) < 0) {
         qWarning("mpv: mpv_initialize failed");
@@ -444,27 +441,38 @@ void MpvItem::applyCacheState(const QVariant &state)
 
 void MpvItem::loadFile(const QString &uri)
 {
+    loadFile(uri, {});
+}
+
+void MpvItem::loadFile(const QString &uri, const QVariantMap &options)
+{
     setPaused(false);
     // Without a render context mpv gives up on video for the whole file, and Qt only creates one
     // once this item is first drawn, which can be after a fast local file has started.
     if (!m_renderContextReady && QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL) {
         m_pendingUri = uri;
+        m_pendingOptions = options;
         update();
         return;
     }
-    command({QStringLiteral("loadfile"), uri, QStringLiteral("replace")});
+    if (options.isEmpty())
+        command({QStringLiteral("loadfile"), uri, QStringLiteral("replace")});
+    else
+        // No playlist index argument: older libmpv loadfile is url/flags/options.
+        command(QVariantList{QStringLiteral("loadfile"), uri, QStringLiteral("replace"), options});
 }
 
 void MpvItem::renderContextReady()
 {
     m_renderContextReady = true;
     if (!m_pendingUri.isEmpty())
-        loadFile(std::exchange(m_pendingUri, QString()));
+        loadFile(std::exchange(m_pendingUri, QString()), std::exchange(m_pendingOptions, QVariantMap()));
 }
 
 void MpvItem::stop()
 {
     m_pendingUri.clear();
+    m_pendingOptions.clear();
     command({QStringLiteral("stop")});
 }
 

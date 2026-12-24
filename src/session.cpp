@@ -7,10 +7,10 @@
 #include "languages.h"
 #include "mkvtap.h"
 #include "mpvitem.h"
+#include "plugins.h"
 #include "randomreader.h"
 #include "streamregistry.h"
 #include "wordstore.h"
-#include "ytdlp.h"
 
 #include <QDir>
 #include <QFile>
@@ -167,8 +167,14 @@ void Session::setPlayer(MpvItem *player)
         connect(player, &MpvItem::loadFailed, this, &Session::onLoadFailed);
         connect(player, &MpvItem::fileLoaded, this, [this] {
             m_loaded = true;
+            // Title is only trustworthy for this file once it has loaded (mpv may still
+            // report the previous file's title while the new one opens).
+            applyMediaTitle(m_player->mediaTitle());
             emit mediaChanged();
-            maybeLoadAutoCaptions();
+        });
+        connect(player, &MpvItem::mediaTitleChanged, this, [this] {
+            if (m_loaded)
+                applyMediaTitle(m_player->mediaTitle());
         });
         connect(player, &MpvItem::volumeChanged, this, [this] {
             if (m_loaded)
@@ -205,16 +211,42 @@ void Session::open(const QString &input)
         setError(tr("File not found: %1").arg(path));
         return;
     }
-    if (!local && YtDlp::needsYtDlp(url.toString()) && YtDlp::find().isEmpty()) {
-        setError(tr("Please install yt-dlp on your computer to open this link."));
-        return;
+    const Plugins::Plugin *plugin = local ? nullptr : Plugins::instance()->match(url);
+    if (!local && http && !plugin) {
+        // A direct media link plays as Web; a video page needs a source plugin.
+        const QString suffix = QFileInfo(url.path()).suffix().toLower();
+        static const QStringList mediaSuffixes = {QStringLiteral("mkv"), QStringLiteral("mp4"),  QStringLiteral("webm"),
+                                                  QStringLiteral("mov"), QStringLiteral("m4v"),  QStringLiteral("avi"),
+                                                  QStringLiteral("ts"),  QStringLiteral("m2ts"), QStringLiteral("mp3"),
+                                                  QStringLiteral("mka"), QStringLiteral("flac"), QStringLiteral("ogg"),
+                                                  QStringLiteral("opus")};
+        if (!mediaSuffixes.contains(suffix)) {
+            setError(tr("This link needs a source plugin. Add one in Settings \u2192 Plugins."));
+            return;
+        }
     }
 
     m_location = local ? path : url.toString();
+    m_locationIsUrl = !local;
     if (local)
         m_mediaName = QFileInfo(path).fileName();
     else
-        m_mediaName = url.fileName().isEmpty() ? url.host() : url.fileName(QUrl::FullyDecoded);
+        // A title remembered from last time beats the URL basename ("watch" for YouTube);
+        // the real title replaces it as soon as mpv/yt-dlp reports it.
+        m_mediaName = AppSettings::instance()->recentLabel(m_location);
+
+    if (plugin) {
+        m_plugin = *plugin;
+        m_hasMedia = true;
+        m_loaded = false;
+        AppSettings::instance()->addRecent(m_location);
+        AppSettings::instance()->setRecentSource(m_location, plugin->name);
+        emit mediaChanged();
+        emit tracksChanged();
+        emit subtitleStatusChanged();
+        resolveWithPlugin(0, 0, false);
+        return;
+    }
 
     static const QStringList matroskaSuffixes = {QStringLiteral("mkv"), QStringLiteral("mka"), QStringLiteral("mk3d"),
                                                  QStringLiteral("mks"), QStringLiteral("webm")};
@@ -271,6 +303,12 @@ void Session::close()
         emit qualityChanged();
     }
     m_asr.cancel();
+    ++m_pluginGeneration;
+    m_plugin.reset();
+    if (m_player) {
+        m_player->setMpvProperty(QStringLiteral("http-header-fields"), QStringList());
+        m_player->setMpvProperty(QStringLiteral("audio-file"), QString());
+    }
     ++m_autoCaptionGeneration;
     m_autoCaptionsChecked = false;
     m_autoCaptionCandidates.clear();
@@ -318,12 +356,31 @@ void Session::onLoadFailed(const QString &message)
     const QString reason = detail.isEmpty() ? message : detail;
     if (!m_loaded) {
         const QString name = m_mediaName;
+        // A file/link that never opened should not take a history slot from ones that did.
+        AppSettings::instance()->removeRecent(m_location);
         close();
         setError(tr("Couldn't open %1: %2").arg(name, reason));
     } else {
         setError(reason);
         emit osd(reason);
     }
+}
+
+void Session::applyMediaTitle(const QString &title, bool fromPlugin)
+{
+    const QString clean = title.trimmed();
+    if (!m_hasMedia || !m_locationIsUrl || clean.isEmpty() || clean == m_mediaName || clean == m_location)
+        return;
+    // For plugin links the plugin's title is authoritative; mpv reports the
+    // resolved stream URL as its media title, which must not replace it.
+    if (m_plugin && !fromPlugin)
+        return;
+    // mpv falls back to the URL basename when it has no title; that is what we already show.
+    if (clean == QUrl(m_location).fileName(QUrl::FullyDecoded))
+        return;
+    m_mediaName = clean;
+    AppSettings::instance()->setRecentTitle(m_location, clean);
+    emit mediaChanged();
 }
 
 void Session::setError(const QString &text)
@@ -496,21 +553,12 @@ QVariantList Session::qualityOptions() const
 
 void Session::setQuality(int height)
 {
-    if (!m_player || m_location.isEmpty() || height == m_qualityHeight)
+    if (!m_player || m_location.isEmpty() || height == m_qualityHeight || !m_plugin)
         return;
     m_qualityHeight = height;
     emit qualityChanged();
-    const QString format = height > 0
-                               ? QStringLiteral("bestvideo[height<=%1]+bestaudio/best[height<=%1]/best").arg(height)
-                               : QStringLiteral("bestvideo+bestaudio/best");
-    m_player->setMpvProperty(QStringLiteral("ytdl-format"), format);
-    // Reload the same link at the same position, keeping play/pause as it was.
-    const double position = m_player->position();
-    const bool paused = m_player->paused();
-    m_autoCaptionsChecked = false;
-    m_player->command(
-        {QStringLiteral("loadfile"), m_location, QStringLiteral("replace"), QStringLiteral("-1"),
-         QStringLiteral("start=%1,pause=%2").arg(QString::number(position, 'f', 3), paused ? u"yes" : u"no")});
+    // Re-ask the plugin at the new quality; stream URLs may be short-lived.
+    resolveWithPlugin(height, m_player->position(), m_player->paused());
     emit osd(height > 0 ? tr("Quality %1p").arg(height) : tr("Quality Auto"));
 }
 
@@ -634,83 +682,39 @@ bool Session::loadSubtitleData(const QString &name, const QString &text)
     return true;
 }
 
-// ── Auto-generated captions for online videos ───────────────────────────────
+// ── Source plugins ──────────────────────────────────────────────────────────
 //
-// mpv plays YouTube (and other sites) through its yt-dlp hook, which runs the yt-dlp installed on
-// the system. That hook asks yt-dlp for uploaded subtitles only (--write-srt, no --write-auto-subs),
-// so videos that only have auto-generated captions arrive with no subtitle track at all.
-// The hook keeps yt-dlp's JSON answer in a user-data property, and that JSON already lists the
-// auto-generated caption URLs, so they can be fetched without running yt-dlp again.
+// A plugin turns a link into streams, subtitles, a title and quality choices
+// (see plugins.h for the contract). LangPlayer only plays what it returns.
 
-namespace {
-
-QString captionBase(QString code)
+void Session::resolveWithPlugin(int qualityHeight, double position, bool paused)
 {
-    code = code.trimmed().toLower();
-    return code.section(u'-', 0, 0).section(u'_', 0, 0);
+    if (!m_plugin)
+        return;
+    const int generation = ++m_pluginGeneration;
+    emit osd(tr("Opening with %1…").arg(m_plugin->name));
+    Plugins::instance()->resolve(*m_plugin, m_location, qualityHeight,
+                                 [this, generation, position, paused](const QJsonObject &json, const QString &error) {
+                                     onPluginResolved(json, error, generation, position, paused);
+                                 });
 }
 
-bool captionLangMatches(const QString &key, const QString &lang)
+void Session::onPluginResolved(const QJsonObject &json, const QString &error, int generation, double position,
+                               bool paused)
 {
-    if (lang.isEmpty())
-        return false;
-    if (Languages::sameLanguage(key, lang))
-        return true;
-    const QString a = captionBase(key);
-    const QString b = captionBase(lang);
-    return !a.isEmpty() && a == b;
-}
-
-// Download URLs for one caption language, SRT first (no word-timing markup), then VTT.
-QStringList captionUrls(const QJsonArray &formats)
-{
-    QStringList srt, vtt, srtTranslated, vttTranslated;
-    for (const QJsonValue &v : formats) {
-        const QJsonObject f = v.toObject();
-        const QString url = f.value(QStringLiteral("url")).toString();
-        if (url.isEmpty())
-            continue;
-        const QString ext = f.value(QStringLiteral("ext")).toString();
-        // yt-dlp lists machine-translated copies (tlang=...) of the captions next to the original
-        // track. YouTube often refuses those translated downloads (HTTP 429), so keep them last.
-        const bool translated = QUrlQuery(QUrl(url)).hasQueryItem(QStringLiteral("tlang"));
-        if (ext == u"srt")
-            (translated ? srtTranslated : srt) << url;
-        else if (ext == u"vtt")
-            (translated ? vttTranslated : vtt) << url;
+    if (generation != m_pluginGeneration || !m_hasMedia)
+        return;
+    if (!error.isEmpty() || json.isEmpty()) {
+        const QString name = m_mediaName;
+        AppSettings::instance()->removeRecent(m_location);
+        close();
+        setError(error.isEmpty() ? tr("Couldn't open %1").arg(name) : error);
+        return;
     }
-    // Later entries come from the clients yt-dlp trusts most; try them first.
-    for (QStringList *list : {&srt, &vtt, &srtTranslated, &vttTranslated})
-        std::reverse(list->begin(), list->end());
-    return srt + vtt + srtTranslated + vttTranslated;
-}
+    applyMediaTitle(json.value(QStringLiteral("title")).toString(), true);
 
-} // namespace
-
-void Session::maybeLoadAutoCaptions()
-{
-    if (m_autoCaptionsChecked || !m_player || !m_hasMedia)
-        return;
-    const QUrl location(m_location);
-    if (location.scheme() != u"http" && location.scheme() != u"https")
-        return;
-    const QVariantMap result =
-        m_player->mpvProperty(QStringLiteral("user-data/mpv/ytdl/json-subprocess-result")).toMap();
-    const QByteArray json = result.value(QStringLiteral("stdout")).toString().toUtf8();
-    if (json.isEmpty())
-        return;
-    m_autoCaptionsChecked = true;
-
-    QJsonObject info = QJsonDocument::fromJson(json).object();
-    if (info.value(QStringLiteral("automatic_captions")).toObject().isEmpty() &&
-        info.value(QStringLiteral("entries")).isArray()) {
-        const QJsonArray entries = info.value(QStringLiteral("entries")).toArray();
-        if (!entries.isEmpty())
-            info = entries.first().toObject();
-    }
-    // Available resolutions for the quality selector, from the same yt-dlp answer.
     QList<int> heights;
-    for (const QJsonValue &v : info.value(QStringLiteral("formats")).toArray()) {
+    for (const QJsonValue &v : json.value(QStringLiteral("qualities")).toArray()) {
         const int height = v.toObject().value(QStringLiteral("height")).toInt();
         if (height > 0 && !heights.contains(height))
             heights << height;
@@ -721,67 +725,103 @@ void Session::maybeLoadAutoCaptions()
         emit qualityChanged();
     }
 
-    const QJsonObject autos = info.value(QStringLiteral("automatic_captions")).toObject();
-    if (autos.isEmpty())
-        return;
-
-    const QString study = AppSettings::instance()->studyLang();
-    // An uploaded / embedded subtitle in the learning language wins over auto-generated ones.
-    for (const Track &t : std::as_const(m_subTracks)) {
-        if (t.isText && !t.forced && Languages::sameLanguage(t.lang, study))
-            return;
-    }
-
-    const QString videoLang = info.value(QStringLiteral("language")).toString();
-    QStringList studyKeys, origKeys, videoKeys;
-    for (auto it = autos.constBegin(); it != autos.constEnd(); ++it) {
-        const QString key = it.key();
-        if (captionLangMatches(key, study))
-            studyKeys << key;
-        if (key.endsWith(u"-orig"))
-            origKeys << key;
-        if (!videoLang.isEmpty() && captionLangMatches(key, videoLang) && !key.contains(u'-'))
-            videoKeys << key;
-    }
-    // Prefer the plain learning-language track, then its "original" variant, then translations into it.
-    std::sort(studyKeys.begin(), studyKeys.end(), [&](const QString &a, const QString &b) {
-        auto rank = [&](const QString &k) {
-            if (k.compare(study, Qt::CaseInsensitive) == 0 || captionBase(k) == k.toLower())
-                return k.endsWith(u"-orig") ? 1 : 0;
-            return k.endsWith(u"-orig") ? 2 : 3;
-        };
-        return rank(a) < rank(b);
-    });
-
-    QStringList chosen = studyKeys;
-    const bool studyAvailable = !studyKeys.isEmpty();
-    if (!studyAvailable) {
-        // Nothing in the learning language. Only fall back to the spoken language when the video
-        // has no subtitles at all; otherwise keep the uploaded track that was picked.
-        if (!m_subTracks.isEmpty())
-            return;
-        chosen = origKeys + videoKeys;
-        if (chosen.isEmpty())
-            chosen = autos.keys();
-    }
-
-    const int generation = m_autoCaptionGeneration;
-    m_autoCaptionCandidates.clear();
-    for (const QString &key : std::as_const(chosen)) {
-        const QString langName = Languages::displayName(captionBase(key));
-        const QString name = tr("Auto-generated (%1)").arg(langName);
-        int added = 0;
-        for (const QString &url : captionUrls(autos.value(key).toArray())) {
-            m_autoCaptionCandidates << qMakePair(url, name);
-            if (++added >= 3 || m_autoCaptionCandidates.size() >= 12)
-                break;
+    QString videoUrl, audioUrl;
+    QStringList headers;
+    for (const QJsonValue &v : json.value(QStringLiteral("streams")).toArray()) {
+        const QJsonObject stream = v.toObject();
+        const QString kind = stream.value(QStringLiteral("kind")).toString();
+        const QString url = stream.value(QStringLiteral("url")).toString();
+        if (url.isEmpty())
+            continue;
+        if (kind == u"audio") {
+            if (audioUrl.isEmpty())
+                audioUrl = url;
+        } else if (videoUrl.isEmpty()) {
+            videoUrl = url;
+            const QJsonObject streamHeaders = stream.value(QStringLiteral("headers")).toObject();
+            for (auto it = streamHeaders.constBegin(); it != streamHeaders.constEnd(); ++it)
+                headers << QStringLiteral("%1: %2").arg(it.key(), it.value().toString());
         }
-        // Keep going through the other matching languages: if every download for the first one
-        // fails, the next language (for example the "original" variant) is tried.
     }
-    if (m_autoCaptionCandidates.isEmpty())
+    if (videoUrl.isEmpty() && audioUrl.isEmpty()) {
+        const QString name = m_mediaName;
+        AppSettings::instance()->removeRecent(m_location);
+        close();
+        setError(tr("Couldn't open %1").arg(name));
         return;
-    fetchAutoCaption(generation);
+    }
+    if (videoUrl.isEmpty())
+        videoUrl = audioUrl, audioUrl.clear();
+
+    queuePluginSubtitles(json.value(QStringLiteral("subtitles")).toArray());
+
+    if (!m_player)
+        return;
+    m_loaded = false;
+    m_player->setMpvProperty(QStringLiteral("http-header-fields"), headers);
+    // Separate audio goes through the audio-file option (loadfile's option list
+    // cannot carry a URL with commas); cleared again on close.
+    m_player->setMpvProperty(QStringLiteral("audio-file"), audioUrl);
+    const QVariantMap loadOptions{{QStringLiteral("start"), QString::number(position, 'f', 3)},
+                                  {QStringLiteral("pause"), paused ? QStringLiteral("yes") : QStringLiteral("no")}};
+    // No playlist index argument: older libmpv loadfile is url/flags/options.
+    m_player->command(QVariantList{QStringLiteral("loadfile"), videoUrl, QStringLiteral("replace"), loadOptions});
+}
+
+namespace {
+QString captionBase(QString code)
+{
+    code = code.trimmed().toLower();
+    return code.section(u'-', 0, 0).section(u'_', 0, 0);
+}
+} // namespace
+
+void Session::queuePluginSubtitles(const QJsonArray &subtitles)
+{
+    if (subtitles.isEmpty() || !m_external.isEmpty())
+        return;
+    const QString study = AppSettings::instance()->studyLang();
+    struct Candidate {
+        int rank;
+        QString url;
+        QString name;
+    };
+    QList<Candidate> candidates;
+    for (const QJsonValue &v : subtitles) {
+        const QJsonObject sub = v.toObject();
+        const QString url = sub.value(QStringLiteral("url")).toString();
+        const QString format = sub.value(QStringLiteral("format")).toString().toLower();
+        if (url.isEmpty() || (format != u"srt" && format != u"vtt" && format != u"ass"))
+            continue;
+        const QString language = sub.value(QStringLiteral("language")).toString();
+        const bool autoGenerated = sub.value(QStringLiteral("auto")).toBool();
+        const bool studyMatch = Languages::sameLanguage(language, study) || captionBase(language) == captionBase(study);
+        // Uploaded learning-language first, then auto-generated, then anything else.
+        const int rank = studyMatch ? (autoGenerated ? 1 : 0) : (autoGenerated ? 3 : 2);
+        QString label = sub.value(QStringLiteral("label")).toString();
+        if (label.isEmpty())
+            label = Languages::displayName(captionBase(language));
+        if (autoGenerated && !label.contains(tr("auto"), Qt::CaseInsensitive))
+            label = tr("Auto-generated (%1)").arg(label);
+        candidates << Candidate{rank, url, label};
+    }
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [](const Candidate &a, const Candidate &b) { return a.rank < b.rank; });
+    // Only fall back to other languages when nothing in the learning language exists
+    // and the video brought no subtitle track of its own.
+    const bool hasStudy = !candidates.isEmpty() && candidates.first().rank <= 1;
+    if (!hasStudy && !m_subTracks.isEmpty())
+        return;
+    m_autoCaptionCandidates.clear();
+    for (const Candidate &c : candidates) {
+        if (hasStudy && c.rank > 1)
+            break;
+        m_autoCaptionCandidates << qMakePair(c.url, c.name);
+        if (m_autoCaptionCandidates.size() >= 6)
+            break;
+    }
+    if (!m_autoCaptionCandidates.isEmpty())
+        fetchAutoCaption(m_autoCaptionGeneration);
 }
 
 void Session::fetchAutoCaption(int generation)

@@ -188,13 +188,30 @@ ApplicationWindow {
     DropArea {
         anchors.fill: parent
         onDropped: drop => {
-            if (!drop.hasUrls)
+            // A link dragged from a browser arrives as text, not as a file URL.
+            if (!drop.hasUrls) {
+                const text = drop.hasText ? drop.text.trim() : ""
+                if (/^https?:\/\//i.test(text)) {
+                    appSession.open(text)
+                    drop.accept()
+                }
                 return
-            const url = drop.urls[0]
-            if (/\.(srt|vtt|ass|ssa)$/i.test(url.toString()) && appSession.hasMedia)
-                appSession.loadSubtitleFile(url)
-            else
-                appSession.openUrl(url)
+            }
+            // Dropping a video together with subtitle files: open the video (so it lands
+            // in history), then load every subtitle that came with it. Taking only the
+            // first URL used to lose the video when a subtitle happened to be first.
+            const subtitles = drop.urls.filter(u => /\.(srt|vtt|ass|ssa)(\?.*)?$/i.test(u.toString()))
+            const videos = drop.urls.filter(u => subtitles.indexOf(u) < 0)
+            if (videos.length > 0) {
+                appSession.openUrl(videos[0])
+                for (const sub of subtitles)
+                    appSession.loadSubtitleFile(sub)
+            } else if (appSession.hasMedia) {
+                for (const sub of subtitles)
+                    appSession.loadSubtitleFile(sub)
+            } else if (subtitles.length > 0) {
+                appSession.openUrl(subtitles[0])
+            }
             drop.accept()
         }
     }

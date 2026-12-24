@@ -5,6 +5,7 @@
 #include "cuemodel.h"
 #include "mpvitem.h"
 #include "opensubtitles.h"
+#include "plugins.h"
 #include "subtitles.h"
 #include "translation.h"
 
@@ -12,6 +13,8 @@
 #include <QColor>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QList>
 #include <QObject>
 #include <QPair>
@@ -24,6 +27,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 
 class MkvTap;
 class QNetworkAccessManager;
@@ -189,8 +193,12 @@ private:
     void onPlayerSubText();
     void onTapCues(const QList<int> &tracks);
     void onLoadFailed(const QString &message);
-    // Online videos opened through mpv's yt-dlp hook: add YouTube-style auto-generated captions.
-    void maybeLoadAutoCaptions();
+    // Use the real media title (online videos) as display/history name once known.
+    void applyMediaTitle(const QString &title, bool fromPlugin = false);
+    // Source plugin resolution: link -> streams/subtitles/title/qualities.
+    void resolveWithPlugin(int qualityHeight, double position, bool paused);
+    void onPluginResolved(const QJsonObject &json, const QString &error, int generation, double position, bool paused);
+    void queuePluginSubtitles(const QJsonArray &subtitles);
     void fetchAutoCaption(int generation);
     void onAutoCaptionFetched(QNetworkReply *reply, int generation, const QString &name);
     void autoPickSubtitle();
@@ -222,6 +230,7 @@ private:
     bool m_loaded = false;
     QString m_mediaName;
     QString m_location;
+    bool m_locationIsUrl = false;
     QString m_streamUri;
     QString m_errorText;
     std::shared_ptr<MkvTap> m_tap;
@@ -238,6 +247,8 @@ private:
     bool m_userPicked = false;
     QList<int> m_qualityHeights;
     int m_qualityHeight = 0; // 0 = Auto
+    std::optional<Plugins::Plugin> m_plugin;
+    int m_pluginGeneration = 0;
 
     CueList m_cues;
     int m_activeIndex = -1;
