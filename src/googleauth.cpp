@@ -2,7 +2,6 @@
 
 #include "accountservice.h"
 #include "appsettings.h"
-#include <QSettings>
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -17,6 +16,7 @@
 #include <QNetworkRequest>
 #include <QQmlEngine>
 #include <QRandomGenerator>
+#include <QSettings>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUrl>
@@ -427,12 +427,15 @@ void GoogleAuth::exchangeCode(const QString &code)
                 fail(obj.value(QStringLiteral("error")).toString(tr("Google sign-in failed.")));
                 return;
             }
-            AccountService account; account.applyServerResponse(obj);
+            AccountService account;
+            account.applyServerResponse(obj);
             m_accessToken = obj.value(QStringLiteral("google_access_token")).toString();
             const int expiresIn = obj.value(QStringLiteral("google_expires_in")).toInt();
             m_accessExpiryMs = QDateTime::currentMSecsSinceEpoch() + qMax(30, expiresIn - 60) * 1000;
             setEmail(obj.value(QStringLiteral("email")).toString());
-            setBusy(false); setError({}); emit signInFinished(true);
+            setBusy(false);
+            setError({});
+            emit signInFinished(true);
         });
         return;
     }
@@ -539,9 +542,13 @@ void GoogleAuth::withAccessToken(const std::function<void(const QString &, const
 void GoogleAuth::refreshAccessToken(const std::function<void(const QString &, const QString &)> &callback)
 {
     if (!usingOwnClient()) {
-        QSettings settings; settings.beginGroup(QStringLiteral("account"));
+        QSettings settings;
+        settings.beginGroup(QStringLiteral("account"));
         const QString accountToken = settings.value(QStringLiteral("token")).toString();
-        if (accountToken.isEmpty()) { callback({}, tr("Sign in with Google again.")); return; }
+        if (accountToken.isEmpty()) {
+            callback({}, tr("Sign in with Google again."));
+            return;
+        }
         QNetworkRequest req{QUrl(serverUrl() + QStringLiteral("/api/google/access-token"))};
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         req.setRawHeader("Authorization", "Bearer " + accountToken.toUtf8());

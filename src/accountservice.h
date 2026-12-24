@@ -1,9 +1,11 @@
 #pragma once
-#include <QObject>
 #include <QJsonObject>
+#include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
-class QJSEngine; class QNetworkAccessManager; class QQmlEngine;
+class QJSEngine;
+class QNetworkAccessManager;
+class QQmlEngine;
 // LangPlayer account: sign in, premium status, coupon redeem.
 // Premium is cached with a signed entitlement token so it keeps working
 // offline for the server's grace period (30 days).
@@ -32,13 +34,16 @@ public:
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void redeem(const QString &code);
+    Q_INVOKABLE void checkout(const QString &plan);
     static bool entitlementValid(const QString &token, qint64 nowSecs);
 signals:
     void changed();
+
 private:
     void post(const QString &path, const QJsonObject &body, bool auth);
     void apply(const QJsonObject &o);
-    void save(); void load();
+    void save();
+    void load();
     QNetworkAccessManager *m_nam = nullptr;
     bool m_busy = false;
     QString m_token, m_email, m_premiumUntil, m_status, m_entitlement;

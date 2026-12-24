@@ -1025,6 +1025,12 @@ Dialog {
             Button { text: qsTr("Redeem"); enabled: !AccountService.busy; onClicked: AccountService.redeem(couponCode.text) }
             Button { text: qsTr("Sign out"); onClicked: AccountService.signOut() }
         }
+        RowLayout {
+            visible: AccountService.signedIn && !AccountService.premium; spacing: 12
+            Button { text: qsTr("Subscribe 1 month"); onClicked: AccountService.checkout("1mo") }
+            Button { text: qsTr("Subscribe 1 year"); onClicked: AccountService.checkout("1yr") }
+            Button { text: qsTr("Refresh"); onClicked: AccountService.refresh() }
+        }
         Label { Layout.fillWidth: true; wrapMode: Text.Wrap; visible: AccountService.status.length > 0
                 text: AccountService.status; color: AccountService.premium ? Theme.cyan : Theme.muted }
 
