@@ -1,7 +1,10 @@
 #include "archive.h"
 
+#include <QDir>
 #include <QFile>
 #include <QSaveFile>
+
+#include <zlib.h>
 
 #include <cstring>
 
@@ -122,6 +125,72 @@ QList<File> readTarFile(const QString &path, QString *error)
         return {};
     }
     return readTar(file.readAll(), error);
+}
+
+namespace {
+quint16 le16(const QByteArray &b, qsizetype at)
+{
+    return quint16(quint8(b[at])) | quint16(quint16(quint8(b[at + 1])) << 8);
+}
+quint32 le32(const QByteArray &b, qsizetype at)
+{
+    return quint32(le16(b, at)) | (quint32(le16(b, at + 2)) << 16);
+}
+} // namespace
+QMap<QString, QByteArray> readZip(const QByteArray &zip, QString *error)
+{
+    QMap<QString, QByteArray> files;
+    qsizetype at = 0;
+    while (at + 30 <= zip.size() && le32(zip, at) == 0x04034b50) {
+        const quint16 method = le16(zip, at + 8);
+        const quint32 csize = le32(zip, at + 18);
+        const quint32 psize = le32(zip, at + 22);
+        const quint16 nlen = le16(zip, at + 26);
+        const quint16 elen = le16(zip, at + 28);
+        const qsizetype nameAt = at + 30;
+        const qsizetype dataAt = nameAt + nlen + elen;
+        if (dataAt + csize > zip.size() || psize > 512 * 1024 * 1024) {
+            if (error)
+                *error = QStringLiteral("Package is damaged.");
+            return {};
+        }
+        const QString name = QString::fromUtf8(zip.mid(nameAt, nlen));
+        const QByteArray data = zip.mid(dataAt, csize);
+        at = dataAt + csize;
+        if (name.isEmpty() || name.endsWith(u'/'))
+            continue;
+        const QString clean = QDir::cleanPath(name);
+        if (clean.startsWith(u'/') || clean == ".." || clean.startsWith(QStringLiteral("../"))) {
+            if (error)
+                *error = QStringLiteral("Package contains an unsafe path.");
+            return {};
+        }
+        if (method == 0)
+            files.insert(clean, data);
+        else if (method == 8) {
+            QByteArray plain(psize, Qt::Uninitialized);
+            z_stream st{};
+            st.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(data.constData()));
+            st.avail_in = uInt(data.size());
+            st.next_out = reinterpret_cast<Bytef *>(plain.data());
+            st.avail_out = uInt(plain.size());
+            if (inflateInit2(&st, -MAX_WBITS) != Z_OK || inflate(&st, Z_FINISH) != Z_STREAM_END) {
+                inflateEnd(&st);
+                if (error)
+                    *error = QStringLiteral("Package is damaged.");
+                return {};
+            }
+            inflateEnd(&st);
+            files.insert(clean, plain);
+        } else {
+            if (error)
+                *error = QStringLiteral("Package uses an unsupported compression.");
+            return {};
+        }
+    }
+    if (files.isEmpty() && error)
+        *error = QStringLiteral("That file is not a package.");
+    return files;
 }
 
 } // namespace Archive

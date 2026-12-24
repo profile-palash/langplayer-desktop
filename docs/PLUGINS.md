@@ -218,3 +218,26 @@ users to only install plugins from people they trust. As an author:
   apiVersion 1 keep working across LangPlayer releases that support it.
 - Additive contract fields may appear; ignore fields you do not know, and
   LangPlayer ignores extra fields you return.
+
+## Dictionary packs (data only)
+
+Dictionary packs are separate downloads, never bundled in the app binary, and
+contain no code. Install one in Settings → Dictionary → Offline dictionary
+packs. Word lookups use an installed pack for the study language first and
+fall back to the online dictionary when the word is not in the pack.
+
+A `.lpdpack` file is a zip containing only `pack.json`, `dictionary.db`
+(SQLite table `entries(word, phonetic, entries_json)`), and `ATTRIBUTION.md`
+(plus optional `README.md`/`LICENSE*`). Packages containing code or other
+files are rejected. `pack.json` fields: `apiVersion` (1), `id`, `name`,
+`language`, `version`, `author`, `source`, `license`, `attribution`,
+`updateUrl`, `entryCount`. The update URL serves `latest.json`
+(`version`, `downloadUrl`, `sha256`); updates are user-initiated and
+checksum-verified, like source plugins.
+
+Build a pack from Wiktextract/kaikki.org JSONL with
+`tools/build_dictionary_pack.py`. Wiktionary-derived data is CC BY-SA:
+attribution is required and the pack itself must stay shareable under the
+same licence. FreeDict licences vary per dictionary — check the specific
+dictionary before shipping a pack from it and record its licence and
+attribution in the manifest.

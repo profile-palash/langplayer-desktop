@@ -7,6 +7,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Offline dictionary packs: install a data-only dictionary pack in Settings →
+  Dictionary; lookups use it first and fall back online. Packs are separate
+  downloads, never part of the app binary.
 - LangPlayer account: sign in with Google, premium status and coupon codes in Settings → About. Google secret now lives on the server, not in the app.
 - Check for updates in Settings → About: LangPlayer tells you when a newer version
   is available and opens the download page. Nothing is downloaded automatically.

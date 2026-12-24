@@ -1,6 +1,7 @@
 #include "translation.h"
 
 #include "appsettings.h"
+#include "dictionarypacks.h"
 #include "languages.h"
 
 #include <QDir>
@@ -548,6 +549,18 @@ void TranslationService::lookup(const QString &input, const QString &lang, QObje
     if (word.isEmpty()) {
         callback({});
         return;
+    }
+    // Offline pack first (separate download, data only); online is the fallback.
+    if (m_baseOverride.isEmpty()) {
+        const auto offline = DictionaryPacks::instance()->lookup(word, lang);
+        if (offline.found()) {
+            DictResult result;
+            result.phonetic = offline.phonetic;
+            for (const auto &e : offline.entries)
+                result.entries << DictEntry{e.partOfSpeech, e.definitions, e.examples};
+            callback(result);
+            return;
+        }
     }
     // dictionaryapi.dev is English-only; Wiktionary covers every language.
     if (lang.section(u'-', 0, 0) != u"en") {
