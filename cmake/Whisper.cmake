@@ -36,10 +36,22 @@ elseif(LANGPLAYER_FETCH_WHISPER)
   set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
   set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+  # whisper.cpp/ggml install() their static libraries, headers and CMake /
+  # pkg-config files unconditionally. LangPlayer links them statically, so
+  # none of that may land in the install tree: the RPM build fails on
+  # unpackaged files and the .deb/pacman packages would ship devel files.
+  # EXCLUDE_FROM_ALL (CMake 3.28+) keeps the subproject's install rules out;
+  # packaging/linux/build-linux-packages.sh also prunes them as a fallback
+  # for older CMake.
+  set(_whisper_fetch_args)
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
+    set(_whisper_fetch_args EXCLUDE_FROM_ALL)
+  endif()
   FetchContent_Declare(whispercpp
     GIT_REPOSITORY https://github.com/ggerganov/whisper.cpp.git
     GIT_TAG v1.7.5
-    GIT_SHALLOW TRUE)
+    GIT_SHALLOW TRUE
+    ${_whisper_fetch_args})
   FetchContent_MakeAvailable(whispercpp)
   if(NOT TARGET whisper)
     message(FATAL_ERROR "FetchContent whisper.cpp did not create target 'whisper'")
