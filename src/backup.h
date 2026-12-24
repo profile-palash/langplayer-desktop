@@ -79,6 +79,7 @@ private:
     void mergeDriveBackups(bool retried);
 
     bool m_busy = false;
+    QDateTime m_lastAutoAttempt;
     QString m_status;
     QString m_error;
     QVariantList m_archives;

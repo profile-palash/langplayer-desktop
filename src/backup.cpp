@@ -220,6 +220,13 @@ void BackupService::checkSchedule()
         setStatus(tr("A backup is due. Sign in with Google to run it."));
         return;
     }
+    // A failed backup leaves lastBackupAt unchanged, so without this the
+    // 60-second schedule check would retry (and rebuild the archive) every
+    // minute forever. Auto-retry at most once an hour; manual backup is free.
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    if (m_lastAutoAttempt.isValid() && m_lastAutoAttempt.secsTo(now) < 3600)
+        return;
+    m_lastAutoAttempt = now;
     backupNow();
 }
 
@@ -310,6 +317,7 @@ void BackupService::backupNow()
     const QString path = AppPaths::dataDir() + u'/' + name;
     QString error;
     if (!buildArchive(path, &error)) {
+        QFile::remove(path);
         setBusy(false);
         setError(error);
         setStatus({});
@@ -317,6 +325,7 @@ void BackupService::backupNow()
     }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
+        QFile::remove(path);
         setBusy(false);
         setError(tr("Couldn't read the backup archive."));
         return;
@@ -327,6 +336,7 @@ void BackupService::backupNow()
     GoogleAuth::instance()->withAccessToken(
         [this, name, payload, bytes, path](const QString &token, const QString &error) {
             if (token.isEmpty()) {
+                QFile::remove(path);
                 setBusy(false);
                 setError(error);
                 setStatus({});
@@ -586,7 +596,6 @@ void BackupService::restoreArchive(const QString &fileId)
             file.close();
             QString error;
             const bool ok = applyArchive(path, &error);
-            QFile::remove(path);
             setBusy(false);
             if (!ok) {
                 setError(error);

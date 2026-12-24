@@ -495,8 +495,9 @@ void AppSettings::clearRecent()
 
 QString AppSettings::recentLabel(const QString &location) const
 {
+    const QString source = recentSource(location);
     const QString title = recentTitles(m_settings).value(location).toString().trimmed();
-    if (!title.isEmpty())
+    if (!title.isEmpty() && source != tr("Local") && source != tr("Web"))
         return title;
     const QUrl url = QUrl::fromUserInput(location);
     if (url.isLocalFile()) {

@@ -355,7 +355,9 @@ void Session::close()
 void Session::onLoadFailed(const QString &message)
 {
     const QString detail = m_streamUri.isEmpty() ? QString() : StreamRegistry::lastError(m_streamUri);
-    const QString reason = detail.isEmpty() ? message : detail;
+    QString reason = detail.isEmpty() ? message : detail;
+    if (reason.size() > 300)
+        reason = reason.left(297) + QStringLiteral("\u2026");
     if (!m_loaded) {
         const QString name = m_mediaName;
         // A file/link that never opened should not take a history slot from ones that did.
@@ -773,8 +775,7 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
     m_player->setMpvProperty(QStringLiteral("audio-file"), audioUrl);
     const QVariantMap loadOptions{{QStringLiteral("start"), QString::number(position, 'f', 3)},
                                   {QStringLiteral("pause"), paused ? QStringLiteral("yes") : QStringLiteral("no")}};
-    // No playlist index argument: older libmpv loadfile is url/flags/options.
-    m_player->command(QVariantList{QStringLiteral("loadfile"), videoUrl, QStringLiteral("replace"), loadOptions});
+    m_player->loadFile(videoUrl, loadOptions);
 }
 
 namespace {

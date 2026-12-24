@@ -10,6 +10,7 @@
 #include <QPointer>
 #include <QQuickOpenGLUtils>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QtGui/qguiapplication_platform.h>
 
 #include <mpv/client.h>
@@ -418,7 +419,14 @@ void MpvItem::handleEvent(const mpv_event &event)
         const QString line =
             QStringLiteral("[%1] %2").arg(QString::fromUtf8(msg->prefix), QString::fromUtf8(msg->text).trimmed());
         if (msg->log_level <= MPV_LOG_LEVEL_ERROR) {
-            m_recentErrors << line;
+            // Signed stream URLs can be thousands of characters; keep only
+            // scheme + host so the error shown to the user stays readable.
+            static const QRegularExpression urlRe(QStringLiteral(R"((https?://[^/\s]+)/\S*)"));
+            QString clean = line;
+            clean.replace(urlRe, QStringLiteral("\\1/\u2026"));
+            if (clean.size() > 300)
+                clean = clean.left(297) + QStringLiteral("\u2026");
+            m_recentErrors << clean;
             while (m_recentErrors.size() > 5)
                 m_recentErrors.removeFirst();
         }
@@ -455,11 +463,20 @@ void MpvItem::loadFile(const QString &uri, const QVariantMap &options)
         update();
         return;
     }
-    if (options.isEmpty())
+    if (options.isEmpty()) {
         command({QStringLiteral("loadfile"), uri, QStringLiteral("replace")});
-    else
-        // No playlist index argument: older libmpv loadfile is url/flags/options.
-        command(QVariantList{QStringLiteral("loadfile"), uri, QStringLiteral("replace"), options});
+    } else {
+        // mpv >= 0.38 loadfile is url/flags/index/options; older is url/flags/options.
+        // Passing the options map where new mpv expects the index makes it reject
+        // the command ("argument index has incompatible type") and nothing plays.
+        static const QRegularExpression versionRe(QStringLiteral(R"(\d+\.(\d+))"));
+        const auto match = versionRe.match(mpvProperty(QStringLiteral("mpv-version")).toString());
+        const int minor = match.hasMatch() ? match.captured(1).toInt() : 0;
+        if (minor >= 38)
+            command(QVariantList{QStringLiteral("loadfile"), uri, QStringLiteral("replace"), -1, options});
+        else
+            command(QVariantList{QStringLiteral("loadfile"), uri, QStringLiteral("replace"), options});
+    }
 }
 
 void MpvItem::renderContextReady()

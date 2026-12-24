@@ -1,7 +1,7 @@
 # LangPlayer licence (future closed-source versions)
 
 © Md Palash Hossain. LangPlayer is licensed, not sold, for personal use on
-your devices. Premium features need an active subscription or coupon grant.
+your devices. LangPlayer is free to use.
 Do not redistribute modified binaries or bypass premium checks. Nothing here
 limits your rights in LGPL libraries, including replacing them and reverse
 engineering for that purpose. Plugins and dictionary packs keep their own

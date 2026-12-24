@@ -37,6 +37,7 @@ Q_OBJECT QML_NAMED_ELEMENT(DictionaryPacks) QML_SINGLETON Q_PROPERTY(QVariantLis
     Q_INVOKABLE bool installFromFile(const QUrl &url);
     Q_INVOKABLE void removePack(const QString &id);
     Q_INVOKABLE void checkUpdate(const QString &id);
+    Q_INVOKABLE void installFromLatestUrl(const QString &url);
     static QString packsDir();
     static bool versionNewer(const QString &candidate, const QString &current);
 signals:

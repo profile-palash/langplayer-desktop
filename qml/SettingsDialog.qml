@@ -18,23 +18,22 @@ Dialog {
         confirmRestore.open()
     }
 
+    property string pendingSection: ""
     function openPage(pageId) {
-        const i = pages.findIndex(p => p.id === pageId)
-        if (i >= 0)
-            categoryList.currentIndex = i
+        pendingSection = pageId
         open()
+        scrollToSection(pageId)
     }
-
+    function scrollToSection(pageId) {
+        const item = sectionItems[pageId]
+        if (item)
+            Qt.callLater(() => settingsScroll.contentItem.contentY = Math.max(0, item.y - 12))
+    }
+    property var sectionItems: ({})
     onOpened: {
-        if (pages[categoryList.currentIndex].id === "context")
-            Settings.refreshContextModels()
-    }
-    Connections {
-        target: categoryList
-        function onCurrentIndexChanged() {
-            if (dialog.opened && dialog.pages[categoryList.currentIndex].id === "context")
-                Settings.refreshContextModels()
-        }
+        Settings.refreshContextModels()
+        if (pendingSection.length > 0)
+            scrollToSection(pendingSection)
     }
 
     parent: Overlay.overlay
@@ -50,17 +49,17 @@ Dialog {
     Overlay.modal: ModalDim {}
 
     readonly property var pages: [
-        { id: "appearance", title: qsTr("Appearance") },
-        { id: "translation", title: qsTr("Translation") },
-        { id: "ai", title: qsTr("AI APIs") },
-        { id: "dictionary", title: qsTr("Dictionary") },
-        { id: "context", title: qsTr("Context AI") },
-        { id: "asr", title: qsTr("Local ASR") },
-        { id: "subtitles", title: qsTr("Subtitles") },
-        { id: "playback", title: qsTr("Playback") },
-        { id: "backup", title: qsTr("Backups") },
-        { id: "plugins", title: qsTr("Plugins") },
-        { id: "about", title: qsTr("About") }
+        { id: "appearance", icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, or follow your desktop.") },
+        { id: "translation", icon: "translate", title: qsTr("Translation"), info: qsTr("Free translators work without sign-in.") },
+        { id: "ai", icon: "spark", title: qsTr("Extra AI (optional)"), info: qsTr("Optional. Only if you have your own AI service.") },
+        { id: "dictionary", icon: "article", title: qsTr("Dictionary"), info: qsTr("Word meanings and sounds.") },
+        { id: "context", icon: "school", title: qsTr("Word help"), info: qsTr("Extra help under a word meaning.") },
+        { id: "asr", icon: "audio", title: qsTr("Make subtitles"), info: qsTr("Turn speech in a video into subtitles.") },
+        { id: "subtitles", icon: "subtitles", title: qsTr("Subtitles"), info: qsTr("Size and timing of subtitle text.") },
+        { id: "playback", icon: "play", title: qsTr("Video"), info: qsTr("How videos play.") },
+        { id: "backup", icon: "download", title: qsTr("Backup"), info: qsTr("Keep your saved words safe.") },
+        { id: "plugins", icon: "puzzle", title: qsTr("Add-ons"), info: qsTr("Extra features, one tap to install.") },
+        { id: "about", icon: "check", title: qsTr("About"), info: qsTr("Version, updates and links.") }
     ]
     // Channel 1 and 2, then every AI API by its custom name.
     readonly property var providers: {
@@ -90,92 +89,65 @@ Dialog {
         return ready ? a.name : qsTr("%1 (not set up)").arg(a.name)
     }
 
-    contentItem: RowLayout {
-        spacing: 0
-
-        Rectangle {
-            Layout.preferredWidth: 210
-            Layout.fillHeight: true
-            color: Theme.panel
-
-            ListView {
-                id: categoryList
-                anchors.fill: parent
-                anchors.topMargin: 12
-                anchors.bottomMargin: 12
-                clip: true
-                currentIndex: 0
-                model: dialog.pages
-                delegate: Rectangle {
-                    required property var modelData
-                    required property int index
-                    width: categoryList.width
-                    height: 40
-                    color: categoryList.currentIndex === index ? Theme.activeRow
-                           : catHover.hovered ? Theme.panel2 : "transparent"
-                    Label {
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: 16
-                        anchors.rightMargin: 12
-                        text: modelData.title
-                        elide: Text.ElideRight
-                        color: categoryList.currentIndex === index ? Theme.cyan : Theme.text
-                    }
-                    HoverHandler { id: catHover }
-                    TapHandler { onTapped: categoryList.currentIndex = index }
-                }
-            }
-        }
-
-        Rectangle { width: 1; Layout.fillHeight: true; color: Theme.border }
-
-        StackLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            currentIndex: categoryList.currentIndex
-
-            PageScroll { AppearancePage {} }
-            PageScroll { TranslationPage { host: dialog } }
-            PageScroll { AiApisPage {} }
-            PageScroll { DictionaryPage {} }
-            PageScroll { ContextPage { host: dialog } }
-            PageScroll { AsrPage {} }
-            PageScroll { SubtitlesPage { host: dialog } }
-            PageScroll { PlaybackPage { host: dialog } }
-            PageScroll { BackupPage { host: dialog } }
-            PageScroll { PluginsPage {} }
-            PageScroll { AboutPage {} }
-        }
-    }
-
-    // The page is as wide as the pane, with padding inside the scroll view. Long lines wrap
-    // instead of painting past the dialog.
-    component PageScroll: ScrollView {
-        id: scroller
+    contentItem: ScrollView {
+        id: settingsScroll
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        default property alias pageContent: holder.data
-
-        Item {
-            width: scroller.availableWidth
-            implicitHeight: holder.implicitHeight + 40
-            height: implicitHeight
-
-            ColumnLayout {
-                id: holder
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.leftMargin: 24
-                anchors.rightMargin: 24
-                anchors.topMargin: 20
-                spacing: 14
+        ColumnLayout {
+            width: settingsScroll.availableWidth
+            spacing: 0
+            Repeater {
+                model: dialog.pages
+                delegate: ColumnLayout {
+                    id: sectionCol
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 28
+                    Layout.rightMargin: 28
+                    Layout.topMargin: index === 0 ? 20 : 8
+                    Layout.bottomMargin: 20
+                    spacing: 14
+                    Component.onCompleted: dialog.sectionItems[modelData.id] = sectionCol
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Icon { name: sectionCol.modelData.icon; size: 20; color: Theme.cyan }
+                        Label { text: sectionCol.modelData.title; font.bold: true; font.pixelSize: 17; color: Theme.cyan }
+                        Info { help: sectionCol.modelData.info }
+                        Item { Layout.fillWidth: true }
+                    }
+                    Loader {
+                        Layout.fillWidth: true
+                        sourceComponent: sectionCol.modelData.id === "appearance" ? appearanceComp
+                            : sectionCol.modelData.id === "translation" ? translationComp
+                            : sectionCol.modelData.id === "ai" ? aiComp
+                            : sectionCol.modelData.id === "dictionary" ? dictionaryComp
+                            : sectionCol.modelData.id === "context" ? contextComp
+                            : sectionCol.modelData.id === "asr" ? asrComp
+                            : sectionCol.modelData.id === "subtitles" ? subtitlesComp
+                            : sectionCol.modelData.id === "playback" ? playbackComp
+                            : sectionCol.modelData.id === "backup" ? backupComp
+                            : sectionCol.modelData.id === "plugins" ? pluginsComp
+                            : aboutComp
+                    }
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border; visible: sectionCol.index < dialog.pages.length - 1 }
+                }
             }
         }
     }
+    Component { id: appearanceComp; AppearancePage {} }
+    Component { id: translationComp; TranslationPage { host: dialog } }
+    Component { id: aiComp; AiApisPage {} }
+    Component { id: dictionaryComp; DictionaryPage {} }
+    Component { id: contextComp; ContextPage { host: dialog } }
+    Component { id: asrComp; AsrPage {} }
+    Component { id: subtitlesComp; SubtitlesPage { host: dialog } }
+    Component { id: playbackComp; PlaybackPage { host: dialog } }
+    Component { id: backupComp; BackupPage { host: dialog } }
+    Component { id: pluginsComp; PluginsPage {} }
+    Component { id: aboutComp; AboutPage {} }
 
     component PageColumn: ColumnLayout {
         spacing: 14
@@ -219,8 +191,14 @@ Dialog {
         font.pixelSize: 12
     }
 
+
+    component Info: Label {
+        property string help
+        text: "ⓘ"; color: Theme.muted; font.pixelSize: 15
+        ToolTip.visible: infoHover.hovered; ToolTip.text: help; ToolTip.delay: 300
+        HoverHandler { id: infoHover }
+    }
     component AppearancePage: PageColumn {
-        SectionTitle { text: qsTr("Appearance") }
         Label { text: qsTr("Theme"); color: Theme.muted }
         ComboBox {
             id: themeBox
@@ -246,7 +224,6 @@ Dialog {
 
     component TranslationPage: PageColumn {
         required property var host
-        SectionTitle { text: qsTr("Translation") }
         Label { text: qsTr("Provider"); color: Theme.muted }
         ComboBox {
             id: providerBox
@@ -288,7 +265,6 @@ Dialog {
     }
 
     component DictionaryPage: PageColumn {
-        SectionTitle { text: qsTr("Dictionary") }
         OptionSwitch {
             label: qsTr("Play a word’s sound when it is clicked")
             checked: Settings.autoPlayWordAudio
@@ -325,7 +301,6 @@ Dialog {
 
     component ContextPage: PageColumn {
         required property var host
-        SectionTitle { text: qsTr("Context AI") }
         Hint {
             text: qsTr("Shown under the dictionary definition. Placeholders: {word}, {cues}, {line1} through {line5}. Line 3 is the subtitle you clicked.")
         }
@@ -451,7 +426,6 @@ Dialog {
         id: aiPage
         // Id of the API whose details are open; empty when all are folded.
         property string expandedId: ""
-        SectionTitle { text: qsTr("AI APIs") }
         Hint {
             text: qsTr("Add each AI service once, with a name of your choice. Translation and Context AI then pick one by that name. Keys are stored in the settings file on this computer only. Click an API to open its details.")
         }
@@ -647,7 +621,6 @@ Dialog {
     }
 
     component AsrPage: PageColumn {
-        SectionTitle { text: qsTr("Local ASR") }
         Label { text: qsTr("Whisper model"); color: Theme.muted }
         ComboBox {
             id: asrBox
@@ -672,7 +645,6 @@ Dialog {
 
     component SubtitlesPage: PageColumn {
         required property var host
-        SectionTitle { text: qsTr("Subtitles") }
         Label { text: qsTr("Text size"); color: Theme.muted }
         RowLayout {
             Slider {
@@ -703,7 +675,6 @@ Dialog {
 
     component PlaybackPage: PageColumn {
         required property var host
-        SectionTitle { text: qsTr("Playback") }
         Label { text: qsTr("Hardware decoding"); color: Theme.muted }
         ComboBox {
             id: hwdecBox
@@ -766,7 +737,7 @@ Dialog {
         SectionTitle { text: qsTr("Google account") }
         Hint {
             visible: !GoogleAuth.configured
-            text: qsTr("Google Drive backup is not available in this build (for example a build compiled from source). Add your own Google client below to enable it, or use Export to file / Import from file to move your words between computers.")
+            text: qsTr("Google Drive backup is not available in this build. Use Export to file / Import from file below.")
         }
         Hint {
             visible: GoogleAuth.configured
@@ -798,59 +769,7 @@ Dialog {
             }
         }
 
-        SectionTitle { text: qsTr("Your own Google client (advanced)") }
-        Hint {
-            text: GoogleAuth.usingOwnClient
-                  ? qsTr("Using your own Google client %1. Backups made with a different client will not appear. Your secret is stored in the settings file on this computer only and is never included in backup exports.").arg(GoogleAuth.ownClientId)
-                  : qsTr("Optional: use your own Google Cloud Desktop app client instead of the built-in one. This enables Drive backup in builds without a built-in secret, such as a build you compile yourself. Import the client_secret JSON from Google Cloud Console, or paste the client ID and secret. Changing the client signs you out, and backups made with a different client will not appear.")
-        }
-        TextField {
-            id: ownClientIdField
-            Layout.fillWidth: true
-            placeholderText: qsTr("Client ID (…apps.googleusercontent.com)")
-        }
-        TextField {
-            id: ownClientSecretField
-            Layout.fillWidth: true
-            placeholderText: qsTr("Client secret")
-            echoMode: TextInput.Password
-        }
-        RowLayout {
-            Button {
-                text: qsTr("Save own client")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                enabled: ownClientIdField.text.length > 0 && ownClientSecretField.text.length > 0
-                onClicked: {
-                    if (GoogleAuth.setOwnClient(ownClientIdField.text, ownClientSecretField.text)) {
-                        ownClientIdField.text = ""
-                        ownClientSecretField.text = ""
-                    }
-                }
-            }
-            Button {
-                text: qsTr("Import client JSON…")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                onClicked: ownClientJsonDialog.open()
-            }
-            Button {
-                text: qsTr("Remove own client")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                visible: GoogleAuth.usingOwnClient
-                onClicked: GoogleAuth.clearOwnClient()
-            }
-        }
-        FileDialog {
-            id: ownClientJsonDialog
-            title: qsTr("Import Google client JSON")
-            fileMode: FileDialog.OpenFile
-            nameFilters: [qsTr("Google client JSON (*.json)"), qsTr("All files (*)")]
-            onAccepted: GoogleAuth.importOwnClientJson(selectedFile)
-        }
-
-        SectionTitle { text: qsTr("Google Drive backups") }
+        SectionTitle { text: qsTr("Google Drive backup") }
         Hint {
             text: qsTr("Off, every hour, twice a day, daily or weekly. Archives go to the hidden Drive app folder and include saved words, settings and the prompt template. Only the latest backup is kept; older LangPlayer backups are deleted after each successful backup.")
         }
@@ -1000,7 +919,6 @@ Dialog {
     }
 
     component AboutPage: PageColumn {
-        SectionTitle { text: qsTr("About") }
         Label {
             text: qsTr("LangPlayer") + (Qt.application.version.length > 0 ? " " + Qt.application.version : "")
             color: Theme.text
@@ -1035,27 +953,6 @@ Dialog {
         AboutLink { label: qsTr("Report a problem"); url: "https://profile-palash.github.io/LangPlayer/feedback.html" }
         AboutLink { label: qsTr("GitHub issues"); url: "https://github.com/profile-palash/LangPlayer/issues" }
 
-        SectionTitle { text: qsTr("LangPlayer account") }
-        Hint { text: AccountService.signedIn
-            ? (AccountService.premium ? qsTr("Premium until %1").arg(AccountService.premiumUntil.slice(0,10))
-                                      : qsTr("Free account: %1").arg(AccountService.email))
-            : qsTr("Sign in to use premium features and coupon codes. The free app works without an account.") }
-        Button { visible: !AccountService.signedIn; text: qsTr("Sign in with Google"); onClicked: GoogleAuth.signIn() }
-        RowLayout {
-            visible: AccountService.signedIn; spacing: 12
-            TextField { id: couponCode; Layout.fillWidth: true; placeholderText: qsTr("Coupon code") }
-            Button { text: qsTr("Redeem"); enabled: !AccountService.busy; onClicked: AccountService.redeem(couponCode.text) }
-            Button { text: qsTr("Sign out"); onClicked: AccountService.signOut() }
-        }
-        RowLayout {
-            visible: AccountService.signedIn && !AccountService.premium; spacing: 12
-            Button { text: qsTr("Subscribe 1 month"); onClicked: AccountService.checkout("1mo") }
-            Button { text: qsTr("Subscribe 1 year"); onClicked: AccountService.checkout("1yr") }
-            Button { text: qsTr("Refresh"); onClicked: AccountService.refresh() }
-        }
-        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; visible: AccountService.status.length > 0
-                text: AccountService.status; color: AccountService.premium ? Theme.cyan : Theme.muted }
-
         SectionTitle { text: qsTr("Credits") }
         Label {
             Layout.fillWidth: true
@@ -1063,7 +960,7 @@ Dialog {
             textFormat: Text.StyledText
             color: Theme.text
             linkColor: Theme.cyan
-            text: qsTr("LangPlayer is made by Md Palash Hossain. It stands on <a href=\"https://mpv.io\">mpv</a> and <a href=\"https://www.qt.io\">Qt</a>. Definitions come from <a href=\"https://www.wiktionary.org\">Wiktionary</a> (CC BY-SA) and the <a href=\"https://dictionaryapi.dev\">Free Dictionary API</a>. Icons are <a href=\"https://fonts.google.com/icons\">Material Symbols</a> (Apache 2.0). Third-party notices and licence terms ship with the app (THIRD-PARTY-NOTICES.txt / EULA.md). Qt, libmpv and FFmpeg are LGPL in closed builds, with no x264/x265.")
+            text: qsTr("LangPlayer is free to use. Made by Md Palash Hossain.")
             onLinkActivated: target => Qt.openUrlExternally(target)
         }
 
@@ -1085,14 +982,25 @@ Dialog {
     }
 
     component PluginsPage: PageColumn {
-        SectionTitle { text: qsTr("Source plugins") }
-        Hint {
-            text: qsTr("A source plugin teaches LangPlayer to open links from one website. "
-                       + "Plugins are small programs made by other people and run on your computer "
-                       + "with your permission — only install plugins from people you trust.")
-        }
+        Hint { text: qsTr("Extra features you can add. Only install add-ons you trust.") }
+        Hint { text: qsTr("Tap Install. No file to find, no setup.") }
+        RowLayout { Layout.fillWidth: true
+            Hint { Layout.fillWidth: true; text: Plugins.registryLoaded ? qsTr("List from the community registry. Official = made by LangPlayer.") : qsTr("Loading add-on list…") }
+            Button { text: qsTr("Refresh"); flat: true; focusPolicy: Qt.NoFocus; onClicked: Plugins.refreshRegistry() } }
+        Component.onCompleted: Plugins.refreshRegistry()
+        Repeater { model: Plugins.registry; delegate: RowLayout { required property var modelData; Layout.fillWidth: true
+            ColumnLayout { Layout.fillWidth: true; spacing: 2
+                RowLayout { spacing: 8
+                    Label { text: modelData.name; color: Theme.text; font.bold: true }
+                    Label { text: modelData.official ? qsTr("Official") : qsTr("Community"); color: modelData.official ? Theme.cyan : Theme.muted; font.pixelSize: 11 } }
+                Hint { text: modelData.help + (modelData.author ? qsTr("  ·  by %1").arg(modelData.author) : "") } }
+            Button { readonly property bool done: modelData.installed || (modelData.kind === "dictionary" && DictionaryPacks.packs.some(pack => pack.id === modelData.id))
+                text: done ? qsTr("Installed") : qsTr("Install")
+                enabled: !done && !Plugins.busy && !DictionaryPacks.busy
+                onClicked: modelData.kind === "dictionary" ? DictionaryPacks.installFromLatestUrl(modelData.latestUrl)
+                                                            : Plugins.installFromRegistry(modelData.key) } } }
         Button {
-            text: qsTr("Install plugin from file…")
+            text: qsTr("Install from a file…")
             focusPolicy: Qt.NoFocus
             onClicked: pluginFileDialog.open()
         }
