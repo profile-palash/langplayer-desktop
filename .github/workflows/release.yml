@@ -92,9 +92,9 @@ jobs:
         run: |
           set -euo pipefail
           case "${{ matrix.format }}" in
-            deb) dpkg-deb --info dist/*.deb; dpkg-deb -c dist/*.deb | grep -q 'usr/bin/langplayer';;
-            rpm) rpm -qip dist/*.rpm; rpm -qlp dist/*.rpm | grep -qx /usr/bin/langplayer;;
-            pacman) tar --zstd -tf dist/*.pkg.tar.zst | grep -qx usr/bin/langplayer;;
+            deb) dpkg-deb --info dist/*.deb; dpkg-deb -c dist/*.deb > /tmp/pkg.list; grep -q 'usr/bin/langplayer' /tmp/pkg.list;;
+            rpm) rpm -qip dist/*.rpm; rpm -qlp dist/*.rpm > /tmp/pkg.list; grep -qx /usr/bin/langplayer /tmp/pkg.list;;
+            pacman) tar --zstd -tf dist/*.pkg.tar.zst > /tmp/pkg.list; grep -qx usr/bin/langplayer /tmp/pkg.list;;
           esac
       - name: Smoke-install the package
         run: |
@@ -105,8 +105,9 @@ jobs:
             pacman) pacman -U --noconfirm dist/*.pkg.tar.zst;;
           esac
           test -x /usr/bin/langplayer
-          if ldd /usr/bin/langplayer | grep -q 'not found'; then
-            ldd /usr/bin/langplayer | grep 'not found' >&2; exit 1
+          ldd /usr/bin/langplayer > /tmp/ldd.txt || true
+          if grep -q 'not found' /tmp/ldd.txt; then
+            grep 'not found' /tmp/ldd.txt >&2; exit 1
           fi
       - uses: actions/upload-artifact@v7
         with:
