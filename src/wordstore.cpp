@@ -11,8 +11,8 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QSet>
 #include <QQmlEngine>
+#include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QUuid>
@@ -566,8 +566,7 @@ QList<WordStore::Row> WordStore::matchRows(const QString &languageFilter, const 
     else if (meaningSource == u"dictionary")
         meaningCondition = QStringLiteral("trim(dict_definition) != ''");
     else
-        meaningCondition =
-            QStringLiteral("(trim(ai_context_definition) != '' OR trim(dict_definition) != '')");
+        meaningCondition = QStringLiteral("(trim(ai_context_definition) != '' OR trim(dict_definition) != '')");
 
     const bool filterLanguage = !languageFilter.trimmed().isEmpty() && languageFilter != u"all";
     QStringList avoidMarks;
@@ -584,8 +583,7 @@ QList<WordStore::Row> WordStore::matchRows(const QString &languageFilter, const 
                              "ORDER BY CASE WHEN id IN (%3) THEN 1 ELSE 0 END, "
                              "CASE WHEN saved_at >= ? THEN 0 ELSE 1 END, RANDOM() LIMIT ?")
                   .arg(meaningCondition,
-                       filterLanguage ? QStringLiteral("AND (language = '' OR lower(language) = lower(?))")
-                                      : QString(),
+                       filterLanguage ? QStringLiteral("AND (language = '' OR lower(language) = lower(?))") : QString(),
                        avoidList));
     if (filterLanguage)
         q.addBindValue(languageFilter.trimmed());
@@ -602,12 +600,12 @@ QList<WordStore::Row> WordStore::matchRows(const QString &languageFilter, const 
     while (q.next() && rows.size() < limit) {
         const Row row = rowFromQuery(q);
         const QString wordKey = row.wordNorm.isEmpty() ? normalize(row.word) : row.wordNorm;
-        const QString meaning = meaningSource == u"ai"          ? row.aiContextDefinition.trimmed()
+        const QString meaning = meaningSource == u"ai"           ? row.aiContextDefinition.trimmed()
                                 : meaningSource == u"dictionary" ? row.dictDefinition.trimmed()
                                                                  : row.meaning();
         const QString meaningKey = meaning.simplified().toLower();
-        if (wordKey.isEmpty() || meaningKey.isEmpty() || seenWords.contains(wordKey)
-            || seenMeanings.contains(meaningKey))
+        if (wordKey.isEmpty() || meaningKey.isEmpty() || seenWords.contains(wordKey) ||
+            seenMeanings.contains(meaningKey))
             continue;
         seenWords.insert(wordKey);
         seenMeanings.insert(meaningKey);

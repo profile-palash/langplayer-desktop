@@ -486,20 +486,18 @@ private slots:
         for (int i = 0; i < 8; ++i) {
             const QString word = QStringLiteral("oldword%1").arg(i);
             const QStringList cues{QString(), QString(), word, QString(), QString()};
-            QVERIFY(store->save(word, cues, QStringLiteral("meaning %1").arg(i), {}, {}, {},
-                                QStringLiteral("en")) >= 0);
+            QVERIFY(store->save(word, cues, QStringLiteral("meaning %1").arg(i), {}, {}, {}, QStringLiteral("en")) >=
+                    0);
         }
         // 8 words in the database, backdated far outside the Week range: the SQL match
         // query must still deal a 4-word round automatically from the older saved words.
         store->closeDatabase();
         {
-            QSqlDatabase db =
-                QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("backdate-match"));
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("backdate-match"));
             db.setDatabaseName(AppPaths::wordsDatabasePath());
             QVERIFY(db.open());
             QSqlQuery q(db);
-            QVERIFY(q.exec(QStringLiteral(
-                "UPDATE saved_words SET saved_at = '2020-01-01T00:00:00.000Z'")));
+            QVERIFY(q.exec(QStringLiteral("UPDATE saved_words SET saved_at = '2020-01-01T00:00:00.000Z'")));
             db.close();
         }
         QSqlDatabase::removeDatabase(QStringLiteral("backdate-match"));
