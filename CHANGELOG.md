@@ -5,8 +5,28 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-25
+
+### Added
+
+- Add-ons list from the community registry: one-click install, search, and
+  grouping by type in Settings → Add-ons. Video sources, speech subtitles and
+  offline dictionaries (Spanish, English, Bangla, Hindi, Urdu, Japanese,
+  German, Chinese, Arabic) are available.
+- Play and Practice tabs under the header; Practice is the former Learning
+  area. Clean liquid-glass monochrome look, plain dropdowns, header languages
+  centred.
+- Offline dictionary hover: with a pack enabled, hovering a subtitle word
+  instantly shows its meaning without pausing; hover-out hides it. Clicking a
+  word works as before.
+
 ### Changed
 
+- Completely free: account, server, Premium, coupons and bring-your-own-key
+  removed. Google Drive backup only. Settings simplified with plain words,
+  icons and info in two tabs (All settings, Add-ons).
+- History shows the file name for local and web files, and the title only for
+  plugin sources. Weakest-word tab removed; use the Word List filter instead.
 - Match Game deals 4 larger, colourful word tiles automatically (picked by
   SQL, widening past the selected saved range when needed), with a Cues
   section beside the game showing the selected word's subtitle lines.
@@ -38,7 +58,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Offline dictionary packs: install a data-only dictionary pack in Settings →
   Dictionary; lookups use it first and fall back online. Packs are separate
   downloads, never part of the app binary.
-- Simpler Settings, free for everyone, Google Drive backup only, one-tap official add-ons.
 - Check for updates in Settings → About: LangPlayer tells you when a newer version
   is available and opens the download page. Nothing is downloaded automatically.
 
@@ -144,7 +163,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.5
 [0.1.4]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.4
 [0.1.3]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.3
 [0.1.2]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.2
