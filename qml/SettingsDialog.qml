@@ -693,6 +693,18 @@ Dialog {
             Component.onCompleted: sync()
             onActivated: index => Settings.hwdec = values[index]
         }
+        Label { text: qsTr("Default video quality"); color: Theme.muted }
+        ComboBox {
+            id: qualityBox
+            focusPolicy: Qt.NoFocus
+            Layout.fillWidth: true
+            readonly property var values: [0, 2160, 1440, 1080, 720, 480, 360, 240, 144]
+            model: [qsTr("Auto"), "2160p", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p"]
+            function sync() { currentIndex = Math.max(0, values.indexOf(Settings.defaultQualityHeight)) }
+            Component.onCompleted: sync()
+            onActivated: index => Settings.defaultQualityHeight = values[index]
+        }
+        Hint { text: qsTr("Online videos from plugins start at this quality when available, otherwise the nearest lower quality (or nearest higher if none is lower). You can still change quality while watching.") }
         Label { text: qsTr("Read-ahead cache"); color: Theme.muted }
         RowLayout {
             SpinBox {

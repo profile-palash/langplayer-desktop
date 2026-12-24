@@ -240,6 +240,15 @@ void AppSettings::setHwdec(const QString &v)
     store("playback/hwdec", v, &AppSettings::hwdecChanged);
 }
 
+int AppSettings::defaultQualityHeight() const
+{
+    return m_settings.value("playback/defaultQualityHeight", 720).toInt();
+}
+void AppSettings::setDefaultQualityHeight(int v)
+{
+    store("playback/defaultQualityHeight", qMax(0, v), &AppSettings::defaultQualityHeightChanged);
+}
+
 bool AppSettings::streamEngine() const
 {
     return m_settings.value("playback/streamEngine", true).toBool();

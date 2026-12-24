@@ -244,7 +244,9 @@ void Session::open(const QString &input)
         emit mediaChanged();
         emit tracksChanged();
         emit subtitleStatusChanged();
-        resolveWithPlugin(0, 0, false);
+        m_qualityHeight = AppSettings::instance()->defaultQualityHeight();
+        emit qualityChanged();
+        resolveWithPlugin(m_qualityHeight, 0, false);
         return;
     }
 
@@ -738,6 +740,13 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
                 audioUrl = url;
         } else if (videoUrl.isEmpty()) {
             videoUrl = url;
+            // Show the height the plugin actually chose (exact, nearest lower,
+            // or nearest higher), not just the requested default.
+            const int actual = stream.value(QStringLiteral("height")).toInt();
+            if (actual > 0 && m_qualityHeight > 0 && actual != m_qualityHeight) {
+                m_qualityHeight = actual;
+                emit qualityChanged();
+            }
             const QJsonObject streamHeaders = stream.value(QStringLiteral("headers")).toObject();
             for (auto it = streamHeaders.constBegin(); it != streamHeaders.constEnd(); ++it)
                 headers << QStringLiteral("%1: %2").arg(it.key(), it.value().toString());

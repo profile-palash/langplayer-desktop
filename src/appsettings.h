@@ -40,6 +40,8 @@ class AppSettings : public QObject
     // light | dark | system
     Q_PROPERTY(QString themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
     Q_PROPERTY(QString hwdec READ hwdec WRITE setHwdec NOTIFY hwdecChanged)
+    // Default height for plugin videos (720 unless changed; 0 = Auto).
+    Q_PROPERTY(int defaultQualityHeight READ defaultQualityHeight WRITE setDefaultQualityHeight NOTIFY defaultQualityHeightChanged)
     Q_PROPERTY(bool streamEngine READ streamEngine WRITE setStreamEngine NOTIFY streamEngineChanged)
     Q_PROPERTY(
         bool prefetchTranscript READ prefetchTranscript WRITE setPrefetchTranscript NOTIFY prefetchTranscriptChanged)
@@ -120,6 +122,8 @@ public:
     void setThemeMode(const QString &v);
     QString hwdec() const;
     void setHwdec(const QString &v);
+    int defaultQualityHeight() const;
+    void setDefaultQualityHeight(int v);
     bool streamEngine() const;
     void setStreamEngine(bool v);
     bool prefetchTranscript() const;
@@ -181,6 +185,7 @@ signals:
     void autoPlayWordAudioChanged();
     void themeModeChanged();
     void hwdecChanged();
+    void defaultQualityHeightChanged();
     void streamEngineChanged();
     void prefetchTranscriptChanged();
     void cacheForwardMiBChanged();

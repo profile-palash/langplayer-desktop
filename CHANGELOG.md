@@ -10,6 +10,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Native Linux packages: .deb, .rpm and Arch .pkg.tar.zst, alongside the AppImage.
+- Online videos from plugins now start at 720p by default (nearest lower quality if 720p is unavailable, otherwise nearest higher); change it in Settings → Playback.
 - Source plugins: install a plugin package in Settings → Plugins to open links from
   a website, with update checks. History shows Local, Web, or the plugin name.
 

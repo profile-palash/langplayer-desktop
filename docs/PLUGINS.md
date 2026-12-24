@@ -17,8 +17,11 @@ This guide is for plugin authors. It describes contract **apiVersion 1**.
    ```
 
    `qualityHeight` is `0` for Auto/best, or a height the user picked
-   (e.g. `720`). LangPlayer asks again when the user changes quality, so
-   stream URLs may be short-lived.
+   (e.g. `720`; LangPlayer's default quality setting is 720p). For a
+   non-zero height, return that exact height when available, otherwise
+   the nearest lower height, or the nearest higher height if none is
+   lower, and report the chosen stream's real `height`. LangPlayer asks
+   again when the user changes quality, so stream URLs may be short-lived.
 3. The plugin prints **one JSON object** on **stdout** and exits:
 
    ```json
