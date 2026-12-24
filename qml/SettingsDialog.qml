@@ -666,7 +666,7 @@ Dialog {
             onActivated: index => Settings.asrModel = asrModels[index].id
         }
         Hint {
-            text: qsTr("Models download on demand from the subtitle menu → Generate subtitles (local). Audio is decoded with libmpv.")
+            text: qsTr("Speech runs in the separate Whisper plugin (Settings → Plugins to install it), so the app itself stays small. Choose a model size here; models download on demand from the subtitle menu → Generate subtitles (local).")
         }
     }
 

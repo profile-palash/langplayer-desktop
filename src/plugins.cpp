@@ -3,6 +3,7 @@
 #include "apppaths.h"
 
 #include <QCryptographicHash>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -136,6 +137,33 @@ QString Plugins::pluginsDir()
     return override.isEmpty() ? AppPaths::dataDir() + QStringLiteral("/plugins") : override;
 }
 
+QString Plugins::speechPluginPath()
+{
+    const QString override = qEnvironmentVariable("LANGPLAYER_WHISPER_PLUGIN");
+    if (!override.isEmpty() && QFileInfo::exists(override))
+        return override;
+    const QString exe =
+#ifdef Q_OS_WIN
+        QStringLiteral("langplayer-whisper-plugin.exe");
+#else
+        QStringLiteral("langplayer-whisper-plugin");
+#endif
+    const QStringList candidates = {
+        QDir(pluginsDir()).filePath(QStringLiteral("whisper/") + exe),
+        QDir(QCoreApplication::applicationDirPath()).filePath(exe),
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("plugins/whisper/") + exe),
+    };
+    for (const QString &c : candidates)
+        if (QFileInfo::exists(c))
+            return c;
+    return {};
+}
+
+bool Plugins::speechPluginInstalled() const
+{
+    return !speechPluginPath().isEmpty();
+}
+
 bool Plugins::hostMatches(const QString &pattern, const QString &host)
 {
     const QString p = pattern.trimmed().toLower();
@@ -162,13 +190,15 @@ void Plugins::refresh()
         plugin.author = json.value(QStringLiteral("author")).toString();
         plugin.hosts = jsonStrings(json.value(QStringLiteral("hosts")).toArray());
         plugin.permissions = jsonStrings(json.value(QStringLiteral("permissions")).toArray());
+        plugin.type = json.value(QStringLiteral("type")).toString();
         plugin.entryType = json.value(QStringLiteral("entry")).toObject().value(QStringLiteral("type")).toString();
         plugin.entryFile = json.value(QStringLiteral("entry")).toObject().value(QStringLiteral("file")).toString();
         plugin.updateUrl = json.value(QStringLiteral("updateUrl")).toString();
         plugin.dir = dir.filePath();
         plugin.enabled = !disabled.contains(plugin.id);
-        if (plugin.id.isEmpty() || plugin.name.isEmpty() || plugin.hosts.isEmpty() || plugin.entryFile.isEmpty() ||
-            json.value(QStringLiteral("apiVersion")).toInt() != kApiVersion)
+        const bool speech = plugin.type == QStringLiteral("speech");
+        if (plugin.id.isEmpty() || plugin.name.isEmpty() || (!speech && plugin.hosts.isEmpty()) ||
+            plugin.entryFile.isEmpty() || json.value(QStringLiteral("apiVersion")).toInt() != kApiVersion)
             continue;
         m_plugins << plugin;
     }

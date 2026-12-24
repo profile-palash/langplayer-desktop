@@ -7,6 +7,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Speech add-on: local subtitle generation now runs in the separate Whisper
+  plugin instead of inside the app, so the app binary is smaller. Install the
+  plugin in Settings → Plugins and choose a model size in Settings → Local ASR.
 - Offline dictionary packs: install a data-only dictionary pack in Settings →
   Dictionary; lookups use it first and fall back online. Packs are separate
   downloads, never part of the app binary.

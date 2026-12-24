@@ -18,7 +18,6 @@ option(LANGPLAYER_BUILD_TESTS "Build the test suite" ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network OpenGL Qml Quick QuickControls2 TextToSpeech Concurrent Sql)
 find_package(Mpv 2.0 REQUIRED)
 find_package(ZLIB REQUIRED)
-include(Whisper)
 
 qt_standard_project_setup(REQUIRES 6.5)
 
@@ -98,7 +97,7 @@ target_include_directories(langplayer_core PUBLIC src)
 target_link_libraries(langplayer_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::OpenGL Qt6::Qml Qt6::Quick Qt6::QuickControls2
   Qt6::TextToSpeech Qt6::Concurrent Qt6::Sql
-  Mpv::Mpv ZLIB::ZLIB whisper)
+  Mpv::Mpv ZLIB::ZLIB)
 target_compile_definitions(langplayer_core PUBLIC LANGPLAYER_VERSION="${PROJECT_VERSION}")
 
 # Google client secret lives on the LangPlayer server, never in the app binary.

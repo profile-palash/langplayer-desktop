@@ -39,6 +39,7 @@ public:
         QString author;
         QStringList hosts;
         QStringList permissions;
+        QString type;
         QString entryType;
         QString entryFile;
         QString updateUrl;
@@ -69,6 +70,9 @@ public:
     Q_INVOKABLE void checkUpdate(const QString &id);
 
     static QString pluginsDir();
+    // Installed speech add-on executable (Whisper plugin), empty if not installed.
+    static QString speechPluginPath();
+    Q_INVOKABLE bool speechPluginInstalled() const;
     // Host pattern match: exact, or "*.example.com" for subdomains.
     static bool hostMatches(const QString &pattern, const QString &host);
 
