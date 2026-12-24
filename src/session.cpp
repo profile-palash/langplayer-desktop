@@ -1250,7 +1250,8 @@ int Session::cueIndexAt(double mediaMs) const
 
 QString Session::wordHtml(const QString &text, int hoveredIndex, const QColor &color) const
 {
-    return Subtitles::wordHtml(text, hoveredIndex, QStringLiteral("rgba(128,128,128,0.35)"), color.name(QColor::HexRgb));
+    return Subtitles::wordHtml(text, hoveredIndex, QStringLiteral("rgba(128,128,128,0.35)"),
+                               color.name(QColor::HexRgb));
 }
 
 QString Session::wordAt(const QString &text, int index) const

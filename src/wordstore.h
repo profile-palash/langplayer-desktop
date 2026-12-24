@@ -91,8 +91,8 @@ public:
     // words not in the previous round, then automatically widening to older saved words so a
     // round fills up to `limit` (4 for a match round) whenever that many saved words exist. Duplicate words and
     // duplicate meanings are dropped so every tile has one clear slot.
-    QList<Row> matchRows(const QString &languageFilter, const QString &meaningSource,
-                         const QString &rangeKey, const QList<qint64> &avoidIds, int limit = 4) const;
+    QList<Row> matchRows(const QString &languageFilter, const QString &meaningSource, const QString &rangeKey,
+                         const QList<qint64> &avoidIds, int limit = 4) const;
     QVariantMap counts() const;
     int countInRange(const QString &rangeKey) const;
 

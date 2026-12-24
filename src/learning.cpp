@@ -338,8 +338,7 @@ void LearningGame::refreshCounts()
     }
     // The match round is 4 words, picked by SQL and widening past the selected range
     // when needed so older saved words can fill the round.
-    m_matchAvailable =
-        int(WordStore::instance()->matchRows(m_languageFilter, m_meaningSource, m_range, {}, 4).size());
+    m_matchAvailable = int(WordStore::instance()->matchRows(m_languageFilter, m_meaningSource, m_range, {}, 4).size());
     m_matchReady = m_matchAvailable >= 4;
     m_recallReady = mixed >= 4 && mixedTexts.size() >= 3;
 }
