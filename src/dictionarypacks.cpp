@@ -1,0 +1,278 @@
+#include "dictionarypacks.h"
+
+#include "apppaths.h"
+#include "archive.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QRegularExpression>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+namespace {
+DictionaryPacks *g = nullptr;
+constexpr qint64 kMax = 256 * 1024 * 1024;
+} // namespace
+DictionaryPacks::DictionaryPacks(QObject *p)
+    : QObject(p)
+{
+    refresh();
+}
+DictionaryPacks *DictionaryPacks::instance()
+{
+    if (!g)
+        g = new DictionaryPacks;
+    return g;
+}
+DictionaryPacks *DictionaryPacks::create(QQmlEngine *, QJSEngine *)
+{
+    return instance();
+}
+QString DictionaryPacks::packsDir()
+{
+    auto o = qEnvironmentVariable("LANGPLAYER_DICTIONARY_PACK_DIR");
+    return o.isEmpty() ? AppPaths::dataDir() + "/dictionary-packs" : o;
+}
+bool DictionaryPacks::versionNewer(const QString &a, const QString &b)
+{
+    auto x = a.split('.'), y = b.split('.');
+    for (int i = 0; i < qMax(x.size(), y.size()); ++i) {
+        int u = i < x.size() ? x[i].toInt() : 0, v = i < y.size() ? y[i].toInt() : 0;
+        if (u != v)
+            return u > v;
+    }
+    return false;
+}
+void DictionaryPacks::setStatus(const QString &t, bool b)
+{
+    m_status = t;
+    m_busy = b;
+    emit statusChanged();
+}
+void DictionaryPacks::refresh()
+{
+    m_packs.clear();
+    QDir root(packsDir());
+    for (auto &d : root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QFile f(d.filePath() + "/pack.json");
+        if (!f.open(QIODevice::ReadOnly))
+            continue;
+        auto j = QJsonDocument::fromJson(f.readAll()).object();
+        Pack p;
+        p.id = j["id"].toString();
+        p.name = j["name"].toString();
+        p.language = j["language"].toString().toLower();
+        p.version = j["version"].toString();
+        p.author = j["author"].toString();
+        p.source = j["source"].toString();
+        p.license = j["license"].toString();
+        p.attribution = j["attribution"].toString();
+        p.updateUrl = j["updateUrl"].toString();
+        p.entryCount = j["entryCount"].toInt();
+        p.dir = d.filePath();
+        if (j["apiVersion"].toInt() == 1 && !p.id.isEmpty() && !p.name.isEmpty() && !p.language.isEmpty() &&
+            QFile::exists(p.dir + "/dictionary.db"))
+            m_packs << p;
+    }
+    emit changed();
+}
+QVariantList DictionaryPacks::packs() const
+{
+    QVariantList o;
+    for (auto &p : m_packs)
+        o << QVariantMap{{"id", p.id},
+                         {"name", p.name},
+                         {"language", p.language},
+                         {"version", p.version},
+                         {"author", p.author},
+                         {"source", p.source},
+                         {"license", p.license},
+                         {"attribution", p.attribution},
+                         {"entryCount", p.entryCount},
+                         {"canUpdate", !p.updateUrl.isEmpty()}};
+    return o;
+}
+DictionaryPacks::Result DictionaryPacks::lookup(const QString &word, const QString &lang) const
+{
+    QString base = lang.section('-', 0, 0).section('_', 0, 0).toLower();
+    QString w = word.trimmed().toLower();
+    static QRegularExpression punct(QStringLiteral("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"));
+    w.remove(punct);
+    for (auto &p : m_packs) {
+        if (p.language.section('-', 0, 0) != base)
+            continue;
+        QString conn = "dictpack-" + p.id;
+        Result r;
+        {
+            auto db = QSqlDatabase::addDatabase("QSQLITE", conn);
+            db.setDatabaseName(p.dir + "/dictionary.db");
+            db.setConnectOptions("QSQLITE_OPEN_READONLY");
+            if (db.open()) {
+                QSqlQuery q(db);
+                q.prepare("SELECT phonetic,entries_json FROM entries WHERE word=?");
+                q.addBindValue(w);
+                if (q.exec() && q.next()) {
+                    r.phonetic = q.value(0).toString();
+                    r.packName = p.name;
+                    r.attribution = p.attribution;
+                    for (auto v : QJsonDocument::fromJson(q.value(1).toString().toUtf8()).array()) {
+                        auto o = v.toObject();
+                        Entry e;
+                        e.partOfSpeech = o["pos"].toString();
+                        for (auto d : o["defs"].toArray())
+                            e.definitions << d.toString();
+                        for (auto d : o["examples"].toArray())
+                            e.examples << d.toString();
+                        while (e.examples.size() < e.definitions.size())
+                            e.examples << "";
+                        if (!e.definitions.isEmpty())
+                            r.entries << e;
+                    }
+                }
+            }
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(conn);
+        if (r.found())
+            return r;
+    }
+    return {};
+}
+bool DictionaryPacks::installPackage(const QByteArray &zip, const QString &sha, QString *error)
+{
+    if (zip.size() > kMax) {
+        *error = tr("Dictionary pack is too large.");
+        return false;
+    }
+    if (!sha.isEmpty() && QString::fromLatin1(QCryptographicHash::hash(zip, QCryptographicHash::Sha256).toHex())
+                              .compare(sha, Qt::CaseInsensitive)) {
+        *error = tr("Dictionary pack download did not match its checksum; not installed.");
+        return false;
+    }
+    auto files = Archive::readZip(zip, error);
+    if (files.isEmpty())
+        return false;
+    QString prefix;
+    if (!files.contains("pack.json"))
+        for (auto &n : files.keys())
+            if (n.endsWith("/pack.json")) {
+                prefix = n.left(n.size() - 9);
+                break;
+            }
+    auto j = QJsonDocument::fromJson(files.value(prefix + "pack.json")).object();
+    QString id = j["id"].toString(), name = j["name"].toString();
+    static QRegularExpression idRe("^[a-z0-9][a-z0-9._-]*$");
+    if (j["apiVersion"].toInt() != 1 || !idRe.match(id).hasMatch() || name.isEmpty() ||
+        j["language"].toString().isEmpty() || j["license"].toString().isEmpty() ||
+        j["attribution"].toString().isEmpty()) {
+        *error =
+            tr("This dictionary pack is not for this version of LangPlayer, or is missing its licence/attribution.");
+        return false;
+    }
+    // Data only: reject code/executables and unknown payloads.
+    for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
+        if (!it.key().startsWith(prefix))
+            continue;
+        QString rel = it.key().mid(prefix.size());
+        if (!(rel == "pack.json" || rel == "dictionary.db" || rel == "ATTRIBUTION.md" || rel == "README.md" ||
+              rel.startsWith("LICENSE"))) {
+            *error = tr("Dictionary packs may contain data only; this package was rejected.");
+            return false;
+        }
+    }
+    if (!files.contains(prefix + "dictionary.db") || !files.contains(prefix + "ATTRIBUTION.md")) {
+        *error = tr("Dictionary pack is missing its data or attribution file.");
+        return false;
+    }
+    QString dest = QDir(packsDir()).filePath(id);
+    QDir(dest).removeRecursively();
+    for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
+        if (!it.key().startsWith(prefix))
+            continue;
+        QString rel = it.key().mid(prefix.size());
+        QString path = QDir(dest).filePath(rel);
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly) || f.write(it.value()) != it.value().size()) {
+            *error = tr("Could not write the dictionary pack files.");
+            return false;
+        }
+    }
+    refresh();
+    setStatus(tr("Installed %1 %2.").arg(name, j["version"].toString()));
+    return true;
+}
+bool DictionaryPacks::installFromFile(const QUrl &url)
+{
+    QFile f(url.isLocalFile() ? url.toLocalFile() : url.toString());
+    if (!f.open(QIODevice::ReadOnly)) {
+        setStatus(tr("Could not read that file."));
+        return false;
+    }
+    QString e;
+    bool ok = installPackage(f.readAll(), {}, &e);
+    if (!ok)
+        setStatus(e);
+    return ok;
+}
+void DictionaryPacks::removePack(const QString &id)
+{
+    for (auto &p : m_packs)
+        if (p.id == id) {
+            QDir(p.dir).removeRecursively();
+            setStatus(tr("Removed %1.").arg(p.name));
+            break;
+        }
+    refresh();
+}
+void DictionaryPacks::checkUpdate(const QString &id)
+{
+    const Pack *found = nullptr;
+    for (auto &p : m_packs)
+        if (p.id == id)
+            found = &p;
+    if (!found || found->updateUrl.isEmpty() || m_busy)
+        return;
+    Pack pack = *found;
+    setStatus(tr("Checking %1 for updates…").arg(pack.name), true);
+    auto *nam = new QNetworkAccessManager(this);
+    QNetworkRequest req{QUrl(pack.updateUrl)};
+    req.setTransferTimeout(30000);
+    auto *reply = nam->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, nam, reply, pack] {
+        reply->deleteLater();
+        auto info = QJsonDocument::fromJson(reply->readAll()).object();
+        QString version = info["version"].toString(), download = info["downloadUrl"].toString(),
+                sha = info["sha256"].toString();
+        if (reply->error() != QNetworkReply::NoError || version.isEmpty() || download.isEmpty()) {
+            setStatus(tr("Could not check %1 for updates.").arg(pack.name));
+            nam->deleteLater();
+            return;
+        }
+        if (!versionNewer(version, pack.version)) {
+            setStatus(tr("%1 is up to date (%2).").arg(pack.name, pack.version));
+            nam->deleteLater();
+            return;
+        }
+        setStatus(tr("Downloading %1 %2…").arg(pack.name, version), true);
+        QNetworkRequest dr{QUrl(download)};
+        dr.setTransferTimeout(120000);
+        auto *pkg = nam->get(dr);
+        connect(pkg, &QNetworkReply::finished, this, [this, nam, pkg, pack, sha] {
+            pkg->deleteLater();
+            nam->deleteLater();
+            if (pkg->error() != QNetworkReply::NoError) {
+                setStatus(tr("Could not download the %1 update.").arg(pack.name));
+                return;
+            }
+            QString e;
+            if (!installPackage(pkg->readAll(), sha, &e))
+                setStatus(e);
+        });
+    });
+}

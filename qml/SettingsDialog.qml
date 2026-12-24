@@ -295,6 +295,28 @@ Dialog {
             onToggled: on => Settings.autoPlayWordAudio = on
         }
 
+        SectionTitle { text: qsTr("Offline dictionary packs") }
+        Hint { text: qsTr("Dictionary packs are separate downloads with word meanings for one language. They contain data only — no code — and are not part of the app download. When a pack is installed, word lookups use it first and only go online if the word is not in the pack.") }
+        Button { text: qsTr("Install dictionary pack from file…"); focusPolicy: Qt.NoFocus; enabled: !DictionaryPacks.busy; onClicked: dictPackDialog.open() }
+        Label { Layout.fillWidth: true; visible: DictionaryPacks.packs.length === 0; wrapMode: Text.Wrap; color: Theme.muted; text: qsTr("No dictionary packs installed yet. Dictionary lookups use the internet.") }
+        Repeater {
+            model: DictionaryPacks.packs
+            delegate: ColumnLayout {
+                id: packRow; required property var modelData; Layout.fillWidth: true; spacing: 4
+                RowLayout { Layout.fillWidth: true; spacing: 8
+                    ColumnLayout { Layout.fillWidth: true; spacing: 2
+                        Label { text: packRow.modelData.name + " " + packRow.modelData.version; color: Theme.text; font.bold: true }
+                        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12; text: packRow.modelData.language + " · " + packRow.modelData.entryCount + qsTr(" words · ") + packRow.modelData.license }
+                        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12; text: packRow.modelData.attribution }
+                    }
+                    Button { text: qsTr("Update"); flat: true; focusPolicy: Qt.NoFocus; visible: packRow.modelData.canUpdate; enabled: !DictionaryPacks.busy; onClicked: DictionaryPacks.checkUpdate(packRow.modelData.id) }
+                    Button { text: qsTr("Remove"); flat: true; focusPolicy: Qt.NoFocus; enabled: !DictionaryPacks.busy; onClicked: DictionaryPacks.removePack(packRow.modelData.id) }
+                }
+            }
+        }
+        Label { Layout.fillWidth: true; visible: DictionaryPacks.status.length > 0; wrapMode: Text.Wrap; color: Theme.muted; text: DictionaryPacks.status }
+        FileDialog { id: dictPackDialog; title: qsTr("Install a dictionary pack"); nameFilters: [qsTr("Dictionary packs (*.lpdpack *.zip)"), qsTr("All files (*)")]; onAccepted: DictionaryPacks.installFromFile(selectedFile) }
+
         SectionTitle { text: qsTr("Pronunciation") }
         Hint {
             text: qsTr("Words are spoken with Qt text-to-speech.")

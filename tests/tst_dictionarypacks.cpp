@@ -1,0 +1,125 @@
+#include "dictionarypacks.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QtTest>
+// Builds a pack folder + a stored (uncompressed) zip in-test, installs it, looks a word up.
+static QByteArray storedZip(const QList<QPair<QString, QByteArray>> &files)
+{
+    QByteArray out;
+    auto le16 = [&](quint16 v) {
+        out.append(char(v & 255));
+        out.append(char(v >> 8));
+    };
+    auto le32 = [&](quint32 v) {
+        le16(quint16(v));
+        le16(quint16(v >> 16));
+    };
+    for (auto &f : files) {
+        le32(0x04034b50);
+        le16(20);
+        le16(0);
+        le16(0);
+        le16(0);
+        le16(0);
+        le32(0);
+        le32(f.second.size());
+        le32(f.second.size());
+        le16(f.first.size());
+        le16(0);
+        out += f.first.toUtf8();
+        out += f.second;
+    }
+    return out;
+}
+class TestDictionaryPacks : public QObject
+{
+    Q_OBJECT
+private slots:
+    void installLookupRemove();
+    void rejectsCode();
+    void versionCompare();
+};
+void TestDictionaryPacks::installLookupRemove()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    qputenv("LANGPLAYER_DICTIONARY_PACK_DIR", tmp.path().toUtf8());
+    // dictionary.db fixture
+    QString dbPath = tmp.path() + "/dictionary.db";
+    {
+        auto db = QSqlDatabase::addDatabase("QSQLITE", "fixture");
+        db.setDatabaseName(dbPath);
+        QVERIFY(db.open());
+        QSqlQuery q(db);
+        QVERIFY(q.exec("CREATE TABLE entries(word TEXT PRIMARY KEY,phonetic TEXT,entries_json TEXT)"));
+        q.prepare("INSERT INTO entries VALUES(?,?,?)");
+        q.addBindValue("hola");
+        q.addBindValue("ˈola");
+        q.addBindValue("[{\"pos\":\"interjection\",\"defs\":[\"hello\"],\"examples\":[\"¡Hola!\"]}]");
+        QVERIFY(q.exec());
+        db.close();
+    }
+    QSqlDatabase::removeDatabase("fixture");
+    QFile dbFile(dbPath);
+    QVERIFY(dbFile.open(QIODevice::ReadOnly));
+    QByteArray dbBytes = dbFile.readAll();
+    QJsonObject m{{"apiVersion", 1},
+                  {"id", "es-test"},
+                  {"name", "Spanish test"},
+                  {"language", "es"},
+                  {"version", "1.0.0"},
+                  {"license", "CC BY-SA 4.0"},
+                  {"attribution", "Wiktionary contributors, CC BY-SA 4.0"},
+                  {"entryCount", 1}};
+    QByteArray zip = storedZip({{"pack.json", QJsonDocument(m).toJson()},
+                                {"dictionary.db", dbBytes},
+                                {"ATTRIBUTION.md", "Wiktionary CC BY-SA"}});
+    QString packPath = tmp.path() + "/es.lpdpack";
+    QFile pf(packPath);
+    QVERIFY(pf.open(QIODevice::WriteOnly));
+    pf.write(zip);
+    pf.close();
+    DictionaryPacks packs;
+    QVERIFY(packs.installFromFile(QUrl::fromLocalFile(packPath)));
+    QCOMPARE(packs.packs().size(), 1);
+    auto r = packs.lookup("¡Hola!", "es");
+    QVERIFY(r.found());
+    QCOMPARE(r.entries.first().definitions.first(), QString("hello"));
+    QCOMPARE(r.phonetic, QString("ˈola"));
+    QVERIFY(!packs.lookup("hola", "fr").found());
+    QVERIFY(!packs.lookup("adios", "es").found());
+    packs.removePack("es-test");
+    QCOMPARE(packs.packs().size(), 0);
+}
+void TestDictionaryPacks::rejectsCode()
+{
+    QTemporaryDir tmp;
+    qputenv("LANGPLAYER_DICTIONARY_PACK_DIR", tmp.path().toUtf8());
+    QJsonObject m{{"apiVersion", 1},    {"id", "evil"},     {"name", "Evil"},    {"language", "en"},
+                  {"version", "1.0.0"}, {"license", "MIT"}, {"attribution", "x"}};
+    QByteArray zip = storedZip({{"pack.json", QJsonDocument(m).toJson()},
+                                {"dictionary.db", "x"},
+                                {"ATTRIBUTION.md", "x"},
+                                {"run.py", "print(1)"}});
+    QString p = tmp.path() + "/evil.lpdpack";
+    QFile f(p);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(zip);
+    f.close();
+    DictionaryPacks packs;
+    QVERIFY(!packs.installFromFile(QUrl::fromLocalFile(p)));
+    QCOMPARE(packs.packs().size(), 0);
+}
+void TestDictionaryPacks::versionCompare()
+{
+    QVERIFY(DictionaryPacks::versionNewer("1.0.1", "1.0.0"));
+    QVERIFY(!DictionaryPacks::versionNewer("1.0.0", "1.0.0"));
+}
+QTEST_GUILESS_MAIN(TestDictionaryPacks)
+#include "tst_dictionarypacks.moc"

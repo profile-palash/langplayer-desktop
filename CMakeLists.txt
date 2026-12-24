@@ -73,6 +73,7 @@ qt_add_qml_module(langplayer_core
     src/learning.cpp src/learning.h
     src/wordstore.cpp src/wordstore.h
     src/plugins.cpp src/plugins.h
+    src/dictionarypacks.cpp src/dictionarypacks.h
     src/bytesource.cpp src/bytesource.h
     src/cuemodel.cpp src/cuemodel.h
     src/languages.cpp src/languages.h
@@ -134,7 +135,7 @@ endif()
 if(LANGPLAYER_BUILD_TESTS)
   enable_testing()
   find_package(Qt6 REQUIRED COMPONENTS Test)
-  foreach(name subtitles mkvtap httpsource session ui words updatechecker)
+  foreach(name subtitles mkvtap httpsource session ui words updatechecker dictionarypacks)
     qt_add_executable(tst_${name} tests/tst_${name}.cpp tests/mkvbuilder.h)
     target_include_directories(tst_${name} PRIVATE src tests)
     target_link_libraries(tst_${name} PRIVATE langplayer_core langplayer_coreplugin Qt6::Test)
