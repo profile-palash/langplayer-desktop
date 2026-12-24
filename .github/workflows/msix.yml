@@ -44,6 +44,9 @@ jobs:
             toolchain:p cmake:p ninja:p qt6-base:p qt6-declarative:p qt6-speech:p qt6-tools:p mpv:p zlib:p
       - name: Test LGPL bundle pruning
         run: bash tests/test_windows_gpl_pruning.sh
+      - name: Test MSIX manifest substitution
+        shell: pwsh
+        run: .\tests\test_windows_msix_manifest.ps1
       - name: Build portable folder
         run: bash packaging/windows/deploy.sh
       - name: Start the packaged Windows app
