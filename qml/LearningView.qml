@@ -37,7 +37,7 @@ Item {
     readonly property int colGo: 24
     readonly property bool matchPage: page === "main" && tab === "match"
     readonly property bool recallPage: page === "main" && tab === "recall"
-    readonly property bool listPage: page === "main" && (tab === "list" || tab === "weak")
+    readonly property bool listPage: page === "main" && (tab === "list")
     readonly property bool statsPage: page === "main" && tab === "stats"
     readonly property bool detailPage: page === "detail"
 
@@ -100,7 +100,7 @@ Item {
         const source = []
         for (let i = 0; i < library.length; ++i)
             source.push(library[i])
-        if (view.tab === "weak") {
+        if (view.listStatus === "weak") {
             source.sort((a, b) => {
                 const byWrong = (b.wrongCount || 0) - (a.wrongCount || 0)
                 if (byWrong !== 0)
@@ -117,7 +117,8 @@ Item {
         const filtered = []
         for (let i = 0; i < source.length; ++i) {
             const row = source[i]
-            if (view.listStatus !== "all" && row.status !== view.listStatus)
+            if (view.listStatus === "weak" && !(row.wrongCount > 0)) continue
+            if (view.listStatus !== "all" && view.listStatus !== "weak" && row.status !== view.listStatus)
                 continue
             if (query.length > 0) {
                 const cues = row.cues || []
@@ -298,14 +299,6 @@ Item {
             lineColor: tabs.styleLine("stats")
             labelColor: tabs.styleText("stats")
             onClicked: tabs.picked("stats")
-        }
-        PillButton {
-            text: qsTr("Weakest Words")
-            iconName: "chart"
-            fill: tabs.styleFill("weak")
-            lineColor: tabs.styleLine("weak")
-            labelColor: tabs.styleText("weak")
-            onClicked: tabs.picked("weak")
         }
     }
 
@@ -1267,9 +1260,16 @@ Item {
                         labelColor: Theme.cyan
                         onClicked: view.listStatus = "mastered"
                     }
+                    PillButton {
+                        text: qsTr("Weakest")
+                        fill: view.listStatus === "weak" ? Theme.raised : "transparent"
+                        lineColor: view.listStatus === "weak" ? Theme.border : "transparent"
+                        labelColor: Theme.muted
+                        onClicked: view.listStatus = "weak"
+                    }
                     ComboBox {
                         id: sortBox
-                        visible: view.tab !== "weak"
+                        visible: view.listStatus !== "weak"
                         focusPolicy: Qt.NoFocus
                         implicitWidth: 196
                         implicitHeight: 36
@@ -1278,7 +1278,7 @@ Item {
                         onActivated: index => view.listSort = index === 1 ? "word" : "saved"
                     }
                     Rectangle {
-                        visible: view.tab === "weak"
+                        visible: view.listStatus === "weak"
                         implicitWidth: sortLabel.implicitWidth + 24
                         implicitHeight: 36
                         radius: 8

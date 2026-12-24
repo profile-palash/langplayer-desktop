@@ -28,6 +28,8 @@ class Plugins : public QObject
     QML_SINGLETON
 
     Q_PROPERTY(QVariantList plugins READ plugins NOTIFY changed)
+    Q_PROPERTY(QVariantList registry READ registry NOTIFY changed)
+    Q_PROPERTY(bool registryLoaded READ registryLoaded NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
 
@@ -52,6 +54,8 @@ public:
     static Plugins *create(QQmlEngine *, QJSEngine *);
 
     QVariantList plugins() const;
+    QVariantList registry() const;
+    bool registryLoaded() const { return m_registryLoaded; }
     QString status() const { return m_status; }
     bool busy() const { return m_busy; }
 
@@ -68,6 +72,8 @@ public:
     Q_INVOKABLE void setEnabled(const QString &id, bool enabled);
     // Fetch the plugin's updateUrl, and if newer, download + verify + install it.
     Q_INVOKABLE void checkUpdate(const QString &id);
+    Q_INVOKABLE void refreshRegistry();
+    Q_INVOKABLE void installFromRegistry(const QString &key);
 
     static QString pluginsDir();
     // Installed speech add-on executable (Whisper plugin), empty if not installed.
@@ -84,6 +90,8 @@ private:
     void setStatus(const QString &text, bool busy = false);
     bool installPackage(const QByteArray &zipBytes, const QString &expectedSha256, QString *error);
     QList<Plugin> m_plugins;
+    QVariantList m_registry;
+    bool m_registryLoaded = false;
     QString m_status;
     bool m_busy = false;
 };

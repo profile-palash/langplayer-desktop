@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Videos from source plugins play again on newer libmpv (0.38+), whose
+  `loadfile` command needs a playlist index before the options.
+- Playback errors no longer show the full signed stream URL.
+- A failed scheduled backup no longer retries every minute, and failed
+  backup archives are cleaned up.
+
 ## [0.1.4] - 2026-12-24
 
 ### Added
@@ -18,7 +26,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Offline dictionary packs: install a data-only dictionary pack in Settings →
   Dictionary; lookups use it first and fall back online. Packs are separate
   downloads, never part of the app binary.
-- LangPlayer account: sign in with Google, premium status and coupon codes in Settings → About. Google secret now lives on the server, not in the app.
+- Simpler Settings, free for everyone, Google Drive backup only, one-tap official add-ons.
 - Check for updates in Settings → About: LangPlayer tells you when a newer version
   is available and opens the download page. Nothing is downloaded automatically.
 

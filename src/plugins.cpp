@@ -467,3 +467,97 @@ void Plugins::checkUpdate(const QString &id)
         });
     });
 }
+
+QVariantList Plugins::registry() const
+{
+    QVariantList out;
+    for (const QVariant &v : m_registry) {
+        QVariantMap e = v.toMap();
+        bool installed = false;
+        for (const Plugin &pl : m_plugins)
+            if (pl.id == e.value(QStringLiteral("id")).toString()) installed = true;
+        e.insert(QStringLiteral("installed"), installed);
+        out.push_back(e);
+    }
+    return out;
+}
+
+// The add-on list is not built into the app. It comes from the community
+// registry repo; anyone can propose an add-on there by pull request.
+void Plugins::refreshRegistry()
+{
+    auto *nam = new QNetworkAccessManager(this);
+    const QString registryUrl = qEnvironmentVariable(
+        "LANGPLAYER_REGISTRY_URL",
+        QStringLiteral("https://raw.githubusercontent.com/profile-palash/langplayer-plugins/main/registry.json"));
+    QNetworkRequest req{QUrl(registryUrl)};
+    req.setTransferTimeout(30000);
+    QNetworkReply *reply = nam->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, nam, reply] {
+        reply->deleteLater(); nam->deleteLater();
+        const QJsonArray entries = QJsonDocument::fromJson(reply->readAll())
+                                       .object().value(QStringLiteral("plugins")).toArray();
+        if (reply->error() != QNetworkReply::NoError || entries.isEmpty()) {
+            if (!m_registryLoaded)
+                setStatus(tr("Could not load the add-on list. Check your internet and tap Refresh."));
+            return;
+        }
+        m_registry.clear();
+        for (const QJsonValue &v : entries) {
+            const QJsonObject e = v.toObject();
+            if (e.value(QStringLiteral("id")).toString().isEmpty()
+                || e.value(QStringLiteral("latestUrl")).toString().isEmpty())
+                continue;
+            m_registry.push_back(QVariantMap{
+                {QStringLiteral("key"), e.value(QStringLiteral("id")).toString()},
+                {QStringLiteral("id"), e.value(QStringLiteral("id")).toString()},
+                {QStringLiteral("name"), e.value(QStringLiteral("name")).toString()},
+                {QStringLiteral("help"), e.value(QStringLiteral("help")).toString()},
+                {QStringLiteral("author"), e.value(QStringLiteral("author")).toString()},
+                {QStringLiteral("kind"), e.value(QStringLiteral("kind")).toString(QStringLiteral("plugin"))},
+                {QStringLiteral("official"), e.value(QStringLiteral("official")).toBool()},
+                {QStringLiteral("latestUrl"), e.value(QStringLiteral("latestUrl")).toString()}});
+        }
+        m_registryLoaded = true;
+        emit changed();
+    });
+}
+
+void Plugins::installFromRegistry(const QString &key)
+{
+    if (m_busy) return;
+    QString url;
+    for (const QVariant &v : m_registry)
+        if (v.toMap().value(QStringLiteral("key")).toString() == key)
+            url = v.toMap().value(QStringLiteral("latestUrl")).toString();
+    if (url.isEmpty()) { setStatus(tr("That add-on is not in the list any more. Tap Refresh.")); return; }
+    setStatus(tr("Downloading…"), true);
+
+    auto *nam = new QNetworkAccessManager(this);
+    QNetworkReply *reply = nam->get(QNetworkRequest{QUrl(url)});
+    connect(reply, &QNetworkReply::finished, this, [this, nam, reply] {
+        reply->deleteLater();
+        const QJsonObject info = QJsonDocument::fromJson(reply->readAll()).object();
+        QString download = info.value(QStringLiteral("downloadUrl")).toString();
+        if (download.isEmpty()) {
+            const QJsonObject downloads = info.value(QStringLiteral("downloads")).toObject();
+#if defined(Q_OS_WIN)
+            download = downloads.value(QStringLiteral("windows")).toString();
+#elif defined(Q_OS_MACOS)
+            download = downloads.value(QStringLiteral("macos")).toString();
+#else
+            download = downloads.value(QStringLiteral("linux")).toString();
+#endif
+        }
+        if (reply->error() != QNetworkReply::NoError || download.isEmpty()) {
+            setStatus(tr("Could not download. Check your internet and try again.")); nam->deleteLater(); return;
+        }
+        QNetworkReply *package = nam->get(QNetworkRequest{QUrl(download)});
+        connect(package, &QNetworkReply::finished, this, [this, nam, package, info] {
+            package->deleteLater(); nam->deleteLater();
+            if (package->error() != QNetworkReply::NoError) { setStatus(tr("Download failed. Try again.")); return; }
+            QString error;
+            if (!installPackage(package->readAll(), info.value(QStringLiteral("sha256")).toString(), &error)) setStatus(error);
+        });
+    });
+}
