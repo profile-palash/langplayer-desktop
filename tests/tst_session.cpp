@@ -31,6 +31,8 @@ class TestSession : public QObject
 private slots:
     void initTestCase()
     {
+        QCoreApplication::setOrganizationName(QStringLiteral("LangPlayer"));
+        QCoreApplication::setApplicationName(QStringLiteral("LangPlayerTestSession"));
         QStandardPaths::setTestModeEnabled(true);
         std::setlocale(LC_NUMERIC, "C");
     }

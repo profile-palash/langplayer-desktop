@@ -42,6 +42,8 @@ private:
 private slots:
     void initTestCase()
     {
+        QCoreApplication::setOrganizationName(QStringLiteral("LangPlayer"));
+        QCoreApplication::setApplicationName(QStringLiteral("LangPlayerTestUi"));
         QStandardPaths::setTestModeEnabled(true);
         std::setlocale(LC_NUMERIC, "C");
         QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
