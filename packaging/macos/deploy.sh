@@ -27,10 +27,7 @@ esac
 
 [ -f "$root/packaging/macos/langplayer.icns" ] || "$root/packaging/macos/make-icns.sh"
 
-require_secret=ON
-[ -n "${LANGPLAYER_ALLOW_NO_GOOGLE_SECRET:-}" ] && require_secret=OFF
 cmake_args=(-DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF -DCMAKE_PREFIX_PATH="$qt"
-  -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="$require_secret"
   -DCMAKE_OSX_ARCHITECTURES="$archs" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4)
 deploy_args=()
 if [ -n "${MPV_ROOT:-}" ]; then

@@ -1,6 +1,8 @@
 #include "googleauth.h"
 
+#include "accountservice.h"
 #include "appsettings.h"
+#include <QSettings>
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -168,7 +170,8 @@ QString GoogleAuth::ownClientId() const
 
 bool GoogleAuth::configured() const
 {
-    return !clientId().isEmpty() && !clientSecret().isEmpty();
+    // Official client: secret is on the server. Own client: user supplied both.
+    return usingOwnClient() ? (!clientId().isEmpty() && !clientSecret().isEmpty()) : !clientId().isEmpty();
 }
 
 bool GoogleAuth::setOwnClient(const QString &clientId, const QString &clientSecret)
@@ -244,21 +247,15 @@ QString GoogleAuth::clientId() const
     return QStringLiteral("98984485296-tg9kkbk2jbsmg983e0p46nnl0ob52bbu.apps.googleusercontent.com");
 }
 
-// The Desktop client secret is not stored in the source. CMake passes it at build time as
-// LANGPLAYER_GOOGLE_CLIENT_SECRET (see CMakeLists.txt); without it the macro is empty.
-#ifndef LANGPLAYER_GOOGLE_CLIENT_SECRET
-#define LANGPLAYER_GOOGLE_CLIENT_SECRET
-#endif
-#define LANGPLAYER_STRINGIFY_(x) #x
-#define LANGPLAYER_STRINGIFY(x) LANGPLAYER_STRINGIFY_(x)
-
 QString GoogleAuth::clientSecret() const
 {
-    if (usingOwnClient())
-        return AppSettings::instance()->googleOwnClientSecret().trimmed();
-    // Google's token endpoint still requires the Desktop client secret, even with PKCE.
-    // For an installed app Google does not treat this value as confidential.
-    return QString::fromLatin1(LANGPLAYER_STRINGIFY(LANGPLAYER_GOOGLE_CLIENT_SECRET));
+    // Official secret lives only on the LangPlayer server (env var), never here.
+    return usingOwnClient() ? AppSettings::instance()->googleOwnClientSecret().trimmed() : QString();
+}
+static QString serverUrl()
+{
+    const QString env = qEnvironmentVariable("LANGPLAYER_SERVER_URL");
+    return env.isEmpty() ? QStringLiteral("https://account.palashh.com.bd") : env;
 }
 
 void GoogleAuth::reload()
@@ -417,6 +414,28 @@ void GoogleAuth::onRedirect()
 
 void GoogleAuth::exchangeCode(const QString &code)
 {
+    if (!usingOwnClient()) {
+        QNetworkRequest req{QUrl(serverUrl() + QStringLiteral("/api/google/exchange"))};
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        req.setTransferTimeout(30000);
+        const QJsonObject body{{"code", code}, {"redirect_uri", m_redirect}, {"code_verifier", m_verifier}};
+        QNetworkReply *reply = nam()->post(req, QJsonDocument(body).toJson());
+        connect(reply, &QNetworkReply::finished, this, [this, reply] {
+            reply->deleteLater();
+            const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
+            if (reply->error() != QNetworkReply::NoError) {
+                fail(obj.value(QStringLiteral("error")).toString(tr("Google sign-in failed.")));
+                return;
+            }
+            AccountService account; account.applyServerResponse(obj);
+            m_accessToken = obj.value(QStringLiteral("google_access_token")).toString();
+            const int expiresIn = obj.value(QStringLiteral("google_expires_in")).toInt();
+            m_accessExpiryMs = QDateTime::currentMSecsSinceEpoch() + qMax(30, expiresIn - 60) * 1000;
+            setEmail(obj.value(QStringLiteral("email")).toString());
+            setBusy(false); setError({}); emit signInFinished(true);
+        });
+        return;
+    }
     QUrlQuery form;
     form.addQueryItem(QStringLiteral("code"), code);
     form.addQueryItem(QStringLiteral("client_id"), clientId());
@@ -519,6 +538,29 @@ void GoogleAuth::withAccessToken(const std::function<void(const QString &, const
 
 void GoogleAuth::refreshAccessToken(const std::function<void(const QString &, const QString &)> &callback)
 {
+    if (!usingOwnClient()) {
+        QSettings settings; settings.beginGroup(QStringLiteral("account"));
+        const QString accountToken = settings.value(QStringLiteral("token")).toString();
+        if (accountToken.isEmpty()) { callback({}, tr("Sign in with Google again.")); return; }
+        QNetworkRequest req{QUrl(serverUrl() + QStringLiteral("/api/google/access-token"))};
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        req.setRawHeader("Authorization", "Bearer " + accountToken.toUtf8());
+        req.setTransferTimeout(30000);
+        QNetworkReply *reply = nam()->post(req, QByteArray("{}"));
+        connect(reply, &QNetworkReply::finished, this, [this, reply, callback] {
+            reply->deleteLater();
+            const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
+            if (reply->error() != QNetworkReply::NoError) {
+                callback({}, obj.value(QStringLiteral("error")).toString(tr("Sign in with Google again.")));
+                return;
+            }
+            m_accessToken = obj.value(QStringLiteral("google_access_token")).toString();
+            const int expiresIn = obj.value(QStringLiteral("google_expires_in")).toInt();
+            m_accessExpiryMs = QDateTime::currentMSecsSinceEpoch() + qMax(30, expiresIn - 60) * 1000;
+            callback(m_accessToken, {});
+        });
+        return;
+    }
     const QString refresh = AppSettings::instance()->googleRefreshToken();
     if (refresh.isEmpty() || clientId().isEmpty()) {
         callback({}, tr("Sign in with Google again."));
