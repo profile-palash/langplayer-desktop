@@ -1342,8 +1342,7 @@ void Session::generateSubtitlesLocal(int audioTrackId)
     if (path.startsWith(QStringLiteral("file:")))
         path = QUrl(path).toLocalFile();
     const QUrl locUrl = QUrl::fromUserInput(m_location);
-    const bool streaming =
-        !m_pluginAudioUrl.isEmpty() || locUrl.scheme() == u"http" || locUrl.scheme() == u"https";
+    const bool streaming = !m_pluginAudioUrl.isEmpty() || locUrl.scheme() == u"http" || locUrl.scheme() == u"https";
     // A source plugin's separate audio stream is what ASR should decode;
     // m_location is only the page link. Otherwise prefer lpstream:// so ASR
     // uses the same HTTP Range path as the main player.
