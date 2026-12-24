@@ -22,6 +22,7 @@ Dialog {
     standardButtons: Dialog.Close
 
     onOpened: {
+        if (dialog.asr) dialog.asr.refreshPlugin()
         const tracks = dialog.session ? dialog.session.audioOptions : []
         const active = tracks.find(t => t.active)
         dialog.selectedAudioId = active ? active.id : (tracks.length ? tracks[0].id : 0)
@@ -36,7 +37,15 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.muted
-            text: qsTr("Uses whisper.cpp on this computer. Local files process freely. For streamed links it transcribes chunk-by-chunk as you play (only audio already played/cached) — keep the video playing.")
+            text: qsTr("Uses the separate Speech add-on (Whisper plugin) on this computer. Local files process freely. For streamed links it transcribes chunk-by-chunk as you play (only audio already played/cached) — keep the video playing.")
+        }
+
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            visible: dialog.asr && !dialog.asr.pluginInstalled
+            color: Theme.amber
+            text: qsTr("Speech add-on not installed. Install the Whisper plugin in Settings → Plugins, then choose a model below to download.")
         }
 
         Label { text: qsTr("Model"); font.bold: true; color: Theme.cyan }
@@ -127,7 +136,7 @@ Dialog {
             Button {
                 text: qsTr("Start from playhead")
                 highlighted: true
-                enabled: dialog.session && dialog.session.hasMedia && dialog.asr && !dialog.asr.busy
+                enabled: dialog.session && dialog.session.hasMedia && dialog.asr && dialog.asr.pluginInstalled && !dialog.asr.busy
                          && dialog.selectedAudioId > 0
                 onClicked: dialog.session.generateSubtitlesLocal(dialog.selectedAudioId)
             }

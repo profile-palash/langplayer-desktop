@@ -67,6 +67,6 @@ unaffected.
 ## Licences in the bundle
 
 The MSIX contains the same DLLs as the portable zip (Qt, libmpv/FFmpeg from
-MSYS2, whisper.cpp statically linked, …). See the licence section in
+MSYS2, …). See the licence section in
 `docs/PACKAGING.md` — the MSYS2 libmpv/FFmpeg builds are GPL, so the
 corresponding source must be offered for as long as those builds ship.

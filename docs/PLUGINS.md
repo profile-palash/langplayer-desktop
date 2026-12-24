@@ -241,3 +241,18 @@ attribution is required and the pack itself must stay shareable under the
 same licence. FreeDict licences vary per dictionary — check the specific
 dictionary before shipping a pack from it and record its licence and
 attribution in the manifest.
+
+## Speech add-on (Whisper plugin)
+
+Local subtitle generation runs in a separate speech plugin, not in the app
+binary. Its manifest has `"type": "speech"`, `"hosts": []`, and an
+`executable` entry. LangPlayer runs it per audio chunk:
+
+    langplayer-whisper-plugin --model <model.bin> --language <code|auto> \
+      --offset <seconds> --pcm <float32le 16 kHz mono file>
+
+It prints `{"cues":[{"start":s,"end":s,"text":"..."}]}` (times include the
+offset) on stdout and exits non-zero with a message on stderr on failure.
+Models are chosen and downloaded by the user in the app (tiny/base/small/
+medium) and are never bundled with the plugin or the app. The official
+plugin lives in its own repository: `langplayer-plugin-whisper`.

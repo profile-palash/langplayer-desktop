@@ -2,12 +2,17 @@
 
 #include "appsettings.h"
 #include "mpvitem.h"
+#include "plugins.h"
 #include "streamregistry.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkReply>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -20,7 +25,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <whisper.h>
 
 namespace {
 
@@ -788,54 +792,67 @@ QVector<float> AsrEngine::extractPcm(const QString &mediaPath, double startSec, 
     return pcm;
 }
 
+bool AsrEngine::pluginInstalled() const
+{
+    return !Plugins::speechPluginPath().isEmpty();
+}
+
+void AsrEngine::refreshPlugin()
+{
+    emit pluginChanged();
+}
+
+// Transcription runs in the separate Speech add-on (Whisper plugin), never in
+// this binary. Contract: langplayer-whisper-plugin --model <path>
+// --language <code|auto> --offset <seconds> --pcm <float32le 16kHz mono file>
+// prints {"cues":[{"start":s,"end":s,"text":"..."}]} on stdout.
 CueList AsrEngine::runWhisper(const QString &modelFile, const QVector<float> &pcm, double offsetSec,
                               const QString &language)
 {
     CueList out;
-    if (pcm.isEmpty() || modelFile.isEmpty())
+    const QString plugin = Plugins::speechPluginPath();
+    if (pcm.isEmpty() || modelFile.isEmpty() || plugin.isEmpty())
         return out;
-
-    whisper_context_params cparams = whisper_context_default_params();
-    whisper_context *ctx = whisper_init_from_file_with_params(modelFile.toUtf8().constData(), cparams);
-    if (!ctx)
+    QTemporaryFile pcmFile(QDir::tempPath() + QStringLiteral("/langplayer-asr-XXXXXX.raw"));
+    if (!pcmFile.open())
         return out;
-
-    whisper_full_params wparams = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    wparams.print_progress = false;
-    wparams.print_realtime = false;
-    wparams.print_timestamps = false;
-    wparams.print_special = false;
-    wparams.translate = false;
-    wparams.no_context = true;
-    wparams.single_segment = false;
-    // Prefer study language when set; "auto" if empty so mismatched tracks still work.
-    const QByteArray langBytes = language.isEmpty() ? QByteArray("auto") : language.toUtf8();
-    wparams.language = langBytes.constData();
-
-    if (whisper_full(ctx, wparams, pcm.constData(), pcm.size()) == 0) {
-        const int n = whisper_full_n_segments(ctx);
-        for (int i = 0; i < n; ++i) {
-            const char *text = whisper_full_get_segment_text(ctx, i);
-            if (!text)
-                continue;
-            QString line = QString::fromUtf8(text).trimmed();
-            // whisper often prefixes with a space; strip leftover special tokens.
-            line.remove(QRegularExpression(QStringLiteral("^\\[.*?\\]\\s*")));
-            if (line.isEmpty())
-                continue;
-            const int64_t t0 = whisper_full_get_segment_t0(ctx, i); // centiseconds
-            const int64_t t1 = whisper_full_get_segment_t1(ctx, i);
-            Cue c;
-            c.id = qint64(offsetSec * 1000) + i;
-            c.startMs = qint64(offsetSec * 1000.0) + t0 * 10;
-            c.endMs = qint64(offsetSec * 1000.0) + t1 * 10;
-            if (c.endMs <= c.startMs)
-                c.endMs = c.startMs + 500;
-            c.text = line;
-            out << c;
+    pcmFile.write(reinterpret_cast<const char *>(pcm.constData()), qint64(pcm.size()) * qint64(sizeof(float)));
+    pcmFile.flush();
+    QProcess proc;
+    proc.start(plugin, {QStringLiteral("--model"), modelFile, QStringLiteral("--language"),
+                        language.isEmpty() ? QStringLiteral("auto") : language, QStringLiteral("--offset"),
+                        QString::number(offsetSec, 'f', 3), QStringLiteral("--pcm"), pcmFile.fileName()});
+    if (!proc.waitForStarted(10000))
+        return out;
+    // Chunks are at most 90s of audio; allow generous CPU time, honour cancel.
+    while (!proc.waitForFinished(500)) {
+        if (m_cancel && m_cancel->load()) {
+            proc.kill();
+            proc.waitForFinished(2000);
+            return out;
         }
+        if (proc.state() == QProcess::NotRunning)
+            break;
     }
-
-    whisper_free(ctx);
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+        return out;
+    const QJsonArray cues =
+        QJsonDocument::fromJson(proc.readAllStandardOutput()).object().value(QStringLiteral("cues")).toArray();
+    int i = 0;
+    for (const QJsonValue &v : cues) {
+        const QJsonObject o = v.toObject();
+        QString line = o.value(QStringLiteral("text")).toString().trimmed();
+        line.remove(QRegularExpression(QStringLiteral("^\\[.*?\\]\\s*")));
+        if (line.isEmpty())
+            continue;
+        Cue c;
+        c.id = qint64(offsetSec * 1000) + i++;
+        c.startMs = qint64(o.value(QStringLiteral("start")).toDouble() * 1000.0);
+        c.endMs = qint64(o.value(QStringLiteral("end")).toDouble() * 1000.0);
+        if (c.endMs <= c.startMs)
+            c.endMs = c.startMs + 500;
+        c.text = line;
+        out << c;
+    }
     return out;
 }

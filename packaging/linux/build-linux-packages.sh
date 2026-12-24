@@ -34,13 +34,10 @@ fi
 test -x "$stage/usr/bin/langplayer"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
-# Package from a cleaned copy of the stage. whisper.cpp/ggml are linked
-# statically, but their install rules also drop static libraries, headers and
-# CMake/pkg-config files into the tree (lib on Debian/Arch, lib64 on Fedora).
-# Those are devel files: rpmbuild rejects them as unpackaged (the RPM %files
-# list below is only the app) and the other formats must not ship them either.
-# cmake/Whisper.cmake excludes them at the source on CMake 3.28+; prune here
-# too so a staged tree from any build is safe.
+# Package from a cleaned copy of the stage, pruning any devel files
+# (headers, static libraries, CMake/pkg-config) a dependency install may
+# have dropped into the tree: rpmbuild rejects unpackaged files and the
+# other formats must not ship them either.
 mkdir -p "$tmp/stage"; cp -a "$stage/." "$tmp/stage/"; stage="$tmp/stage"
 rm -rf "$stage/usr/include"
 find "$stage/usr" -type d \( -name cmake -o -name pkgconfig \) -prune -exec rm -rf {} +

@@ -30,6 +30,7 @@ class AsrEngine : public QObject
     Q_PROPERTY(QString errorText READ errorText NOTIFY errorTextChanged)
     Q_PROPERTY(QString currentModel READ currentModel NOTIFY currentModelChanged)
     Q_PROPERTY(QVariantList models READ models NOTIFY modelsChanged)
+    Q_PROPERTY(bool pluginInstalled READ pluginInstalled NOTIFY pluginChanged)
 
 public:
     explicit AsrEngine(QObject *parent = nullptr);
@@ -43,6 +44,8 @@ public:
     QString errorText() const { return m_errorText; }
     QString currentModel() const;
     QVariantList models() const;
+    bool pluginInstalled() const;
+    Q_INVOKABLE void refreshPlugin();
 
     Q_INVOKABLE void setCurrentModel(const QString &id);
     Q_INVOKABLE void downloadModel(const QString &id);
@@ -63,6 +66,7 @@ signals:
     void errorTextChanged();
     void currentModelChanged();
     void modelsChanged();
+    void pluginChanged();
     // Emitted for each finished chunk so Session can stream cues live.
     void cuesReady(const QVariantList &cues, bool replace);
     void finished();
