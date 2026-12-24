@@ -394,10 +394,22 @@ QStringList AppSettings::recent() const
 // clang-format on
 
 namespace {
-// location -> display title, for entries whose URL basename is meaningless (e.g. "watch").
+// location -> text maps (titles, source labels). Stored as a JSON string:
+// a QVariantMap would become registry subkeys on Windows, and URL keys
+// contain "/" and ":", which mangles them there.
+QVariantMap stringMap(const QSettings &settings, const QString &key)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(settings.value(key).toString().toUtf8());
+    return doc.isObject() ? doc.object().toVariantMap() : QVariantMap{};
+}
+void setStringMap(QSettings &settings, const QString &key, const QVariantMap &map)
+{
+    settings.setValue(
+        key, QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(map)).toJson(QJsonDocument::Compact)));
+}
 QVariantMap recentTitles(const QSettings &settings)
 {
-    return settings.value(QStringLiteral("recentTitles")).toMap();
+    return stringMap(settings, QStringLiteral("recentTitles"));
 }
 } // namespace
 
@@ -419,15 +431,15 @@ void AppSettings::addRecent(const QString &location, const QString &title)
         else
             ++it;
     }
-    m_settings.setValue(QStringLiteral("recentTitles"), titles);
-    QVariantMap sources = m_settings.value(QStringLiteral("recentSources")).toMap();
+    setStringMap(m_settings, QStringLiteral("recentTitles"), titles);
+    QVariantMap sources = stringMap(m_settings, QStringLiteral("recentSources"));
     for (auto it = sources.begin(); it != sources.end();) {
         if (!list.contains(it.key()))
             it = sources.erase(it);
         else
             ++it;
     }
-    m_settings.setValue(QStringLiteral("recentSources"), sources);
+    setStringMap(m_settings, QStringLiteral("recentSources"), sources);
     // Write through now: history must survive the app being closed or killed right after
     // opening (e.g. a dropped file), not only a clean shutdown.
     m_settings.sync();
@@ -442,7 +454,7 @@ void AppSettings::removeRecent(const QString &location)
     m_settings.setValue("recent", list);
     QVariantMap titles = recentTitles(m_settings);
     titles.remove(location);
-    m_settings.setValue(QStringLiteral("recentTitles"), titles);
+    setStringMap(m_settings, QStringLiteral("recentTitles"), titles);
     m_settings.sync();
     emit recentChanged();
 }
@@ -458,7 +470,7 @@ void AppSettings::setRecentTitle(const QString &location, const QString &title)
     if (titles.value(location).toString() == clean)
         return;
     titles.insert(location, clean);
-    m_settings.setValue(QStringLiteral("recentTitles"), titles);
+    setStringMap(m_settings, QStringLiteral("recentTitles"), titles);
     m_settings.sync();
     emit recentChanged();
 }
@@ -495,19 +507,18 @@ void AppSettings::setRecentSource(const QString &location, const QString &source
     if (location.isEmpty() || source.trimmed().isEmpty() ||
         !m_settings.value("recent").toStringList().contains(location))
         return;
-    QVariantMap sources = m_settings.value(QStringLiteral("recentSources")).toMap();
+    QVariantMap sources = stringMap(m_settings, QStringLiteral("recentSources"));
     if (sources.value(location).toString() == source.trimmed())
         return;
     sources.insert(location, source.trimmed());
-    m_settings.setValue(QStringLiteral("recentSources"), sources);
+    setStringMap(m_settings, QStringLiteral("recentSources"), sources);
     m_settings.sync();
     emit recentChanged();
 }
 
 QString AppSettings::recentSource(const QString &location) const
 {
-    const QString stored =
-        m_settings.value(QStringLiteral("recentSources")).toMap().value(location).toString().trimmed();
+    const QString stored = stringMap(m_settings, QStringLiteral("recentSources")).value(location).toString().trimmed();
     if (!stored.isEmpty())
         return stored;
     const QUrl url = QUrl::fromUserInput(location);
