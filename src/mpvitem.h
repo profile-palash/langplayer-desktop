@@ -83,6 +83,8 @@ public:
     double videoAspect() const { return m_videoAspect; }
 
     Q_INVOKABLE void loadFile(const QString &uri);
+    // loadfile with mpv options (start/pause), waiting for the render context like loadFile.
+    void loadFile(const QString &uri, const QVariantMap &options);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void togglePause();
     // exact: frame-accurate (hr-seek) rather than the nearest keyframe.
@@ -155,4 +157,5 @@ private:
     QStringList m_recentErrors;
     bool m_renderContextReady = false;
     QString m_pendingUri;
+    QVariantMap m_pendingOptions;
 };

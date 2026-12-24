@@ -1,8 +1,13 @@
+#include "appsettings.h"
+#include "plugins.h"
 #include "session.h"
-#include "ytdlp.h"
 
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <clocale>
@@ -30,16 +35,53 @@ private slots:
         std::setlocale(LC_NUMERIC, "C");
     }
 
-    void ytDlpDetection()
+    void pluginHostMatch()
     {
-        QVERIFY(YtDlp::needsYtDlp(QStringLiteral("https://www.youtube.com/watch?v=abc")));
-        QVERIFY(YtDlp::needsYtDlp(QStringLiteral("https://youtu.be/abc")));
-        QVERIFY(!YtDlp::needsYtDlp(QStringLiteral("https://example.com/movie.mp4")));
-        QVERIFY(!YtDlp::needsYtDlp(QStringLiteral("https://vimeo.com/123")));
-        QVERIFY(!YtDlp::needsYtDlp(QStringLiteral("/home/user/movie.mkv")));
-        qputenv("LANGPLAYER_YTDLP_PATH", "/nonexistent/yt-dlp");
-        QVERIFY(YtDlp::find().isEmpty());
-        qunsetenv("LANGPLAYER_YTDLP_PATH");
+        QVERIFY(Plugins::hostMatches(QStringLiteral("youtube.com"), QStringLiteral("youtube.com")));
+        QVERIFY(Plugins::hostMatches(QStringLiteral("*.youtube.com"), QStringLiteral("www.youtube.com")));
+        QVERIFY(!Plugins::hostMatches(QStringLiteral("*.youtube.com"), QStringLiteral("youtube.com")));
+        QVERIFY(!Plugins::hostMatches(QStringLiteral("youtube.com"), QStringLiteral("notyoutube.com")));
+    }
+
+    void pluginResolve()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const QString pluginDir = dir.filePath(QStringLiteral("test.plugin"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        QFile manifest(pluginDir + QStringLiteral("/plugin.json"));
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write(R"({"id":"test.plugin","name":"TestSite","version":"1.0.0","apiVersion":1,)"
+                       R"("hosts":["example.com"],"entry":{"type":"python","file":"main.py"}})");
+        manifest.close();
+        QFile main(pluginDir + QStringLiteral("/main.py"));
+        QVERIFY(main.open(QIODevice::WriteOnly));
+        main.write("import json,sys\n"
+                   "req=json.load(sys.stdin)\n"
+                   "print(json.dumps({'title':'Test Title','qualities':[{'label':'720p','height':720}],"
+                   "'streams':[{'kind':'video+audio','url':'https://example.com/v.mp4'}],"
+                   "'subtitles':[{'language':'en','label':'English','url':'https://example.com/en.srt',"
+                   "'format':'srt','auto':False}]}))\n");
+        main.close();
+
+        Plugins plugins;
+        const Plugins::Plugin *matched = plugins.match(QUrl(QStringLiteral("https://example.com/watch?v=1")));
+        QVERIFY(matched);
+        QCOMPARE(matched->name, QStringLiteral("TestSite"));
+        QJsonObject answer;
+        QString error;
+        bool done = false;
+        plugins.resolve(*matched, QStringLiteral("https://example.com/watch?v=1"), 720,
+                        [&](const QJsonObject &json, const QString &err) {
+                            answer = json;
+                            error = err;
+                            done = true;
+                        });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(answer.value(QStringLiteral("title")).toString(), QStringLiteral("Test Title"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 
     void activeCueFollowsTime()
@@ -193,6 +235,32 @@ private slots:
         QCOMPARE(s.wordAt(QStringLiteral("¿Qué tal, amigo?"), 1), QStringLiteral("tal"));
         QVERIFY(s.wordHtml(QStringLiteral("hola"), -1, QColor(Qt::white)).contains(QStringLiteral("#ffffff")));
         QCOMPARE(s.formatTime(75.4), QStringLiteral("01:15"));
+    }
+
+    void recentTitleAndHistory()
+    {
+        AppSettings *settings = AppSettings::instance();
+        settings->clearRecent();
+        const QString url = QStringLiteral("https://www.youtube.com/watch?v=abc123");
+        settings->addRecent(url);
+        QCOMPARE(settings->recentLabel(url), QStringLiteral("watch"));
+        // The real title arrives after the video loads and replaces "watch" in history.
+        settings->setRecentTitle(url, QStringLiteral("Big Buck Bunny"));
+        QCOMPARE(settings->recentLabel(url), QStringLiteral("Big Buck Bunny"));
+        QCOMPARE(settings->recent().first(), url);
+        // A dropped local file is recorded by its file name.
+        settings->addRecent(QStringLiteral("/movies/Film.mkv"));
+        QCOMPARE(settings->recent().first(), QStringLiteral("/movies/Film.mkv"));
+        QCOMPARE(settings->recentLabel(QStringLiteral("/movies/Film.mkv")), QStringLiteral("Film.mkv"));
+        QCOMPARE(settings->recentSource(url), QStringLiteral("YouTube"));
+        QCOMPARE(settings->recentSource(QStringLiteral("https://example.com/movie.mp4")), QStringLiteral("Web"));
+        QCOMPARE(settings->recentSource(QStringLiteral("/movies/Film.mkv")), QStringLiteral("Local"));
+        // Failed opens are removed again, titles included.
+        settings->removeRecent(url);
+        QVERIFY(!settings->recent().contains(url));
+        QCOMPARE(settings->recentLabel(url), QStringLiteral("watch"));
+        settings->clearRecent();
+        QVERIFY(settings->recent().isEmpty());
     }
 
     void closeResets()

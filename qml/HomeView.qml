@@ -126,11 +126,21 @@ Item {
                         Layout.fillWidth: true
                         focusPolicy: Qt.NoFocus
                         implicitHeight: 34
-                        contentItem: Label {
-                            text: Settings.recentLabel(recentItem.modelData)
-                            elide: Text.ElideMiddle
-                            color: Theme.text
-                            verticalAlignment: Text.AlignVCenter
+                        contentItem: RowLayout {
+                            spacing: 8
+                            Label {
+                                Layout.fillWidth: true
+                                text: Settings.recentLabel(recentItem.modelData)
+                                elide: Text.ElideMiddle
+                                color: Theme.text
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            Label {
+                                text: Settings.recentSource(recentItem.modelData)
+                                color: Theme.muted
+                                font.pixelSize: 11
+                                verticalAlignment: Text.AlignVCenter
+                            }
                         }
                         onClicked: home.session.open(recentItem.modelData)
                     }

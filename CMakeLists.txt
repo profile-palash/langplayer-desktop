@@ -72,7 +72,7 @@ qt_add_qml_module(langplayer_core
     src/googleauth.cpp src/googleauth.h
     src/learning.cpp src/learning.h
     src/wordstore.cpp src/wordstore.h
-    src/ytdlp.cpp src/ytdlp.h
+    src/plugins.cpp src/plugins.h
     src/bytesource.cpp src/bytesource.h
     src/cuemodel.cpp src/cuemodel.h
     src/languages.cpp src/languages.h

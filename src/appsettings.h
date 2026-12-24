@@ -159,10 +159,16 @@ public:
     QStringList recent() const;
     QVariantList languages() const;
 
-    Q_INVOKABLE void addRecent(const QString &location);
+    Q_INVOKABLE void addRecent(const QString &location, const QString &title = QString());
+    Q_INVOKABLE void removeRecent(const QString &location);
+    // Remember the real title (e.g. from an online video) for a history entry.
+    Q_INVOKABLE void setRecentTitle(const QString &location, const QString &title);
+    Q_INVOKABLE void setRecentSource(const QString &location, const QString &source);
     Q_INVOKABLE void clearRecent();
-    // Basename of a recent path or URL, for the home-screen history list.
+    // Stored title if known, else basename of a recent path or URL, for the home history list.
     Q_INVOKABLE QString recentLabel(const QString &location) const;
+    // Small source tag: "Local" file, "Web" direct link, or the source plugin name.
+    Q_INVOKABLE QString recentSource(const QString &location) const;
 
 signals:
     void studyLangChanged();

@@ -59,6 +59,7 @@ Dialog {
         { id: "subtitles", title: qsTr("Subtitles") },
         { id: "playback", title: qsTr("Playback") },
         { id: "backup", title: qsTr("Backups") },
+        { id: "plugins", title: qsTr("Plugins") },
         { id: "about", title: qsTr("About") }
     ]
     // Channel 1 and 2, then every AI API by its custom name.
@@ -144,6 +145,7 @@ Dialog {
             PageScroll { SubtitlesPage { host: dialog } }
             PageScroll { PlaybackPage { host: dialog } }
             PageScroll { BackupPage { host: dialog } }
+            PageScroll { PluginsPage {} }
             PageScroll { AboutPage {} }
         }
     }
@@ -995,6 +997,103 @@ Dialog {
             label: qsTr("Buy Me a Coffee")
             url: "https://buymeacoffee.com/palash.hossain"
             note: qsTr("buymeacoffee.com/palash.hossain")
+        }
+    }
+
+    component PluginsPage: PageColumn {
+        SectionTitle { text: qsTr("Source plugins") }
+        Hint {
+            text: qsTr("A source plugin teaches LangPlayer to open links from one website. "
+                       + "Plugins are small programs made by other people and run on your computer "
+                       + "with your permission — only install plugins from people you trust.")
+        }
+        Button {
+            text: qsTr("Install plugin from file…")
+            focusPolicy: Qt.NoFocus
+            onClicked: pluginFileDialog.open()
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: Plugins.plugins.length === 0
+            wrapMode: Text.Wrap
+            color: Theme.muted
+            text: qsTr("No plugins installed yet. Local files and direct video links work without one.")
+        }
+        Repeater {
+            model: Plugins.plugins
+            delegate: ColumnLayout {
+                id: pluginRow
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 4
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Switch {
+                        checked: pluginRow.modelData.enabled
+                        focusPolicy: Qt.NoFocus
+                        onToggled: Plugins.setEnabled(pluginRow.modelData.id, checked)
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        color: Theme.text
+                        text: qsTr("%1 %2").arg(pluginRow.modelData.name).arg(pluginRow.modelData.version)
+                    }
+                    Button {
+                        text: qsTr("Update")
+                        visible: pluginRow.modelData.canUpdate
+                        enabled: !Plugins.busy
+                        focusPolicy: Qt.NoFocus
+                        onClicked: Plugins.checkUpdate(pluginRow.modelData.id)
+                    }
+                    Button {
+                        text: qsTr("Remove")
+                        focusPolicy: Qt.NoFocus
+                        onClicked: Plugins.removePlugin(pluginRow.modelData.id)
+                    }
+                }
+                Hint {
+                    text: qsTr("By %1 · for %2 · permissions: %3")
+                        .arg(pluginRow.modelData.author || qsTr("unknown"))
+                        .arg(pluginRow.modelData.hosts)
+                        .arg(pluginRow.modelData.permissions || qsTr("none"))
+                }
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: Plugins.status.length > 0
+            wrapMode: Text.Wrap
+            color: Theme.muted
+            text: Plugins.status
+        }
+        FileDialog {
+            id: pluginFileDialog
+            title: qsTr("Install a source plugin")
+            nameFilters: [qsTr("Plugin packages (*.zip *.lpplugin)"), qsTr("All files (*)")]
+            onAccepted: confirmPluginInstall.ask(selectedFile)
+        }
+        Dialog {
+            id: confirmPluginInstall
+            property url file
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            title: qsTr("Install plugin?")
+            standardButtons: Dialog.Yes | Dialog.Cancel
+            Overlay.modal: ModalDim {}
+            function ask(selected) {
+                file = selected
+                open()
+            }
+            Label {
+                width: 400
+                wrapMode: Text.Wrap
+                text: qsTr("A plugin is a program that runs on your computer when you open a link "
+                           + "from its website. Only install it if you trust who made it.")
+            }
+            onAccepted: Plugins.installFromFile(file)
         }
     }
 
