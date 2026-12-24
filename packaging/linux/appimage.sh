@@ -21,6 +21,11 @@ fetch() {
 fetch linuxdeploy "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
 fetch linuxdeploy-plugin-qt "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage"
 
+media_prefix="$work/lgpl-media"
+bash "$root/packaging/linux/build-libmpv-lgpl.sh" "$media_prefix"
+export PKG_CONFIG_PATH="$media_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export LD_LIBRARY_PATH="$media_prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
 cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build "$work/build"
 rm -rf "$work/AppDir"

@@ -1,10 +1,81 @@
 #!/usr/bin/env bash
-# Build LGPL-only FFmpeg + libmpv for AppImage/closed builds (playback only).
-# Pinned tags; no --enable-gpl/--enable-nonfree, mpv -Dgpl=false, no x264/x265.
+# Build LGPL-only FFmpeg and libmpv for the AppImage.
 set -euo pipefail
-FFMPEG_TAG="${FFMPEG_TAG:-n6.1}"; MPV_TAG="${MPV_TAG:-v0.37.0}"
-PREFIX="${1:-$PWD/build-lgpl-media}"
-echo "Build FFmpeg $FFMPEG_TAG and mpv $MPV_TAG into $PREFIX"
-echo "FFmpeg: ./configure --prefix=$PREFIX --enable-shared --disable-static --disable-gpl --disable-nonfree --enable-version3 --disable-programs --disable-doc"
-echo "mpv: meson setup build -Dgpl=false -Dlibmpv=true -Dcplayer=false --prefix=$PREFIX"
-echo "Then run packaging/check-lgpl-bundle.sh on the final bundle."
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+work="$root/build-appimage/lgpl-media-src"
+prefix="${1:-$root/build-appimage/lgpl-media}"
+ffmpeg_tag="${FFMPEG_TAG:-n7.1.1}"
+mpv_tag="${MPV_TAG:-v0.40.0}"
+jobs="${JOBS:-$(nproc)}"
+
+for tool in git make meson ninja pkg-config nasm; do
+  command -v "$tool" >/dev/null || { echo "error: $tool is required to build LGPL media libraries" >&2; exit 1; }
+done
+
+rm -rf "$work"
+mkdir -p "$work"
+git clone --depth 1 --branch "$ffmpeg_tag" https://github.com/FFmpeg/FFmpeg.git "$work/ffmpeg"
+git clone --depth 1 --branch "$mpv_tag" https://github.com/mpv-player/mpv.git "$work/mpv"
+
+(
+  cd "$work/ffmpeg"
+  ./configure \
+    --prefix="$prefix" \
+    --libdir="$prefix/lib" \
+    --shlibdir="$prefix/lib" \
+    --pkgconfigdir="$prefix/lib/pkgconfig" \
+    --enable-shared \
+    --disable-static \
+    --disable-gpl \
+    --disable-nonfree \
+    --enable-version3 \
+    --disable-autodetect \
+    --disable-programs \
+    --disable-doc \
+    --disable-debug \
+    --disable-avdevice \
+    --disable-libx264 \
+    --disable-libx265 \
+    --disable-libxvid \
+    --enable-pic \
+    --enable-zlib
+  grep -qx '#define CONFIG_GPL 0' config.h
+  grep -qx '#define CONFIG_NONFREE 0' config.h
+  make -j"$jobs"
+  make install
+)
+
+export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+for library in libavcodec libavfilter libavformat libavutil libswresample libswscale; do
+  libdir="$(pkg-config --variable=libdir "$library")"
+  if [ "$libdir" != "$prefix/lib" ]; then
+    echo "error: $library resolved outside the LGPL FFmpeg prefix: $libdir" >&2
+    exit 1
+  fi
+done
+
+meson setup "$work/mpv-build" "$work/mpv" \
+  --prefix="$prefix" \
+  --libdir=lib \
+  --buildtype=release \
+  -Dgpl=false \
+  -Dlibmpv=true \
+  -Dcplayer=false \
+  -Ddvdnav=disabled
+meson compile -C "$work/mpv-build" -j "$jobs"
+meson install -C "$work/mpv-build"
+
+mpv_library="$(find "$prefix/lib" -maxdepth 1 -type f -name 'libmpv.so*' -print -quit)"
+if [ -z "$mpv_library" ]; then
+  echo "error: libmpv was not installed in $prefix/lib" >&2
+  exit 1
+fi
+forbidden_media="$(find "$prefix" -type f \( -iname '*x264*' -o -iname '*x265*' -o -iname '*xvid*' \
+  -o -iname '*dvdnav*' -o -iname '*dvdread*' \) -print -quit)"
+if [ -n "$forbidden_media" ]; then
+  echo "error: GPL media components found in $prefix" >&2
+  exit 1
+fi
+
+echo "Built LGPL-only FFmpeg $ffmpeg_tag and libmpv $mpv_tag in $prefix"
