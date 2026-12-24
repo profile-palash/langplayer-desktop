@@ -15,7 +15,7 @@ set -euo pipefail
 
 dist="${1:?usage: build-msix.sh <portable-dist-dir> [output-dir]}"
 out="${2:-build-windows}"
-version="${VERSION:-0.1.3.0}"
+version="${VERSION:-0.1.4.0}"
 : "${IDENTITY_NAME:?set IDENTITY_NAME from Partner Center Product identity}"
 : "${PUBLISHER:?set PUBLISHER (CN=...) from Partner Center Product identity}"
 : "${PUBLISHER_DISPLAY_NAME:?set PUBLISHER_DISPLAY_NAME from Partner Center Product identity}"
@@ -41,7 +41,7 @@ cp "$here"/assets/*.png "$layout/Assets/"
 sed -e "s/__PARTNER_CENTER_IDENTITY_NAME__/$IDENTITY_NAME/" \
     -e "s/__PARTNER_CENTER_PUBLISHER_DISPLAY_NAME__/$PUBLISHER_DISPLAY_NAME/" \
     -e "s/__PARTNER_CENTER_PUBLISHER__/$PUBLISHER/" \
-    -e "s/Version=\"0.1.3.0\"/Version=\"$version\"/" \
+    -e "s/Version=\"0.1.4.0\"/Version=\"$version\"/" \
     "$here/AppxManifest.xml" > "$layout/AppxManifest.xml"
 if grep -q '__PARTNER_CENTER_' "$layout/AppxManifest.xml"; then
   echo "Unreplaced placeholder left in manifest" >&2; exit 1

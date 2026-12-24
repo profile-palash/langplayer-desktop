@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-24
+
 ### Added
 
 - Closed-source-ready packaging: LGPL media bundle checks (no x264/x265),
@@ -122,7 +124,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.4
 [0.1.3]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.3
 [0.1.2]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.2
 [0.1.1]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.1
