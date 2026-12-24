@@ -249,6 +249,10 @@ private:
     int m_qualityHeight = 0; // 0 = Auto
     std::optional<Plugins::Plugin> m_plugin;
     int m_pluginGeneration = 0;
+    // Separate audio stream from a source plugin (e.g. YouTube): ASR must
+    // decode this, not the page link in m_location.
+    QString m_pluginAudioUrl;
+    QStringList m_pluginHeaders;
 
     CueList m_cues;
     int m_activeIndex = -1;

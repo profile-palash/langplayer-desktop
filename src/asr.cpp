@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <vector>
 
 namespace {
 
@@ -259,13 +260,13 @@ void AsrEngine::startDownload(const ModelInfo &info)
         if (m_generateAfterDownload) {
             m_generateAfterDownload = false;
             startTranscription(m_pendingMedia, m_pendingStart, m_pendingDuration, m_pendingLang, modelPath(info.id),
-                               m_pendingAudioTrackId, m_pendingStreaming);
+                               m_pendingAudioTrackId, m_pendingStreaming, m_pendingHeaders);
         }
     });
 }
 
 void AsrEngine::generate(const QString &mediaPath, double startSeconds, double durationSeconds, const QString &language,
-                         int audioTrackId, bool streaming)
+                         int audioTrackId, bool streaming, const QStringList &httpHeaders)
 {
     if (busy()) {
         setError(tr("Already busy."));
@@ -291,14 +292,17 @@ void AsrEngine::generate(const QString &mediaPath, double startSeconds, double d
         m_pendingLang = language;
         m_pendingAudioTrackId = audioTrackId;
         m_pendingStreaming = streaming;
+        m_pendingHeaders = httpHeaders;
         startDownload(*info);
         return;
     }
-    startTranscription(mediaPath, startSeconds, durationSeconds, language, modelPath(id), audioTrackId, streaming);
+    startTranscription(mediaPath, startSeconds, durationSeconds, language, modelPath(id), audioTrackId, streaming,
+                       httpHeaders);
 }
 
 void AsrEngine::startTranscription(const QString &mediaPath, double startSeconds, double durationSeconds,
-                                   const QString &language, const QString &modelFile, int audioTrackId, bool streaming)
+                                   const QString &language, const QString &modelFile, int audioTrackId, bool streaming,
+                                   const QStringList &httpHeaders)
 {
     m_cancel->store(false);
     setError({});
@@ -307,6 +311,7 @@ void AsrEngine::startTranscription(const QString &mediaPath, double startSeconds
     m_modelFile = modelFile;
     m_audioTrackId = audioTrackId;
     m_streaming = streaming;
+    m_httpHeaders = httpHeaders;
     m_cursor = qMax(0.0, startSeconds);
     m_origin = m_cursor;
     m_end = durationSeconds > 0 ? durationSeconds : m_cursor + 3600.0;
@@ -566,16 +571,17 @@ void AsrEngine::runChunk(double chunkStart, double span)
     const QString model = m_modelFile;
     const QString lang = m_language;
     const int aid = m_audioTrackId;
+    const QStringList headers = m_httpHeaders;
     auto cancel = m_cancel;
     const int epoch = m_chunkEpoch;
 
     m_extractInFlight = true;
     setStatus(tr("Transcribing %1–%2 s…").arg(int(chunkStart)).arg(int(chunkStart + span)));
 
-    (void)QtConcurrent::run([this, media, model, lang, aid, chunkStart, span, cancel, epoch] {
+    (void)QtConcurrent::run([this, media, model, lang, aid, headers, chunkStart, span, cancel, epoch] {
         if (cancel->load())
             return;
-        const QVector<float> pcm = extractPcm(media, chunkStart, span, aid);
+        const QVector<float> pcm = extractPcm(media, chunkStart, span, aid, headers);
         const bool extractOk = !pcm.isEmpty();
         CueList cues;
         if (extractOk && !cancel->load())
@@ -652,7 +658,8 @@ void AsrEngine::runChunk(double chunkStart, double span)
     });
 }
 
-QVector<float> AsrEngine::extractPcm(const QString &mediaPath, double startSec, double durationSec, int audioTrackId)
+QVector<float> AsrEngine::extractPcm(const QString &mediaPath, double startSec, double durationSec, int audioTrackId,
+                                     const QStringList &httpHeaders)
 {
     // Decode a slice to 16 kHz mono s16 via a throwaway libmpv instance.
     QTemporaryFile tmp(QDir::temp().filePath(QStringLiteral("langplayer-asr-XXXXXX.wav")));
@@ -681,6 +688,26 @@ QVector<float> AsrEngine::extractPcm(const QString &mediaPath, double startSec, 
     setOpt("audio-samplerate", "16000");
     setOpt("audio-format", "s16");
     setOpt("hr-seek", "yes");
+    setOpt("ytdl", "no");
+    if (!httpHeaders.isEmpty()) {
+        // Node array form: header values may contain commas.
+        std::vector<QByteArray> storage;
+        std::vector<mpv_node> values;
+        for (const QString &header : httpHeaders) {
+            storage.push_back(header.toUtf8());
+            mpv_node value{};
+            value.format = MPV_FORMAT_STRING;
+            value.u.string = storage.back().data();
+            values.push_back(value);
+        }
+        mpv_node list{};
+        list.format = MPV_FORMAT_NODE_ARRAY;
+        mpv_node_list array{};
+        array.num = int(values.size());
+        array.values = values.data();
+        list.u.list = &array;
+        mpv_set_option(mpv, "http-header-fields", MPV_FORMAT_NODE, &list);
+    }
     setOpt("keep-open", "no");
     setOpt("idle", "once");
     setOpt("pause", "no");

@@ -57,7 +57,8 @@ public:
     // Progressive ASR from startSeconds through media end. audioTrackId is mpv aid (0 = auto).
     // streaming=true: wait for demuxer cache / playback and only transcribe what's available.
     Q_INVOKABLE void generate(const QString &mediaPath, double startSeconds, double durationSeconds,
-                              const QString &language, int audioTrackId = 0, bool streaming = false);
+                              const QString &language, int audioTrackId = 0, bool streaming = false,
+                              const QStringList &httpHeaders = {});
 
 signals:
     void busyChanged();
@@ -95,7 +96,8 @@ private:
 
     void startDownload(const ModelInfo &info);
     void startTranscription(const QString &mediaPath, double startSeconds, double durationSeconds,
-                            const QString &language, const QString &modelFile, int audioTrackId, bool streaming);
+                            const QString &language, const QString &modelFile, int audioTrackId, bool streaming,
+                            const QStringList &httpHeaders = {});
     void transcribeNextChunk();
     void runChunk(double chunkStart, double span);
     // Returns how many seconds from `from` are safely available (buffered or already played).
@@ -108,7 +110,8 @@ private:
     bool isCovered(double from, double to) const;
     void onPlayerSeekSettled();
     CueList runWhisper(const QString &modelFile, const QVector<float> &pcm, double offsetSec, const QString &language);
-    QVector<float> extractPcm(const QString &mediaPath, double startSec, double durationSec, int audioTrackId);
+    QVector<float> extractPcm(const QString &mediaPath, double startSec, double durationSec, int audioTrackId,
+                              const QStringList &httpHeaders = {});
 
     struct Interval {
         double a = 0;
@@ -132,6 +135,7 @@ private:
     QString m_modelFile;
     int m_audioTrackId = 0;
     bool m_streaming = false;
+    QStringList m_httpHeaders;
     double m_cursor = 0;
     double m_origin = 0;
     double m_end = 0;
@@ -148,6 +152,7 @@ private:
     bool m_pendingStreaming = false;
     QString m_pendingMedia;
     QString m_pendingLang;
+    QStringList m_pendingHeaders;
     QVector<Interval> m_covered;
     static constexpr double kLocalChunkSec = 90.0;
     static constexpr double kStreamChunkSec = 30.0;
