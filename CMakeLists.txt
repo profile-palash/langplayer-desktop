@@ -85,6 +85,7 @@ qt_add_qml_module(langplayer_core
     src/streamregistry.cpp src/streamregistry.h
     src/subtitles.cpp src/subtitles.h
     src/translation.cpp src/translation.h
+    src/updatechecker.cpp src/updatechecker.h
   QML_FILES ${langplayer_qml}
   RESOURCES
     resources/langplayer.svg
@@ -165,7 +166,7 @@ endif()
 if(LANGPLAYER_BUILD_TESTS)
   enable_testing()
   find_package(Qt6 REQUIRED COMPONENTS Test)
-  foreach(name subtitles mkvtap httpsource session ui words)
+  foreach(name subtitles mkvtap httpsource session ui words updatechecker)
     qt_add_executable(tst_${name} tests/tst_${name}.cpp tests/mkvbuilder.h)
     target_include_directories(tst_${name} PRIVATE src tests)
     target_link_libraries(tst_${name} PRIVATE langplayer_core langplayer_coreplugin Qt6::Test)

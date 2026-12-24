@@ -62,7 +62,7 @@ Version: $version
 Section: video
 Priority: optional
 Architecture: amd64
-Depends: libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6widgets6t64 | libqt6widgets6, libqt6network6t64 | libqt6network6, libqt6qml6, libqt6quick6, libqt6sql6, libqt6sql6-sqlite, libqt6texttospeech6, libqt6multimedia6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, libmpv2 | libmpv1, libsqlite3-0, libc6, libstdc++6
+Depends: libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6widgets6t64 | libqt6widgets6, libqt6network6t64 | libqt6network6, libqt6qml6, libqt6quick6, libqt6sql6, libqt6sql6-sqlite, libqt6texttospeech6, libqt6multimedia6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-dialogs, qml6-module-qtquick-shapes, qml6-module-qtqml-workerscript, libmpv2 | libmpv1, libsqlite3-0, libc6, libstdc++6
 Maintainer: Palash <https://langplayer.palashh.com.bd/>
 Homepage: https://langplayer.palashh.com.bd/
 Description: Learn languages with movies
