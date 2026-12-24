@@ -79,31 +79,54 @@ if [ -d "$dist/sqldrivers" ]; then
   find "$dist/sqldrivers" -type f ! -iname '*sqlite*' -delete
 fi
 
+# Qt's FFmpeg media plugin would drag the MSYS2 GPL FFmpeg stack in; the app
+# plays through libmpv and never loads Qt Multimedia, so drop the plugin.
+find "$dist" -iname 'qffmpegmediaplugin.dll' -delete
+
 # windeployqt only copies Qt. Everything else the exe and the Qt plugins load comes from the MSYS2
 # prefix: the MinGW runtime, ICU, zlib and Qt's own dependencies. libmpv is
 # the LGPL media-kit DLL copied above; its FFmpeg is statically linked in.
+#
+# ldd prints the full transitive closure and resolves DLLs through PATH, not
+# the exe's folder. If the MSYS2 mpv package happens to be installed, ldd
+# resolves libmpv-2.dll from the prefix and lists its GPL FFmpeg/x264/x265
+# closure; copying that closure is how GPL DLLs reached the bundle even
+# though libmpv-2.dll itself was already present. Two guards: put the bundle
+# first on PATH so ldd resolves the LGPL libmpv-2.dll we ship, and never copy
+# the media stack by name, whatever ldd reports.
 prefix="$(cygpath -u "${MINGW_PREFIX:-/ucrt64}")/bin"
+never_copy='^(libmpv-2|avcodec.*|avformat.*|avutil.*|avfilter.*|avdevice.*|swscale.*|swresample.*|postproc.*|libass.*|.*x264.*|.*x265.*|.*dvdnav.*|.*dvdread.*|.*xvid.*|.*fdk-aac.*)\.dll$'
 copy_deps() {
-  ldd "$1" | awk '{print $3}' | { grep -i "^$prefix/" || true; } | while read -r dll; do
+  PATH="$dist:$PATH" ldd "$1" | awk '{print $3}' | { grep -i "^$prefix/" || true; } | while read -r dll; do
     local name
     name="$(basename "$dll")"
+    if printf '%s' "$name" | grep -Eiq "$never_copy"; then
+      continue
+    fi
     if [ ! -f "$dist/$name" ]; then
       cp "$dll" "$dist/"
       copy_deps "$dll"
     fi
   done
 }
+# Snapshot the seed list first: find running alongside the copies could
+# enumerate DLLs the walk itself just added.
+seed_files=()
 while IFS= read -r -d '' file; do
-  copy_deps "$file"
+  seed_files+=("$file")
 done < <(find "$dist" \( -name '*.exe' -o -name '*.dll' \) -print0)
+for file in "${seed_files[@]}"; do
+  copy_deps "$file"
+done
 
 cp "$root/LICENSE" "$dist/LICENSE.txt"
 cp "$root/THIRD-PARTY-NOTICES.txt" "$root/EULA.md" "$dist/"
 bash "$root/packaging/check-lgpl-bundle.sh" "$dist"
 # MSYS2 FFmpeg DLLs in the bundle would mean the GPL stack crept back in.
-if find "$dist" -maxdepth 1 -type f \( -iname 'avcodec*.dll' -o -iname 'avformat*.dll' \
-     -o -iname 'avutil*.dll' -o -iname 'swscale*.dll' -o -iname 'swresample*.dll' \
-     -o -iname 'libass*.dll' \) | grep -q .; then
+if find "$dist" -type f \( -iname 'avcodec*.dll' -o -iname 'avformat*.dll' \
+     -o -iname 'avutil*.dll' -o -iname 'avfilter*.dll' -o -iname 'avdevice*.dll' \
+     -o -iname 'swscale*.dll' -o -iname 'swresample*.dll' -o -iname 'postproc*.dll' \
+     -o -iname 'libass*.dll' -o -iname 'qffmpegmediaplugin.dll' \) | grep -q .; then
   echo "MSYS2 FFmpeg/libass DLLs found in bundle; expected LGPL libmpv-2.dll only" >&2
   exit 1
 fi

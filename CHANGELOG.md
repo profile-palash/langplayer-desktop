@@ -24,6 +24,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - Windows and Microsoft Store packages now ship the LGPL media-kit libmpv
   instead of the MSYS2 GPL build, so no x264/x265/dvdnav DLLs are bundled.
+  The packaging dependency walk no longer copies the MSYS2 FFmpeg stack that
+  `ldd` reports transitively when that package is installed.
 
 - The .deb package now depends on the QtQuick Dialogs and Shapes QML modules, so
   LangPlayer starts on a clean Debian/Ubuntu install.

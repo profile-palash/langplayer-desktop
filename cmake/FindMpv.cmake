@@ -2,25 +2,44 @@
 # -------
 # Finds libmpv and defines the imported target Mpv::Mpv.
 #
-# Search order: pkg-config (Linux, macOS/Homebrew, MSYS2), then MPV_ROOT (a folder with
-# include/mpv/client.h and the library, e.g. an extracted "mpv-dev" archive on Windows).
+# Search order: when MPV_ROOT is set (a folder with include/mpv/client.h and
+# the library, e.g. the LGPL "mpv-dev" archive on Windows) only that folder is
+# searched, so a system libmpv can never be picked up behind it. Otherwise
+# pkg-config (Linux, macOS/Homebrew, MSYS2) and the default paths are used.
 #
 # Result variables: Mpv_FOUND, Mpv_VERSION (the client API version, e.g. "2.2").
 
-find_package(PkgConfig QUIET)
-if(PKG_CONFIG_FOUND)
-  pkg_check_modules(PC_MPV QUIET mpv)
+if(MPV_ROOT OR DEFINED ENV{MPV_ROOT})
+  set(_mpv_root "${MPV_ROOT}")
+  if(NOT _mpv_root)
+    set(_mpv_root "$ENV{MPV_ROOT}")
+  endif()
+  find_path(MPV_INCLUDE_DIR
+    NAMES mpv/client.h
+    HINTS "${_mpv_root}"
+    PATH_SUFFIXES include
+    NO_DEFAULT_PATH)
+  find_library(MPV_LIBRARY
+    NAMES mpv libmpv mpv-2 libmpv-2 libmpv.dll.a
+    HINTS "${_mpv_root}"
+    PATH_SUFFIXES lib lib64 .
+    NO_DEFAULT_PATH)
+else()
+  find_package(PkgConfig QUIET)
+  if(PKG_CONFIG_FOUND)
+    pkg_check_modules(PC_MPV QUIET mpv)
+  endif()
+
+  find_path(MPV_INCLUDE_DIR
+    NAMES mpv/client.h
+    HINTS ${PC_MPV_INCLUDE_DIRS}
+    PATH_SUFFIXES include)
+
+  find_library(MPV_LIBRARY
+    NAMES mpv libmpv mpv-2 libmpv-2 libmpv.dll.a
+    HINTS ${PC_MPV_LIBRARY_DIRS}
+    PATH_SUFFIXES lib lib64 .)
 endif()
-
-find_path(MPV_INCLUDE_DIR
-  NAMES mpv/client.h
-  HINTS ${MPV_ROOT} $ENV{MPV_ROOT} ${PC_MPV_INCLUDE_DIRS}
-  PATH_SUFFIXES include)
-
-find_library(MPV_LIBRARY
-  NAMES mpv libmpv mpv-2 libmpv-2 libmpv.dll.a
-  HINTS ${MPV_ROOT} $ENV{MPV_ROOT} ${PC_MPV_LIBRARY_DIRS}
-  PATH_SUFFIXES lib lib64 .)
 
 if(MPV_INCLUDE_DIR AND EXISTS "${MPV_INCLUDE_DIR}/mpv/client.h")
   file(STRINGS "${MPV_INCLUDE_DIR}/mpv/client.h" _mpv_version_line
