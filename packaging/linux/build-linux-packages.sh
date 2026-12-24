@@ -52,10 +52,14 @@ Description: Learn languages with movies
  meaning and pronunciation, save words and practise them with games.
 EOF
   dpkg-deb --root-owner-group --build "$tmp/deb" "$dist/langplayer_${version}_amd64.deb"
-  dpkg-deb -c "$dist/langplayer_${version}_amd64.deb" | grep -q 'usr/bin/langplayer';;
+  # No `| grep -q` here or below: grep exits on first match, the listing
+  # tool then dies with SIGPIPE/EPIPE and pipefail fails the build (v0.1.3).
+  dpkg-deb -c "$dist/langplayer_${version}_amd64.deb" > "$tmp/deb.list"
+  grep -q 'usr/bin/langplayer' "$tmp/deb.list";;
 rpm)
   mkdir -p "$tmp/rpmbuild"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
   cat > "$tmp/rpmbuild/SPECS/langplayer.spec" <<EOF
+%global debug_package %{nil}
 Name: langplayer
 Version: $version
 Release: 1
@@ -77,7 +81,8 @@ cp -a $stage/. %{buildroot}/
 EOF
   rpmbuild --define "_topdir $tmp/rpmbuild" --target x86_64 -bb "$tmp/rpmbuild/SPECS/langplayer.spec"
   cp "$tmp"/rpmbuild/RPMS/x86_64/langplayer-"$version"-1.x86_64.rpm "$dist/"
-  rpm -qlp "$dist/langplayer-$version-1.x86_64.rpm" | grep -qx /usr/bin/langplayer;;
+  rpm -qlp "$dist/langplayer-$version-1.x86_64.rpm" > "$tmp/rpm.list"
+  grep -qx /usr/bin/langplayer "$tmp/rpm.list";;
 pacman)
   mkdir -p "$tmp/pkg"; cp -a "$stage/." "$tmp/pkg/"
   size="$(du -sb "$tmp/pkg" | cut -f1)"
@@ -100,6 +105,7 @@ depend = mpv
 depend = sqlite
 EOF
   (cd "$tmp/pkg" && tar --zstd -cf "$dist/langplayer-$version-1-x86_64.pkg.tar.zst" .PKGINFO usr)
-  tar --zstd -tf "$dist/langplayer-$version-1-x86_64.pkg.tar.zst" | grep -qx usr/bin/langplayer;;
+  tar --zstd -tf "$dist/langplayer-$version-1-x86_64.pkg.tar.zst" > "$tmp/pacman.list"
+  grep -qx usr/bin/langplayer "$tmp/pacman.list";;
 esac; done
 echo "Built in $dist:"; ls -1 "$dist"
