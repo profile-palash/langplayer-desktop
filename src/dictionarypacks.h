@@ -11,9 +11,9 @@ class QQmlEngine;
 // No code is accepted or run.
 class DictionaryPacks : public QObject
 {
-    Q_OBJECT QML_NAMED_ELEMENT(DictionaryPacks) QML_SINGLETON Q_PROPERTY(QVariantList packs READ packs NOTIFY changed)
-        Q_PROPERTY(QString status READ status NOTIFY statusChanged)
-            Q_PROPERTY(bool busy READ busy NOTIFY statusChanged) public : struct Pack {
+Q_OBJECT QML_NAMED_ELEMENT(DictionaryPacks) QML_SINGLETON Q_PROPERTY(QVariantList packs READ packs NOTIFY changed)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+        Q_PROPERTY(bool busy READ busy NOTIFY statusChanged) public : struct Pack {
         QString id, name, language, version, author, source, license, attribution, updateUrl, dir;
         int entryCount = 0;
     };
