@@ -278,7 +278,8 @@ void DictionaryPacks::checkUpdate(const QString &id)
 }
 void DictionaryPacks::installFromLatestUrl(const QString &latestUrl)
 {
-    if (m_busy) return;
+    if (m_busy)
+        return;
     setStatus(tr("Downloading dictionary…"), true);
     auto *nam = new QNetworkAccessManager(this);
     QUrl url(latestUrl);
@@ -288,11 +289,14 @@ void DictionaryPacks::installFromLatestUrl(const QString &latestUrl)
         auto info = QJsonDocument::fromJson(reply->readAll()).object();
         QString download = info["downloadUrl"].toString(), sha = info["sha256"].toString();
         if (reply->error() != QNetworkReply::NoError || download.isEmpty()) {
-            setStatus(tr("This dictionary is not ready to download yet.")); nam->deleteLater(); return;
+            setStatus(tr("This dictionary is not ready to download yet."));
+            nam->deleteLater();
+            return;
         }
         auto *pkg = nam->get(QNetworkRequest{QUrl(download)});
         connect(pkg, &QNetworkReply::finished, this, [this, nam, pkg, sha] {
-            pkg->deleteLater(); nam->deleteLater();
+            pkg->deleteLater();
+            nam->deleteLater();
             QString e;
             if (pkg->error() != QNetworkReply::NoError || !installPackage(pkg->readAll(), sha, &e))
                 setStatus(e.isEmpty() ? tr("Download failed. Try again.") : e);

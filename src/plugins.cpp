@@ -475,7 +475,8 @@ QVariantList Plugins::registry() const
         QVariantMap e = v.toMap();
         bool installed = false;
         for (const Plugin &pl : m_plugins)
-            if (pl.id == e.value(QStringLiteral("id")).toString()) installed = true;
+            if (pl.id == e.value(QStringLiteral("id")).toString())
+                installed = true;
         e.insert(QStringLiteral("installed"), installed);
         out.push_back(e);
     }
@@ -494,9 +495,10 @@ void Plugins::refreshRegistry()
     req.setTransferTimeout(30000);
     QNetworkReply *reply = nam->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, nam, reply] {
-        reply->deleteLater(); nam->deleteLater();
-        const QJsonArray entries = QJsonDocument::fromJson(reply->readAll())
-                                       .object().value(QStringLiteral("plugins")).toArray();
+        reply->deleteLater();
+        nam->deleteLater();
+        const QJsonArray entries =
+            QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("plugins")).toArray();
         if (reply->error() != QNetworkReply::NoError || entries.isEmpty()) {
             if (!m_registryLoaded)
                 setStatus(tr("Could not load the add-on list. Check your internet and tap Refresh."));
@@ -505,8 +507,8 @@ void Plugins::refreshRegistry()
         m_registry.clear();
         for (const QJsonValue &v : entries) {
             const QJsonObject e = v.toObject();
-            if (e.value(QStringLiteral("id")).toString().isEmpty()
-                || e.value(QStringLiteral("latestUrl")).toString().isEmpty())
+            if (e.value(QStringLiteral("id")).toString().isEmpty() ||
+                e.value(QStringLiteral("latestUrl")).toString().isEmpty())
                 continue;
             m_registry.push_back(QVariantMap{
                 {QStringLiteral("key"), e.value(QStringLiteral("id")).toString()},
@@ -525,12 +527,16 @@ void Plugins::refreshRegistry()
 
 void Plugins::installFromRegistry(const QString &key)
 {
-    if (m_busy) return;
+    if (m_busy)
+        return;
     QString url;
     for (const QVariant &v : m_registry)
         if (v.toMap().value(QStringLiteral("key")).toString() == key)
             url = v.toMap().value(QStringLiteral("latestUrl")).toString();
-    if (url.isEmpty()) { setStatus(tr("That add-on is not in the list any more. Tap Refresh.")); return; }
+    if (url.isEmpty()) {
+        setStatus(tr("That add-on is not in the list any more. Tap Refresh."));
+        return;
+    }
     setStatus(tr("Downloading…"), true);
 
     auto *nam = new QNetworkAccessManager(this);
@@ -550,14 +556,21 @@ void Plugins::installFromRegistry(const QString &key)
 #endif
         }
         if (reply->error() != QNetworkReply::NoError || download.isEmpty()) {
-            setStatus(tr("Could not download. Check your internet and try again.")); nam->deleteLater(); return;
+            setStatus(tr("Could not download. Check your internet and try again."));
+            nam->deleteLater();
+            return;
         }
         QNetworkReply *package = nam->get(QNetworkRequest{QUrl(download)});
         connect(package, &QNetworkReply::finished, this, [this, nam, package, info] {
-            package->deleteLater(); nam->deleteLater();
-            if (package->error() != QNetworkReply::NoError) { setStatus(tr("Download failed. Try again.")); return; }
+            package->deleteLater();
+            nam->deleteLater();
+            if (package->error() != QNetworkReply::NoError) {
+                setStatus(tr("Download failed. Try again."));
+                return;
+            }
             QString error;
-            if (!installPackage(package->readAll(), info.value(QStringLiteral("sha256")).toString(), &error)) setStatus(error);
+            if (!installPackage(package->readAll(), info.value(QStringLiteral("sha256")).toString(), &error))
+                setStatus(error);
         });
     });
 }
