@@ -1010,6 +1010,14 @@ Dialog {
             url: "https://buymeacoffee.com/palash.hossain"
             note: qsTr("buymeacoffee.com/palash.hossain")
         }
+
+        Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            text: qsTr("© %1 LangPlayer. Md Palash Hossain.").arg(new Date().getFullYear())
+            color: Theme.muted
+            font.pixelSize: 12
+        }
     }
 
     component PluginsPage: PageColumn {
