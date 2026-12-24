@@ -149,4 +149,12 @@ Item {
         }
     }
 
+    Label {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 14
+        text: qsTr("© %1 LangPlayer. Md Palash Hossain.").arg(new Date().getFullYear())
+        color: Theme.muted
+        font.pixelSize: 12
+    }
 }

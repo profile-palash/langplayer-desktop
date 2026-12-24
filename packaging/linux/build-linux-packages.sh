@@ -35,6 +35,24 @@ fi
 test -x "$stage/usr/bin/langplayer"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
+# Package from a cleaned copy of the stage. whisper.cpp/ggml are linked
+# statically, but their install rules also drop static libraries, headers and
+# CMake/pkg-config files into the tree (lib on Debian/Arch, lib64 on Fedora).
+# Those are devel files: rpmbuild rejects them as unpackaged (the RPM %files
+# list below is only the app) and the other formats must not ship them either.
+# cmake/Whisper.cmake excludes them at the source on CMake 3.28+; prune here
+# too so a staged tree from any build is safe.
+mkdir -p "$tmp/stage"; cp -a "$stage/." "$tmp/stage/"; stage="$tmp/stage"
+rm -rf "$stage/usr/include"
+find "$stage/usr" -type d \( -name cmake -o -name pkgconfig \) -prune -exec rm -rf {} +
+find "$stage/usr" -type f \( -name '*.a' -o -name '*.la' \) -delete
+find "$stage/usr" -type d -empty -delete
+find "$stage/usr" \( -path '*/include/*' -o -name '*.a' -o -name '*.la' \
+  -o -name '*-config.cmake' -o -name '*.pc' \) -print > "$tmp/devel.list"
+if [ -s "$tmp/devel.list" ]; then
+  echo "error: devel files left in staged tree:" >&2; cat "$tmp/devel.list" >&2; exit 1
+fi
+
 for format in $formats; do case "$format" in
 deb)
   cp -a "$stage" "$tmp/deb"; mkdir -p "$tmp/deb/DEBIAN"; chmod 755 "$tmp/deb/DEBIAN"
