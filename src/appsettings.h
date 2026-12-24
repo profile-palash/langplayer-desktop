@@ -41,7 +41,8 @@ class AppSettings : public QObject
     Q_PROPERTY(QString themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
     Q_PROPERTY(QString hwdec READ hwdec WRITE setHwdec NOTIFY hwdecChanged)
     // Default height for plugin videos (720 unless changed; 0 = Auto).
-    Q_PROPERTY(int defaultQualityHeight READ defaultQualityHeight WRITE setDefaultQualityHeight NOTIFY defaultQualityHeightChanged)
+    Q_PROPERTY(int defaultQualityHeight READ defaultQualityHeight WRITE setDefaultQualityHeight NOTIFY
+                   defaultQualityHeightChanged)
     Q_PROPERTY(bool streamEngine READ streamEngine WRITE setStreamEngine NOTIFY streamEngineChanged)
     Q_PROPERTY(
         bool prefetchTranscript READ prefetchTranscript WRITE setPrefetchTranscript NOTIFY prefetchTranscriptChanged)
