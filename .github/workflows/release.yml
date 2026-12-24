@@ -44,8 +44,6 @@ jobs:
           modules: 'qtspeech qtmultimedia qttasktree'
           cache: true
       - name: Build AppImage
-        env:
-          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
         run: QMAKE="$QT_ROOT_DIR/bin/qmake" bash packaging/linux/appimage.sh
       - uses: actions/upload-artifact@v7
         with:
@@ -81,9 +79,6 @@ jobs:
       - name: Install dependencies
         run: ${{ matrix.install }}
       - name: Build ${{ matrix.format }} package
-        env:
-          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
-          LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET: 'ON'
         run: |
           set -euo pipefail
           bash packaging/linux/build-linux-packages.sh ${{ matrix.format }}
@@ -136,8 +131,6 @@ jobs:
       - name: Fetch libmpv
         run: packaging/macos/fetch-libmpv.sh
       - name: Build app and disk image
-        env:
-          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
         run: MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" bash packaging/macos/deploy.sh
       - name: Check both architectures are in the app
         run: |
@@ -179,8 +172,6 @@ jobs:
         shell: pwsh
         run: choco install innosetup --no-progress -y
       - name: Build portable zip and installer
-        env:
-          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
         run: bash packaging/windows/deploy.sh
       - name: Start the packaged Windows app
         shell: pwsh

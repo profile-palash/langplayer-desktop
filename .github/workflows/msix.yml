@@ -43,8 +43,6 @@ jobs:
           pacboy: >-
             toolchain:p cmake:p ninja:p qt6-base:p qt6-declarative:p qt6-speech:p qt6-tools:p mpv:p zlib:p
       - name: Build portable folder
-        env:
-          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
         run: bash packaging/windows/deploy.sh
       - name: Start the packaged Windows app
         shell: pwsh
