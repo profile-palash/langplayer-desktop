@@ -2,7 +2,7 @@
 # Builds a portable Windows folder, zip, and (when Inno Setup is installed) a
 # one-click installer from an MSYS2 UCRT64 shell:
 #
-#   pacman -S --needed mingw-w64-ucrt-x86_64-{toolchain,cmake,ninja,qt6-base,qt6-declarative,qt6-tools,mpv,zlib} zip
+#   pacman -S --needed mingw-w64-ucrt-x86_64-{toolchain,cmake,ninja,qt6-base,qt6-declarative,qt6-tools,zlib} p7zip zip
 #   packaging/windows/deploy.sh
 #
 # Output:
@@ -16,12 +16,26 @@ work="$root/build-windows"
 dist="$work/LangPlayer"
 version="$(sed -n '/^project(langplayer/,/)/s/.*VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")"
 
-cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF
+# LGPL libmpv (media-kit), never the MSYS2 mpv package: its libmpv/FFmpeg
+# are GPL with x264/x265, which must not ship in the Store/closed builds.
+# MPV_ROOT may point at an already-fetched copy to skip the download.
+mpv_root="${MPV_ROOT:-$work/libmpv}"
+if [ ! -f "$mpv_root/libmpv-2.dll" ]; then
+  bash "$root/packaging/windows/fetch-libmpv-lgpl.sh" "$mpv_root"
+fi
+export MPV_ROOT="$mpv_root"
+
+cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF \
+  -DMPV_ROOT="$mpv_root"
 cmake --build "$work/build"
 
 rm -rf "$dist"
 mkdir -p "$dist"
 cp "$work/build/langplayer.exe" "$dist/"
+# The LGPL libmpv goes in first, before the ldd walk below, so the walk
+# resolves libmpv-2.dll from the bundle itself and can never pull the
+# MSYS2 GPL libmpv/FFmpeg DLLs in behind it.
+cp "$mpv_root/libmpv-2.dll" "$dist/"
 
 windeployqt6 --release --qmldir "$root/qml" --no-translations --no-system-d3d-compiler --no-opengl-sw \
   "$dist/langplayer.exe"
@@ -66,7 +80,8 @@ if [ -d "$dist/sqldrivers" ]; then
 fi
 
 # windeployqt only copies Qt. Everything else the exe and the Qt plugins load comes from the MSYS2
-# prefix: libmpv and its FFmpeg, libass, … dependencies, the MinGW runtime, ICU, zlib.
+# prefix: the MinGW runtime, ICU, zlib and Qt's own dependencies. libmpv is
+# the LGPL media-kit DLL copied above; its FFmpeg is statically linked in.
 prefix="$(cygpath -u "${MINGW_PREFIX:-/ucrt64}")/bin"
 copy_deps() {
   ldd "$1" | awk '{print $3}' | { grep -i "^$prefix/" || true; } | while read -r dll; do
@@ -85,6 +100,14 @@ done < <(find "$dist" \( -name '*.exe' -o -name '*.dll' \) -print0)
 cp "$root/LICENSE" "$dist/LICENSE.txt"
 cp "$root/THIRD-PARTY-NOTICES.txt" "$root/EULA.md" "$dist/"
 bash "$root/packaging/check-lgpl-bundle.sh" "$dist"
+# MSYS2 FFmpeg DLLs in the bundle would mean the GPL stack crept back in.
+if find "$dist" -maxdepth 1 -type f \( -iname 'avcodec*.dll' -o -iname 'avformat*.dll' \
+     -o -iname 'avutil*.dll' -o -iname 'swscale*.dll' -o -iname 'swresample*.dll' \
+     -o -iname 'libass*.dll' \) | grep -q .; then
+  echo "MSYS2 FFmpeg/libass DLLs found in bundle; expected LGPL libmpv-2.dll only" >&2
+  exit 1
+fi
+test -f "$dist/libmpv-2.dll"
 cat > "$dist/README.txt" <<EOF
 LangPlayer $version for Windows (64-bit)
 

@@ -104,8 +104,14 @@ packaging/windows/deploy.sh
 ```
 
 It builds a release, runs `windeployqt6` to copy Qt and the QML modules next to `langplayer.exe`,
-then copies every other DLL the program needs from the MSYS2 prefix (libmpv, FFmpeg, libass, the
-MinGW runtime, …) by following `ldd`. If [Inno Setup](https://jrsoftware.org/isinfo.php) 6 is
+fetches the pinned LGPL libmpv from
+[media-kit/libmpv-win32-video-build](https://github.com/media-kit/libmpv-win32-video-build)
+(mpv 0.36, FFmpeg 6, `-Dgpl=false`, `--disable-gpl --disable-nonfree`; checksum-verified by
+`packaging/windows/fetch-libmpv-lgpl.sh`) instead of the MSYS2 mpv package, whose
+libmpv/FFmpeg are GPL with x264/x265. The single self-contained `libmpv-2.dll` is copied
+next to the exe first, then every other DLL the program needs (MinGW runtime, ICU, …) is
+copied from the MSYS2 prefix by following `ldd`; `packaging/check-lgpl-bundle.sh` fails
+the build if x264/x265/dvdnav or MSYS2 FFmpeg DLLs are present. If [Inno Setup](https://jrsoftware.org/isinfo.php) 6 is
 installed, it also compiles `packaging/windows/langplayer.iss` into a one-click installer. Output:
 
 ```text
