@@ -1063,7 +1063,7 @@ Dialog {
             textFormat: Text.StyledText
             color: Theme.text
             linkColor: Theme.cyan
-            text: qsTr("LangPlayer is made by Md Palash Hossain. It stands on <a href=\"https://mpv.io\">mpv</a> and <a href=\"https://www.qt.io\">Qt</a>. Definitions come from <a href=\"https://www.wiktionary.org\">Wiktionary</a> (CC BY-SA) and the <a href=\"https://dictionaryapi.dev\">Free Dictionary API</a>. Icons are <a href=\"https://fonts.google.com/icons\">Material Symbols</a> (Apache 2.0). LangPlayer is free software under the GNU General Public License v3.0 or later.")
+            text: qsTr("LangPlayer is made by Md Palash Hossain. It stands on <a href=\"https://mpv.io\">mpv</a> and <a href=\"https://www.qt.io\">Qt</a>. Definitions come from <a href=\"https://www.wiktionary.org\">Wiktionary</a> (CC BY-SA) and the <a href=\"https://dictionaryapi.dev\">Free Dictionary API</a>. Icons are <a href=\"https://fonts.google.com/icons\">Material Symbols</a> (Apache 2.0). Third-party notices and licence terms ship with the app (THIRD-PARTY-NOTICES.txt / EULA.md). Qt, libmpv and FFmpeg are LGPL in closed builds, with no x264/x265.")
             onLinkActivated: target => Qt.openUrlExternally(target)
         }
 

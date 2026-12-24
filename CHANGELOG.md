@@ -7,6 +7,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Closed-source-ready packaging: LGPL media bundle checks (no x264/x265),
+  third-party notices and EULA shipped in packages and shown in About.
+
 - Speech add-on: local subtitle generation now runs in the separate Whisper
   plugin instead of inside the app, so the app binary is smaller. Install the
   plugin in Settings → Plugins and choose a model size in Settings → Local ASR.

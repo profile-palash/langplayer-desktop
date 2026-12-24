@@ -90,10 +90,10 @@ and licence, and declares its Qt 6 / libmpv dependencies (the .deb works its
 library dependencies out with `dpkg-shlibdeps`). The release workflow builds
 all three and checks the package contents before publishing.
 
-LangPlayer's Google client secret is not in the source; release builds compile
-it in from the `LANGPLAYER_GOOGLE_CLIENT_SECRET` Actions secret. Builds
-without it hide Google sign-in; Export/Import and bring-your-own Google
-client still work.
+The Google client secret lives only on the LangPlayer server, never in the
+app binary or release workflows. Closed-source builds must use LGPL
+libmpv/FFmpeg (no x264/x265); packaging/check-lgpl-bundle.sh enforces this
+and requires THIRD-PARTY-NOTICES.txt in every bundle.
 
 ## Windows
 
