@@ -82,6 +82,9 @@ if [ -d "$work/AppDir" ]; then
   done < <(find "$work/AppDir" -type d -name sqldrivers -print0)
 fi
 
+mkdir -p "$work/AppDir/usr/share/licenses/langplayer"
+cp "$root/THIRD-PARTY-NOTICES.txt" "$root/EULA.md" "$work/AppDir/usr/share/licenses/langplayer/"
+bash "$root/packaging/check-lgpl-bundle.sh" "$work/AppDir"
 "$tools/linuxdeploy" --appdir AppDir --output appimage
 
 echo "Built: $(ls "$work"/LangPlayer-*.AppImage)"

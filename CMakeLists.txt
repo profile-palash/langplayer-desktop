@@ -157,5 +157,5 @@ if(UNIX AND NOT APPLE)
   install(FILES packaging/linux/io.github.profile_palash.LangPlayer.metainfo.xml
     DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
   install(FILES resources/langplayer.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-  install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/langplayer)
+  install(FILES LICENSE THIRD-PARTY-NOTICES.txt EULA.md DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/langplayer)
 endif()

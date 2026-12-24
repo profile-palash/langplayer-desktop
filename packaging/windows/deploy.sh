@@ -83,6 +83,8 @@ while IFS= read -r -d '' file; do
 done < <(find "$dist" \( -name '*.exe' -o -name '*.dll' \) -print0)
 
 cp "$root/LICENSE" "$dist/LICENSE.txt"
+cp "$root/THIRD-PARTY-NOTICES.txt" "$root/EULA.md" "$dist/"
+bash "$root/packaging/check-lgpl-bundle.sh" "$dist"
 cat > "$dist/README.txt" <<EOF
 LangPlayer $version for Windows (64-bit)
 

@@ -1,0 +1,14 @@
+LangPlayer third-party notices
+
+Qt 6 - LGPL-3.0, dynamically linked and replaceable in portable/AppImage builds.
+libmpv/mpv - LGPL-2.1-or-later only in LGPL builds (mpv built with -Dgpl=false).
+FFmpeg - LGPL in builds without --enable-gpl and without --enable-nonfree.
+Closed-source releases must not ship GPL libmpv/FFmpeg builds and must not
+include x264, x265, or other GPL-only components. Playback does not need them.
+libass - ISC. libplacebo, harfbuzz, freetype (FTL option), fribidi,
+fontconfig, dav1d, opus - respective permissive/LGPL licences.
+zlib - zlib licence. SQLite - public domain. OpenSSL - Apache-2.0 if bundled.
+ICU - Unicode licence if bundled. Material Symbols icons - Apache-2.0.
+Dictionary packs and plugins keep their own licences and attribution.
+Corresponding source for LGPL libraries is offered with each release / on
+request for at least three years. Full licence texts ship in final packages.
