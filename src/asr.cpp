@@ -819,10 +819,9 @@ CueList AsrEngine::runWhisper(const QString &modelFile, const QVector<float> &pc
     pcmFile.write(reinterpret_cast<const char *>(pcm.constData()), qint64(pcm.size()) * qint64(sizeof(float)));
     pcmFile.flush();
     QProcess proc;
-    proc.start(plugin,
-               {QStringLiteral("--model"), modelFile, QStringLiteral("--language"),
-                language.isEmpty() ? QStringLiteral("auto") : language, QStringLiteral("--offset"),
-                QString::number(offsetSec, 'f', 3), QStringLiteral("--pcm"), pcmFile.fileName()});
+    proc.start(plugin, {QStringLiteral("--model"), modelFile, QStringLiteral("--language"),
+                        language.isEmpty() ? QStringLiteral("auto") : language, QStringLiteral("--offset"),
+                        QString::number(offsetSec, 'f', 3), QStringLiteral("--pcm"), pcmFile.fileName()});
     if (!proc.waitForStarted(10000))
         return out;
     // Chunks are at most 90s of audio; allow generous CPU time, honour cancel.
