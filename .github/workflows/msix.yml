@@ -46,7 +46,9 @@ jobs:
         run: bash tests/test_windows_gpl_pruning.sh
       - name: Test MSIX manifest substitution
         shell: pwsh
-        run: .\tests\test_windows_msix_manifest.ps1
+        env:
+          MSIX_VERSION: ${{ inputs.version }}
+        run: .\tests\test_windows_msix_manifest.ps1 -Version $env:MSIX_VERSION
       - name: Build portable folder
         run: bash packaging/windows/deploy.sh
       - name: Start the packaged Windows app
