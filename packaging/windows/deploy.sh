@@ -119,6 +119,11 @@ for file in "${seed_files[@]}"; do
   copy_deps "$file"
 done
 
+# windeployqt can stage MSYS2 media DLLs before the filtered ldd walk. Prune
+# that unused GPL/FFmpeg stack from the completed bundle; playback uses the
+# self-contained LGPL libmpv-2.dll copied above.
+bash "$root/packaging/windows/prune-gpl-media.sh" "$dist"
+
 cp "$root/LICENSE" "$dist/LICENSE.txt"
 cp "$root/THIRD-PARTY-NOTICES.txt" "$root/EULA.md" "$dist/"
 bash "$root/packaging/check-lgpl-bundle.sh" "$dist"
