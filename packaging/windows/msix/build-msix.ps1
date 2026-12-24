@@ -31,7 +31,7 @@ param(
     [Parameter(Mandatory = $true)][string]$IdentityName,
     [Parameter(Mandatory = $true)][string]$Publisher,
     [Parameter(Mandatory = $true)][string]$PublisherDisplayName,
-    [string]$Version = "0.1.3.0",
+    [string]$Version = "0.1.4.0",
     [string]$OutputDir = "build-windows",
     [string]$SignCert,
     [string]$SignCertPassword

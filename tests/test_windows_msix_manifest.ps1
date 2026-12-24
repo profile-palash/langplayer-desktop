@@ -32,7 +32,7 @@ try {
         'Name="12345Palash.LangPlayer"',
         'Publisher="CN=00000000-0000-0000-0000-000000000000"',
         "<PublisherDisplayName>Palash</PublisherDisplayName>",
-        'Version="0.1.3.0"'
+        'Version="0.1.4.0"'
     )) {
         if (-not $manifest.Contains($expected)) {
             throw "Generated manifest is missing expected value: $expected"
@@ -41,7 +41,7 @@ try {
     if ($manifest -match "__PARTNER_CENTER_") {
         throw "Generated manifest contains an unreplaced Partner Center placeholder"
     }
-    if (-not $result.Contains("LangPlayer_0.1.3.0_x64.msix")) {
+    if (-not $result.Contains("LangPlayer_0.1.4.0_x64.msix")) {
         throw "Packager did not report the expected unsigned MSIX filename"
     }
 

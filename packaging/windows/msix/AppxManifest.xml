@@ -12,7 +12,7 @@
 
   build-msix.ps1 / build-msix.sh do that substitution for you. Version is
   four-part; the Store reserves the fourth part, so it stays 0
-  (0.1.3 -> 0.1.3.0). Bump the first three parts for every Store submission.
+  (0.1.4 -> 0.1.4.0). Bump the first three parts for every Store submission.
 
   This is a Desktop Bridge (full-trust) package: the same portable folder
   packaging/windows/deploy.sh produces, wrapped in an MSIX. The Store
@@ -28,7 +28,7 @@
   <Identity
     Name="__PARTNER_CENTER_IDENTITY_NAME__"
     Publisher="__PARTNER_CENTER_PUBLISHER__"
-    Version="0.1.3.0"
+    Version="0.1.4.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
