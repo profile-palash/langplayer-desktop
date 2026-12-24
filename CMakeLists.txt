@@ -86,6 +86,7 @@ qt_add_qml_module(langplayer_core
     src/subtitles.cpp src/subtitles.h
     src/translation.cpp src/translation.h
     src/updatechecker.cpp src/updatechecker.h
+    src/accountservice.cpp src/accountservice.h
   QML_FILES ${langplayer_qml}
   RESOURCES
     resources/langplayer.svg
@@ -99,40 +100,7 @@ target_link_libraries(langplayer_core PUBLIC
   Mpv::Mpv ZLIB::ZLIB whisper)
 target_compile_definitions(langplayer_core PUBLIC LANGPLAYER_VERSION="${PROJECT_VERSION}")
 
-# Google Drive backup sign-in needs LangPlayer's Desktop OAuth client secret. It is not kept in the
-# source: it comes from -DLANGPLAYER_GOOGLE_CLIENT_SECRET=..., the environment variable of the same
-# name, or an untracked file (.google-client-secret in the source tree, used by some package builds,
-# or ~/.config/langplayer-build/google-client-secret for local builds). Builds without it still work,
-# but Google sign-in for backups cannot finish.
-set(LANGPLAYER_GOOGLE_CLIENT_SECRET "" CACHE STRING "Google Desktop OAuth client secret compiled into LangPlayer")
-option(LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET
-  "Fail the build when no Google client secret is provided (release packaging)" OFF)
-set(_lp_google_secret "${LANGPLAYER_GOOGLE_CLIENT_SECRET}")
-if(_lp_google_secret STREQUAL "" AND DEFINED ENV{LANGPLAYER_GOOGLE_CLIENT_SECRET})
-  set(_lp_google_secret "$ENV{LANGPLAYER_GOOGLE_CLIENT_SECRET}")
-endif()
-foreach(_lp_secret_file
-    "${CMAKE_CURRENT_SOURCE_DIR}/.google-client-secret"
-    "$ENV{HOME}/.config/langplayer-build/google-client-secret")
-  if(_lp_google_secret STREQUAL "" AND EXISTS "${_lp_secret_file}")
-    file(READ "${_lp_secret_file}" _lp_google_secret)
-  endif()
-endforeach()
-string(STRIP "${_lp_google_secret}" _lp_google_secret)
-if(NOT _lp_google_secret STREQUAL "")
-  if(NOT _lp_google_secret MATCHES "^[A-Za-z0-9_-]+$")
-    message(FATAL_ERROR "LANGPLAYER_GOOGLE_CLIENT_SECRET contains unexpected characters")
-  endif()
-  target_compile_definitions(langplayer_core PRIVATE LANGPLAYER_GOOGLE_CLIENT_SECRET=${_lp_google_secret})
-  message(STATUS "Google client secret: compiled in")
-elseif(LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET)
-  message(FATAL_ERROR
-    "LANGPLAYER_GOOGLE_CLIENT_SECRET is not set, but this is a release packaging build. "
-    "Set it (or LANGPLAYER_ALLOW_NO_GOOGLE_SECRET=1 in the packaging script) before building.")
-else()
-  message(STATUS "Google client secret: not provided; Google backup sign-in will not work")
-endif()
-unset(_lp_google_secret)
+# Google client secret lives on the LangPlayer server, never in the app binary.
 if(MSVC)
   target_compile_options(langplayer_core PUBLIC /W4 /utf-8)
 else()

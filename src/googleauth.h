@@ -33,7 +33,7 @@ bool parseClientJson(const QByteArray &json, QString *clientId, QString *clientS
 //   openid, email, https://www.googleapis.com/auth/drive.appdata
 //
 // The OAuth client is LangPlayer's own Desktop client. Its ID is built into googleauth.cpp;
-// its secret is compiled in from a build-time value (LANGPLAYER_GOOGLE_CLIENT_SECRET).
+// its secret lives on the LangPlayer server, never in the app.
 // Neither is a setting, and neither is written to the settings file.
 class GoogleAuth : public QObject
 {

@@ -11,7 +11,7 @@
 #         dist/langplayer-<version>-1-x86_64.pkg.tar.zst
 # Dependency names are written per distribution below; the binary itself links
 # Qt 6 / libmpv from the build system, so build on the oldest release you support.
-# Google secret: LANGPLAYER_GOOGLE_CLIENT_SECRET env when set (release builds).
+# Google secret lives on the server, never in packages.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 dist="$root/dist"; mkdir -p "$dist"
@@ -28,7 +28,6 @@ if [ -z "$stage" ]; then
   generator=(); command -v ninja >/dev/null && generator=(-G Ninja)
   cmake -S "$root" -B "$work/build" "${generator[@]}" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr -DLANGPLAYER_BUILD_TESTS=OFF \
-    -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="${LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET:-OFF}"
   cmake --build "$work/build"
   rm -rf "$stage"; DESTDIR="$stage" cmake --install "$work/build"
 fi

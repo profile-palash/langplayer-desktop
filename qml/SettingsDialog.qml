@@ -1013,6 +1013,27 @@ Dialog {
         AboutLink { label: qsTr("Report a problem"); url: "https://profile-palash.github.io/LangPlayer/feedback.html" }
         AboutLink { label: qsTr("GitHub issues"); url: "https://github.com/profile-palash/LangPlayer/issues" }
 
+        SectionTitle { text: qsTr("LangPlayer account") }
+        Hint { text: AccountService.signedIn
+            ? (AccountService.premium ? qsTr("Premium until %1").arg(AccountService.premiumUntil.slice(0,10))
+                                      : qsTr("Free account: %1").arg(AccountService.email))
+            : qsTr("Sign in to use premium features and coupon codes. The free app works without an account.") }
+        Button { visible: !AccountService.signedIn; text: qsTr("Sign in with Google"); onClicked: GoogleAuth.signIn() }
+        RowLayout {
+            visible: AccountService.signedIn; spacing: 12
+            TextField { id: couponCode; Layout.fillWidth: true; placeholderText: qsTr("Coupon code") }
+            Button { text: qsTr("Redeem"); enabled: !AccountService.busy; onClicked: AccountService.redeem(couponCode.text) }
+            Button { text: qsTr("Sign out"); onClicked: AccountService.signOut() }
+        }
+        RowLayout {
+            visible: AccountService.signedIn && !AccountService.premium; spacing: 12
+            Button { text: qsTr("Subscribe 1 month"); onClicked: AccountService.checkout("1mo") }
+            Button { text: qsTr("Subscribe 1 year"); onClicked: AccountService.checkout("1yr") }
+            Button { text: qsTr("Refresh"); onClicked: AccountService.refresh() }
+        }
+        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; visible: AccountService.status.length > 0
+                text: AccountService.status; color: AccountService.premium ? Theme.cyan : Theme.muted }
+
         SectionTitle { text: qsTr("Credits") }
         Label {
             Layout.fillWidth: true
