@@ -987,6 +987,27 @@ Dialog {
         }
         Hint { text: qsTr("A video player for learning languages: click any subtitle word to look it up, save it, and practise it later.") }
 
+        RowLayout {
+            spacing: 12
+            Button {
+                text: UpdateChecker.checking ? qsTr("Checking…") : qsTr("Check for updates")
+                enabled: !UpdateChecker.checking
+                onClicked: UpdateChecker.check()
+            }
+            Button {
+                text: qsTr("Download")
+                visible: UpdateChecker.updateAvailable
+                onClicked: Qt.openUrlExternally(UpdateChecker.downloadUrl)
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            visible: UpdateChecker.status.length > 0
+            text: UpdateChecker.status
+            color: UpdateChecker.updateAvailable ? Theme.cyan : Theme.muted
+        }
+
         AboutLink { label: qsTr("Homepage"); url: "https://profile-palash.github.io/LangPlayer/" }
         AboutLink { label: qsTr("User guide"); url: "https://profile-palash.github.io/LangPlayer/guide.html" }
         AboutLink { label: qsTr("Report a problem"); url: "https://profile-palash.github.io/LangPlayer/feedback.html" }

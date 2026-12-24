@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Check for updates in Settings → About: LangPlayer tells you when a newer version
+  is available and opens the download page. Nothing is downloaded automatically.
+
+### Fixed
+
+- The .deb package now depends on the QtQuick Dialogs and Shapes QML modules, so
+  LangPlayer starts on a clean Debian/Ubuntu install.
+
 ## [0.1.3] - 2026-12-24
 
 ### Added
