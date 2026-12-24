@@ -66,7 +66,9 @@ unaffected.
 
 ## Licences in the bundle
 
-The MSIX contains the same DLLs as the portable zip (Qt, libmpv/FFmpeg from
-MSYS2, …). See the licence section in
-`docs/PACKAGING.md` — the MSYS2 libmpv/FFmpeg builds are GPL, so the
-corresponding source must be offered for as long as those builds ship.
+The MSIX contains the same DLLs as the portable zip: Qt from MSYS2 plus the
+pinned LGPL `libmpv-2.dll` from media-kit (fetched by
+`packaging/windows/fetch-libmpv-lgpl.sh`), never the MSYS2 GPL
+libmpv/FFmpeg. `packaging/check-lgpl-bundle.sh` runs during packaging and
+fails if x264/x265/dvdnav or MSYS2 FFmpeg DLLs are present. See the licence
+section in `docs/PACKAGING.md`.
