@@ -615,9 +615,7 @@ QVariantList Session::audioOptions() const
         // Plugin audio tracks are separate streams; ids are negative so
         // they cannot collide with mpv track ids (ASR uses 0 = current).
         for (int i = 0; i < m_pluginAudios.size(); ++i)
-            out << QVariantMap{{"id", -1 - i},
-                               {"label", m_pluginAudios[i].label},
-                               {"active", i == m_pluginAudioIndex}};
+            out << QVariantMap{{"id", -1 - i}, {"label", m_pluginAudios[i].label}, {"active", i == m_pluginAudioIndex}};
         return out;
     }
     const int current = m_player ? m_player->audioId() : 0;
@@ -688,9 +686,9 @@ void Session::fetchPluginSubtitle(int index)
         if (m_pendingPluginSub == index)
             m_pendingPluginSub = -1;
         const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
-        CueList cues = bytes.isEmpty()
-                           ? CueList()
-                           : Subtitles::parse(Subtitles::decode(bytes), m_pluginSubs[index].label + QStringLiteral(".srt"));
+        CueList cues = bytes.isEmpty() ? CueList()
+                                       : Subtitles::parse(Subtitles::decode(bytes),
+                                                          m_pluginSubs[index].label + QStringLiteral(".srt"));
         if (cues.isEmpty()) {
             emit tracksChanged();
             emit osd(tr("Couldn't load those subtitles"));
@@ -764,10 +762,10 @@ void Session::selectAudio(int trackId)
         emit osd(tr("Audio: %1").arg(m_pluginAudios[index].label));
         if (!m_pluginVideoUrl.isEmpty()) {
             m_loaded = false;
-            QVariantMap loadOptions{{QStringLiteral("start"), QString::number(m_player->position(), 'f', 3)},
-                                    {QStringLiteral("pause"),
-                                     m_player->paused() ? QStringLiteral("yes") : QStringLiteral("no")},
-                                    {QStringLiteral("audio-file"), m_pluginAudioUrl}};
+            QVariantMap loadOptions{
+                {QStringLiteral("start"), QString::number(m_player->position(), 'f', 3)},
+                {QStringLiteral("pause"), m_player->paused() ? QStringLiteral("yes") : QStringLiteral("no")},
+                {QStringLiteral("audio-file"), m_pluginAudioUrl}};
             m_player->loadFile(m_pluginVideoUrl, loadOptions);
         }
         return;
@@ -892,9 +890,9 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
         // Asking the plugin can fail transiently too (its helper hit a network
         // error or a refused request); retry those, but not errors a retry
         // cannot fix, like a missing helper the user must install.
-        static const QStringList permanent = {QStringLiteral("install"), QStringLiteral("not supported"),
-                                              QStringLiteral("private"), QStringLiteral("sign in"),
-                                              QStringLiteral("age"),     QStringLiteral("removed"),
+        static const QStringList permanent = {QStringLiteral("install"),    QStringLiteral("not supported"),
+                                              QStringLiteral("private"),    QStringLiteral("sign in"),
+                                              QStringLiteral("age"),        QStringLiteral("removed"),
                                               QStringLiteral("unavailable")};
         bool retryable = true;
         for (const QString &word : permanent) {
