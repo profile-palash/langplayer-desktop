@@ -17,7 +17,10 @@ ToolBar {
     signal openRequested()
     signal cycleLayoutRequested()
     signal settingsRequested()
+    signal historyRequested()
     signal learningRequested()
+    property bool learningOpen: false
+    signal practiceRequested(bool practice)
     signal translateRequested()
     signal shortcutsRequested()
 
@@ -56,71 +59,58 @@ ToolBar {
         }
 
         Item { Layout.fillWidth: true }
-        RowLayout {
-            spacing: 2
-            opacity: bar.controlsOpacity
-
-            Label {
-                text: qsTr("Study")
-                color: Theme.muted
-                font.pixelSize: 11
-                opacity: bar.watching ? 0.85 : 1
-            }
-            PlainComboBox {
-                id: studyCombo
-                focusPolicy: Qt.NoFocus
-                implicitWidth: 118
-                implicitHeight: 28
-                model: Settings.languages
-                textRole: "name"
-                valueRole: "code"
-                Component.onCompleted: currentIndex = indexOfValue(Settings.studyLang)
-                onActivated: Settings.studyLang = currentValue
-                Connections {
-                    target: Settings
-                    function onStudyLangChanged() { studyCombo.currentIndex = studyCombo.indexOfValue(Settings.studyLang) }
-                }
-            }
-
-            Label {
-                text: qsTr("Native")
-                color: Theme.muted
-                font.pixelSize: 11
-                Layout.leftMargin: 6
-                opacity: bar.watching ? 0.85 : 1
-            }
-            PlainComboBox {
-                id: nativeCombo
-                focusPolicy: Qt.NoFocus
-                implicitWidth: 118
-                implicitHeight: 28
-                model: Settings.languages
-                textRole: "name"
-                valueRole: "code"
-                Component.onCompleted: currentIndex = indexOfValue(Settings.nativeLang)
-                onActivated: Settings.nativeLang = currentValue
-                Connections {
-                    target: Settings
-                    function onNativeLangChanged() { nativeCombo.currentIndex = nativeCombo.indexOfValue(Settings.nativeLang) }
-                }
-            }
-
-            IconButton {
-                iconName: "translate"
-                active: bar.session.translateEnabled
-                tip: qsTr("Show a translation under each subtitle (T)")
-                onClicked: bar.translateRequested()
-            }
-        }
         Item { Layout.fillWidth: true }
         RowLayout {
             spacing: 2
             opacity: bar.controlsOpacity
+            // Translate on/off, right beside the layout switcher.
+            RowLayout {
+                spacing: 2
+                Label {
+                    text: qsTr("Translate")
+                    color: Theme.text
+                    font.pixelSize: 14
+                }
+                Switch {
+                    id: translateSwitch
+                    focusPolicy: Qt.NoFocus
+                    checked: bar.session ? bar.session.translateEnabled : false
+                    onClicked: bar.translateRequested()
+                    implicitWidth: 44
+                    implicitHeight: 32
+                    indicator: Rectangle {
+                        anchors.centerIn: parent
+                        width: 38
+                        height: 22
+                        radius: 11
+                        color: translateSwitch.checked ? Theme.text : Theme.glassStrong
+                        Rectangle {
+                            width: 16
+                            height: 16
+                            radius: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: translateSwitch.checked ? parent.width - width - 3 : 3
+                            color: translateSwitch.checked ? Theme.bg : Theme.muted
+                            Behavior on x { NumberAnimation { duration: 120 } }
+                        }
+                    }
+                    contentItem: Item {}
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Translation on/off (T)")
+                    ToolTip.delay: 600
+                }
+            }
             IconButton {
                 iconName: "layout"
                 text: Settings.layout === "clean" ? qsTr("Clean") : Settings.layout === "study" ? qsTr("Study") : qsTr("Cinema")
                 tip: qsTr("Switch layout: Clean, Study, Cinema (L)")
                 onClicked: bar.cycleLayoutRequested()
+            }
+            IconButton {
+                iconName: "schedule"
+                tip: qsTr("Watch history (H)")
+                onClicked: bar.historyRequested()
             }
             IconButton {
                 iconName: "keyboard"
@@ -131,6 +121,47 @@ ToolBar {
                 iconName: "settings"
                 tip: qsTr("Settings (Ctrl+,)")
                 onClicked: bar.settingsRequested()
+            }
+        }
+    }
+
+    // Play / Practice switcher, centred in the header bar on every page.
+    Rectangle {
+        anchors.centerIn: parent
+        width: tabRow.implicitWidth + 8
+        height: 36
+        radius: 18
+        color: Theme.glass
+        Row {
+            id: tabRow
+            anchors.centerIn: parent
+            spacing: 4
+            Repeater {
+                model: [{ name: qsTr("Play"), practice: false },
+                        { name: qsTr("Practice"), practice: true }]
+                delegate: AbstractButton {
+                    id: mainTab
+                    required property var modelData
+                    readonly property bool selected: bar.learningOpen === modelData.practice
+                    focusPolicy: Qt.NoFocus
+                    implicitWidth: 118
+                    implicitHeight: 28
+                    onClicked: bar.practiceRequested(modelData.practice)
+                    background: Rectangle {
+                        radius: 14
+                        color: mainTab.selected ? Theme.glassStrong
+                               : mainTab.hovered ? Theme.hoverWash : "transparent"
+                    }
+                    contentItem: Label {
+                        text: mainTab.modelData.name
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: mainTab.selected ? Theme.text : Theme.muted
+                        font.pixelSize: 14
+                        font.bold: mainTab.selected
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                }
             }
         }
     }

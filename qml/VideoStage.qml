@@ -123,7 +123,8 @@ Item {
                 anchors.centerIn: parent
                 width: Math.min(implicitWidth, overlay.width - 24)
                 text: stage.session.activeTranslation
-                color: Theme.amber
+                color: Theme.translationOverlay
+                font.bold: true
                 font.pixelSize: Math.round(Math.max(16, stage.height * 0.03) * Settings.subtitleScale)
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter

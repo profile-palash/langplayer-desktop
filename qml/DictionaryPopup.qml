@@ -188,14 +188,14 @@ Popup {
                 anchors.fill: parent
                 anchors.margins: 7
                 spacing: 8
-                Icon { name: "translate"; size: 16; color: Theme.amber }
+                Icon { name: "translate"; size: 16; color: Theme.translation }
                 Label {
                     Layout.fillWidth: true
                     text: !popup.lookup ? ""
                           : popup.lookup.translating ? qsTr("Translating…")
                           : popup.lookup.translation.length > 0 ? popup.lookup.translation
                           : qsTr("No translation")
-                    color: Theme.amber
+                    color: Theme.translation
                     font.pixelSize: 16
                     wrapMode: Text.Wrap
                 }
