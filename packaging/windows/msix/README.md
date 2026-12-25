@@ -11,7 +11,7 @@ assets. Nothing in the app changes; it runs full-trust
 - `AppxManifest.xml` — manifest template. The three
   `__PARTNER_CENTER_…__` placeholders are replaced at packaging time with the
   exact identity Partner Center assigns (see below). Version is four-part
-  with a trailing `0` (`0.1.5.0`); the Store reserves the fourth part.
+  with a trailing `0` (`0.1.6.0`); the Store reserves the fourth part.
 - `generate-assets.py` — makes every tile/logo PNG in `assets/` from
   `resources/langplayer.png` (needs Pillow). Run it once and commit the
   PNGs, or let the packaging scripts run it.
@@ -42,7 +42,7 @@ assets. Nothing in the app changes; it runs full-trust
   -IdentityName "<Package/Identity/Name>" `
   -Publisher "<Package/Identity/Publisher>" `
   -PublisherDisplayName "<Package/Properties/PublisherDisplayName>"
-# -> build-windows\LangPlayer_0.1.5.0_x64.msix
+# -> build-windows\LangPlayer_0.1.6.0_x64.msix
 ```
 
 **Upload the `.msix` unsigned.** Microsoft re-signs Store packages; you do
@@ -60,7 +60,7 @@ user profile, so it cannot run in an app container.
 ## Updates
 
 Bump the version in `CMakeLists.txt` as usual, pass the matching four-part
-version (`-Version 0.1.5.0`), build a new package, and start a new
+version (`-Version 0.1.6.0`), build a new package, and start a new
 submission. The Store delivers the update; the zip/installer channels are
 unaffected.
 
