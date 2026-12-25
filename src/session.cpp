@@ -167,6 +167,15 @@ void Session::setPlayer(MpvItem *player)
         connect(player, &MpvItem::loadFailed, this, &Session::onLoadFailed);
         connect(player, &MpvItem::fileLoaded, this, [this] {
             m_loaded = true;
+            m_everLoaded = true;
+            // Record the play now that it really started, not only when the
+            // link/file was opened: a stream that drops later must not lose
+            // its history entry.
+            if (m_hasMedia && !m_location.isEmpty()) {
+                AppSettings::instance()->addRecent(m_location);
+                if (m_plugin)
+                    AppSettings::instance()->setRecentSource(m_location, m_plugin->name);
+            }
             // Title is only trustworthy for this file once it has loaded (mpv may still
             // report the previous file's title while the new one opens).
             applyMediaTitle(m_player->mediaTitle());
@@ -353,6 +362,7 @@ void Session::close()
     const bool had = m_hasMedia;
     m_hasMedia = false;
     m_loaded = false;
+    m_everLoaded = false;
     m_mediaName.clear();
     m_location.clear();
     if (had) {
@@ -377,7 +387,9 @@ void Session::onLoadFailed(const QString &message)
     if (!m_loaded) {
         const QString name = m_mediaName;
         // A file/link that never opened should not take a history slot from ones that did.
-        AppSettings::instance()->removeRecent(m_location);
+        // One that did play keeps its entry even if the stream later drops for good.
+        if (!m_everLoaded)
+            AppSettings::instance()->removeRecent(m_location);
         close();
         setError(tr("Couldn't open %1: %2").arg(name, reason));
     } else {
@@ -676,9 +688,9 @@ void Session::fetchPluginSubtitle(int index)
         if (m_pendingPluginSub == index)
             m_pendingPluginSub = -1;
         const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
-        CueList cues;
-        if (!bytes.isEmpty())
-            cues = Subtitles::parse(Subtitles::decode(bytes), m_pluginSubs[index].label + QStringLiteral(".srt"));
+        CueList cues = bytes.isEmpty()
+                           ? CueList()
+                           : Subtitles::parse(Subtitles::decode(bytes), m_pluginSubs[index].label + QStringLiteral(".srt"));
         if (cues.isEmpty()) {
             emit tracksChanged();
             emit osd(tr("Couldn't load those subtitles"));
@@ -892,7 +904,8 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
         if (retryable && schedulePluginRetry())
             return;
         const QString name = m_mediaName;
-        AppSettings::instance()->removeRecent(m_location);
+        if (!m_everLoaded)
+            AppSettings::instance()->removeRecent(m_location);
         close();
         setError(error.isEmpty() ? tr("Couldn't open %1").arg(name) : error);
         return;
@@ -950,7 +963,8 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
         if (schedulePluginRetry())
             return;
         const QString name = m_mediaName;
-        AppSettings::instance()->removeRecent(m_location);
+        if (!m_everLoaded)
+            AppSettings::instance()->removeRecent(m_location);
         close();
         setError(tr("Couldn't open %1").arg(name));
         return;

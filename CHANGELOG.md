@@ -13,6 +13,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Settings dropdowns with plain text options (such as Video → Hardware
+  decoding and Default video quality) show their options again instead of
+  blank rows.
+- Watch history now keeps the newest 200 entries in a database (like the
+  word list) instead of the settings file, recording the link or file you
+  opened with its file name, or the video title for source-plugin videos.
+  Older entries are removed as new ones arrive, and a video that played
+  keeps its history entry even if its stream later drops.
 - Videos from source plugins recover when the stream drops: the app asks
   the plugin for fresh stream URLs and resumes where playback stopped
   (twice, with a short pause), instead of ending with an error. Brief

@@ -45,6 +45,7 @@ ComboBox {
     }
     delegate: ItemDelegate {
         required property var model
+        required property var modelData
         required property int index
         width: control.width - 8
         height: 32

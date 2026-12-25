@@ -247,6 +247,7 @@ private:
 
     bool m_hasMedia = false;
     bool m_loaded = false;
+    bool m_everLoaded = false; // this open actually played; its history entry stays
     QString m_mediaName;
     QString m_location;
     bool m_locationIsUrl = false;

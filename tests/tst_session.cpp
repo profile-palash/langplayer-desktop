@@ -275,6 +275,29 @@ private slots:
         QVERIFY(settings->recent().isEmpty());
     }
 
+    void historyKeepsNewest200()
+    {
+        AppSettings *settings = AppSettings::instance();
+        settings->clearRecent();
+        for (int i = 0; i < 205; ++i)
+            settings->addRecent(QStringLiteral("https://example.com/movie-%1.mp4").arg(i));
+        const QStringList recent = settings->recent();
+        QCOMPARE(recent.size(), 200);
+        QCOMPARE(recent.first(), QStringLiteral("https://example.com/movie-204.mp4"));
+        QCOMPARE(recent.last(), QStringLiteral("https://example.com/movie-5.mp4"));
+        QVERIFY(!recent.contains(QStringLiteral("https://example.com/movie-4.mp4")));
+        // Web files are recorded by file name; a reported title must not replace it.
+        QCOMPARE(settings->recentLabel(recent.first()), QStringLiteral("movie-204.mp4"));
+        settings->setRecentTitle(recent.first(), QStringLiteral("Some Title"));
+        QCOMPARE(settings->recentLabel(recent.first()), QStringLiteral("movie-204.mp4"));
+        // Replaying an older entry moves it back to the front.
+        settings->addRecent(QStringLiteral("https://example.com/movie-5.mp4"));
+        QCOMPARE(settings->recent().first(), QStringLiteral("https://example.com/movie-5.mp4"));
+        QCOMPARE(settings->recent().size(), 200);
+        settings->clearRecent();
+        QVERIFY(settings->recent().isEmpty());
+    }
+
     void closeResets()
     {
         Session s;

@@ -219,7 +219,7 @@ private:
     QJsonArray aiList() const;
     void setAiList(const QJsonArray &list);
 
-    QSettings m_settings;
+    mutable QSettings m_settings; // history migration runs from const getters
     int m_aiApisRevision = 0;
     QStringList m_contextModelChoices;
     QString m_contextModelsError;
