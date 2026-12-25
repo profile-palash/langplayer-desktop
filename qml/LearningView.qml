@@ -1890,6 +1890,12 @@ Item {
                     x: Math.max(0, (detailFlick.width - width) / 2)
                     spacing: 14
 
+                    PillButton {
+                        text: qsTr("← Back")
+                        fill: Theme.glass
+                        Layout.alignment: Qt.AlignLeft
+                        onClicked: view.page = "main"
+                    }
                     RowLayout {
                         Layout.fillWidth: true
                         Label {
