@@ -16,6 +16,7 @@ Q_OBJECT QML_NAMED_ELEMENT(DictionaryPacks) QML_SINGLETON Q_PROPERTY(QVariantLis
         Q_PROPERTY(bool busy READ busy NOTIFY statusChanged) public : struct Pack {
         QString id, name, language, version, author, source, license, attribution, updateUrl, dir;
         int entryCount = 0;
+        bool enabled = true;
     };
     struct Entry {
         QString partOfSpeech;
@@ -37,6 +38,7 @@ Q_OBJECT QML_NAMED_ELEMENT(DictionaryPacks) QML_SINGLETON Q_PROPERTY(QVariantLis
     Q_INVOKABLE QString meaning(const QString &word, const QString &lang) const;
     Q_INVOKABLE bool installFromFile(const QUrl &url);
     Q_INVOKABLE void removePack(const QString &id);
+    Q_INVOKABLE void setEnabled(const QString &id, bool enabled);
     Q_INVOKABLE void checkUpdate(const QString &id);
     Q_INVOKABLE void installFromLatestUrl(const QString &url);
     static QString packsDir();
@@ -47,7 +49,8 @@ signals:
 
 private:
     void setStatus(const QString &text, bool busy = false);
-    bool installPackage(const QByteArray &zip, const QString &sha, QString *error);
+    bool installPackage(const QByteArray &zip, const QString &sha, QString *error,
+                        const QString &updateUrl = {});
     QList<Pack> m_packs;
     QString m_status;
     bool m_busy = false;

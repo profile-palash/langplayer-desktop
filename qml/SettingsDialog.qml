@@ -427,6 +427,7 @@ Dialog {
                         Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12; text: packRow.modelData.language + " · " + packRow.modelData.entryCount + qsTr(" words · ") + packRow.modelData.license }
                         Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12; text: packRow.modelData.attribution }
                     }
+                    Switch { checked: packRow.modelData.enabled; focusPolicy: Qt.NoFocus; onToggled: DictionaryPacks.setEnabled(packRow.modelData.id, checked) }
                     Button { text: qsTr("Update"); flat: true; focusPolicy: Qt.NoFocus; visible: packRow.modelData.canUpdate; enabled: !DictionaryPacks.busy; onClicked: DictionaryPacks.checkUpdate(packRow.modelData.id) }
                     Button { text: qsTr("Remove"); flat: true; focusPolicy: Qt.NoFocus; enabled: !DictionaryPacks.busy; onClicked: DictionaryPacks.removePack(packRow.modelData.id) }
                 }
@@ -1139,7 +1140,7 @@ Dialog {
             return Plugins.plugins.find(pl => pl.id === e.id) || null
         }
         function installedPack(e) {
-            return DictionaryPacks.packs.find(pack => pack.id === e.id) || null
+            return DictionaryPacks.packs.find(pack => pack.id === e.id || pack.language === e.id) || null
         }
         readonly property var otherPlugins: Plugins.plugins.filter(pl =>
             !Plugins.registry.some(e => e.id === pl.id))
@@ -1203,10 +1204,14 @@ Dialog {
                 }
                 // Controls in line with the add-on they belong to.
                 Switch {
-                    visible: addonRow.plugin !== null
-                    checked: addonRow.plugin ? addonRow.plugin.enabled : false
+                    visible: addonRow.done
+                    checked: addonRow.plugin ? addonRow.plugin.enabled
+                             : (addonRow.pack ? addonRow.pack.enabled : false)
                     focusPolicy: Qt.NoFocus
-                    onToggled: if (addonRow.plugin) Plugins.setEnabled(addonRow.plugin.id, checked)
+                    onToggled: {
+                        if (addonRow.plugin) Plugins.setEnabled(addonRow.plugin.id, checked)
+                        else if (addonRow.pack) DictionaryPacks.setEnabled(addonRow.pack.id, checked)
+                    }
                 }
                 Button {
                     visible: !addonRow.done
@@ -1217,11 +1222,12 @@ Dialog {
                                                                 : Plugins.installFromRegistry(addonRow.modelData.key)
                 }
                 Button {
-                    visible: addonRow.done && ((addonRow.plugin && addonRow.plugin.canUpdate) || (addonRow.pack && addonRow.pack.canUpdate))
+                    visible: addonRow.done
                     text: qsTr("Update")
                     enabled: !Plugins.busy && !DictionaryPacks.busy
                     focusPolicy: Qt.NoFocus
-                    onClicked: addonRow.pack ? DictionaryPacks.checkUpdate(addonRow.pack.id)
+                    onClicked: addonRow.pack ? (addonRow.pack.canUpdate ? DictionaryPacks.checkUpdate(addonRow.pack.id)
+                                                                         : DictionaryPacks.installFromLatestUrl(addonRow.modelData.latestUrl))
                                               : Plugins.checkUpdate(addonRow.plugin.id)
                 }
                 Button {

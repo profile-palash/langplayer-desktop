@@ -13,6 +13,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Installed offline dictionaries now show their switch, Update and
+  Remove controls in Settings → Add-ons, just like other add-ons.
+  Switching a dictionary off keeps it downloaded but stops word
+  lookups using it.
+
 - The copyright line at the bottom of the player now sits in the exact
   centre of the window.
 - The word details page (opened from the Word List or Context Recall) now
