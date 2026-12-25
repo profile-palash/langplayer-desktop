@@ -25,6 +25,7 @@ ApplicationWindow {
     readonly property bool fullscreen: visibility === Window.FullScreen
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     readonly property bool playerKeys: appSession.hasMedia && !typing && !settingsDialog.opened
+                                       && !historyDialog.opened
                                        && !openSubtitlesDialog.opened && !asrDialog.opened
                                        && !signInDialog.opened && !learningOpen
     property bool subtitlesVisible: true
@@ -154,63 +155,19 @@ ApplicationWindow {
 
         TopBar {
             width: parent.width
+            learningOpen: window.learningOpen
+            onPracticeRequested: practice => window.learningOpen = practice
         session: appSession
         onHomeRequested: window.goHome()
         onOpenRequested: videoDialog.open()
         onCycleLayoutRequested: window.cycleLayout()
         onSettingsRequested: settingsDialog.open()
+        onHistoryRequested: historyDialog.open()
         onLearningRequested: window.learningOpen = !window.learningOpen
         onTranslateRequested: window.toggleTranslate()
             onShortcutsRequested: shortcuts.open()
         }
 
-        // Two main areas: Play and Practice, right under the header.
-        Item {
-            width: parent.width
-            height: 44
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: tabRow.implicitWidth + 8
-                height: 36
-                radius: 18
-                color: Theme.glass
-
-                Row {
-                    id: tabRow
-                    anchors.centerIn: parent
-                    spacing: 4
-
-                    Repeater {
-                        model: [{ name: qsTr("Play"), practice: false },
-                                { name: qsTr("Practice"), practice: true }]
-                        delegate: AbstractButton {
-                            id: mainTab
-                            required property var modelData
-                            readonly property bool selected: window.learningOpen === modelData.practice
-                            focusPolicy: Qt.NoFocus
-                            implicitWidth: 118
-                            implicitHeight: 28
-                            onClicked: window.learningOpen = modelData.practice
-                            background: Rectangle {
-                                radius: 14
-                                color: mainTab.selected ? Theme.glassStrong
-                                       : mainTab.hovered ? Theme.hoverWash : "transparent"
-                            }
-                            contentItem: Label {
-                                text: mainTab.modelData.name
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                color: mainTab.selected ? Theme.text : Theme.muted
-                                font.pixelSize: 14
-                                font.bold: mainTab.selected
-                            }
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     HomeView {
@@ -286,6 +243,11 @@ ApplicationWindow {
         session: appSession
         onShortcutsRequested: shortcuts.open()
         onSignInRequested: (purpose, key) => signInDialog.ask(purpose, key)
+    }
+
+    HistoryDialog {
+        id: historyDialog
+        session: appSession
     }
 
     SignInDialog {
@@ -415,7 +377,7 @@ ApplicationWindow {
     Shortcut { sequence: "L"; enabled: window.playerKeys; onActivated: window.cycleLayout() }
     Shortcut {
         sequence: "Escape"
-        enabled: window.fullscreen && !dictionary.opened && !settingsDialog.opened && !shortcuts.opened
+        enabled: window.fullscreen && !dictionary.opened && !settingsDialog.opened && !historyDialog.opened && !shortcuts.opened
                  && !openSubtitlesDialog.opened && !asrDialog.opened && !signInDialog.opened
                  && !window.learningOpen
         onActivated: window.showNormal()
@@ -428,6 +390,12 @@ ApplicationWindow {
         onActivated: window.goHome()
     }
     Shortcut { sequence: "Ctrl+,"; context: Qt.ApplicationShortcut; onActivated: settingsDialog.open() }
+    Shortcut {
+        sequence: "H"
+        context: Qt.ApplicationShortcut
+        enabled: !window.typing || historyDialog.opened
+        onActivated: historyDialog.opened ? historyDialog.close() : historyDialog.open()
+    }
     Shortcut { sequences: ["?", "F1"]; enabled: !window.typing; onActivated: shortcuts.open() }
     Shortcut { sequence: "Ctrl+Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
 }

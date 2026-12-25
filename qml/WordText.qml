@@ -29,10 +29,28 @@ Text {
             textHoverChanged(pauseHover)
         }
     }
-    ToolTip.visible: hoverMeaning.length > 0
-    ToolTip.text: hoverMeaning
-    ToolTip.delay: 0
-    ToolTip.timeout: -1
+    ToolTip {
+        id: hoverTip
+        visible: root.hoverMeaning.length > 0
+        text: root.hoverMeaning
+        delay: 0
+        timeout: -1
+        padding: 10
+        font.pixelSize: 15
+        contentItem: Label {
+            text: hoverTip.text
+            color: Theme.tooltipText
+            font: hoverTip.font
+            wrapMode: Text.Wrap
+            width: Math.min(implicitWidth, 340)
+        }
+        background: Rectangle {
+            color: Theme.tooltipBg
+            radius: 10
+            border.width: 1
+            border.color: Theme.tooltipText
+        }
+    }
 
     property bool overText: false
     property string hoverMeaning: ""

@@ -89,12 +89,19 @@ Item {
                 visible: !view.cinema
                 spacing: 12
                 Label {
-                    Layout.fillWidth: true
+                    Layout.preferredWidth: Math.max(180, view.width * 0.32)
                     text: view.session.subtitleStatus
                     color: Theme.muted
                     font.pixelSize: 12
                     elide: Text.ElideRight
                 }
+                Item { Layout.fillWidth: true }
+                Label {
+                    text: qsTr("© %1 LangPlayer. Md Palash Hossain.").arg(new Date().getFullYear())
+                    color: Theme.muted
+                    font.pixelSize: 12
+                }
+                Item { Layout.fillWidth: true }
                 Label {
                     text: stage.player.hwdecCurrent.length > 0 && stage.player.hwdecCurrent !== "no"
                           ? qsTr("hw: %1").arg(stage.player.hwdecCurrent) : qsTr("hw: off")

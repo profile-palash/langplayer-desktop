@@ -407,7 +407,7 @@ void AppSettings::setLastBackupFileId(const QString &v)
 
 QStringList AppSettings::recent() const
 {
-    return m_settings.value("recent").toStringList().mid(0, 5);
+    return m_settings.value("recent").toStringList().mid(0, 50);
 }
 // clang-format on
 
@@ -436,7 +436,7 @@ void AppSettings::addRecent(const QString &location, const QString &title)
     QStringList list = m_settings.value("recent").toStringList();
     list.removeAll(location);
     list.prepend(location);
-    while (list.size() > 5)
+    while (list.size() > 50)
         list.removeLast();
     m_settings.setValue("recent", list);
     QVariantMap titles = recentTitles(m_settings);

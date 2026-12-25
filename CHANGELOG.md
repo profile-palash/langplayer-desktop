@@ -5,6 +5,30 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Watch history popup (H key or the clock icon in the header) with search;
+  history now keeps up to 50 entries. Continue watching left the home screen.
+- Translate on/off switch in the header, beside the layout switcher.
+
+### Changed
+
+- Play/Practice switcher moved to the centre of the header bar on every
+  screen; Study/Native languages moved into Settings, with the translation
+  toggle beside them. The start-screen hero block was removed.
+- Settings gained a left quick-navigation column of headings; add-on controls
+  (enable, update, remove) now sit in line with each installed add-on,
+  including dictionary packs, and Install from a file sits beside the
+  add-on search bar.
+- Translation text is bold and high-contrast in light and dark themes, the
+  hover-dictionary tooltip uses inverse colours, and the copyright line now
+  also sits in the player footer.
+
+### Fixed
+
+- Match Game definition text stays inside its own box and scrolls there when
+  long. Removed the separator line between the subtitle list and the player.
+
 ## [0.1.5] - 2026-12-25
 
 ### Added

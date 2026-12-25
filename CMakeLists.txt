@@ -49,6 +49,7 @@ set(langplayer_qml
   qml/OpenSubtitlesDialog.qml
   qml/AsrDialog.qml
   qml/SettingsDialog.qml
+  qml/HistoryDialog.qml
   qml/ShortcutsOverlay.qml)
 # QML files sit at the module root (next to its qmldir), so they see each other and the singleton.
 foreach(file IN LISTS langplayer_qml)
