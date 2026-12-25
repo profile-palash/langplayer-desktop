@@ -13,6 +13,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The copyright line at the bottom of the player now sits in the exact
+  centre of the window.
 - The word details page (opened from the Word List or Context Recall) now
   has a Back button at the top, so you are no longer stuck there.
 - Match Game option cards now use the full game area instead of leaving
