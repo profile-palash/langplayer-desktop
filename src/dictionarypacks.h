@@ -49,8 +49,7 @@ signals:
 
 private:
     void setStatus(const QString &text, bool busy = false);
-    bool installPackage(const QByteArray &zip, const QString &sha, QString *error,
-                        const QString &updateUrl = {});
+    bool installPackage(const QByteArray &zip, const QString &sha, QString *error, const QString &updateUrl = {});
     QList<Pack> m_packs;
     QString m_status;
     bool m_busy = false;
