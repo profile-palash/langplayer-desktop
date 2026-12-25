@@ -71,7 +71,7 @@ $manifest = Get-Content (Join-Path $here "AppxManifest.xml") -Raw
 $manifest = $manifest.Replace("__PARTNER_CENTER_IDENTITY_NAME__", $IdentityName)
 $manifest = $manifest.Replace("__PARTNER_CENTER_PUBLISHER__", $Publisher)
 $manifest = $manifest.Replace("__PARTNER_CENTER_PUBLISHER_DISPLAY_NAME__", $PublisherDisplayName)
-$manifest = $manifest -replace 'Version="[0-9]+\.[0-9]+\.[0-9]+\.0"', ('Version="{0}"' -f $Version)
+$manifest = $manifest -replace '(?<=\s)Version="[0-9]+\.[0-9]+\.[0-9]+\.0"', ('Version="{0}"' -f $Version)
 if ($manifest -match "__PARTNER_CENTER_") { throw "Unreplaced placeholder left in manifest" }
 Set-Content (Join-Path $layout "AppxManifest.xml") $manifest -Encoding UTF8
 
