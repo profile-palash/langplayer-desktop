@@ -197,6 +197,10 @@ private:
     void applyMediaTitle(const QString &title, bool fromPlugin = false);
     // Source plugin resolution: link -> streams/subtitles/title/qualities.
     void resolveWithPlugin(int qualityHeight, double position, bool paused);
+    // Stream URLs from a plugin can expire or be refused (403) mid-playback.
+    // Re-ask the plugin for fresh URLs and resume where playback dropped.
+    // Returns false when no retry is left (or one is already pending).
+    bool schedulePluginRetry();
     void onPluginResolved(const QJsonObject &json, const QString &error, int generation, double position, bool paused);
     void queuePluginSubtitles(const QJsonArray &subtitles);
     void fetchAutoCaption(int generation);
@@ -253,6 +257,14 @@ private:
     // decode this, not the page link in m_location.
     QString m_pluginAudioUrl;
     QStringList m_pluginHeaders;
+    // Where the current plugin stream was asked to start, so a retry after a
+    // failed load resumes there instead of at 0. Retry count resets once
+    // playback has moved well past the last drop.
+    double m_pluginPosition = 0;
+    bool m_pluginPaused = false;
+    int m_pluginRetries = 0;
+    bool m_pluginRetryPending = false;
+    double m_pluginLastRetryPosition = -1e9;
 
     CueList m_cues;
     int m_activeIndex = -1;

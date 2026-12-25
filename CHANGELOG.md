@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Videos from source plugins recover when the stream drops: the app asks
+  the plugin for fresh stream URLs and resumes where playback stopped
+  (twice, with a short pause), instead of ending with an error. Brief
+  network drops reconnect in place first.
+
 ## [0.1.6] - 2026-12-25
 
 ### Added

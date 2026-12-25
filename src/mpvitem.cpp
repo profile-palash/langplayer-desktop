@@ -225,6 +225,11 @@ MpvItem::MpvItem(QQuickItem *parent)
     opt("demuxer-max-back-bytes", QByteArray::number(settings->cacheBackMiB()) + "MiB");
     opt("force-seekable", "yes");
     opt("hr-seek", "yes");
+    // Brief network drops on http(s) streams reconnect in place (same URL,
+    // range request) instead of ending playback; if the URL itself has
+    // expired, the load failure reaches Session, which re-resolves it.
+    opt("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5");
+    opt("network-timeout", "20");
     opt("sub-visibility", "no");
     opt("sid", "no");
     opt("volume", QByteArray::number(settings->volume()));

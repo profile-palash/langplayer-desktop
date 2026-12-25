@@ -246,6 +246,8 @@ void Session::open(const QString &input)
         emit subtitleStatusChanged();
         m_qualityHeight = AppSettings::instance()->defaultQualityHeight();
         emit qualityChanged();
+        m_pluginRetries = 0;
+        m_pluginLastRetryPosition = -1e9;
         resolveWithPlugin(m_qualityHeight, 0, false);
         return;
     }
@@ -307,6 +309,10 @@ void Session::close()
     m_asr.cancel();
     ++m_pluginGeneration;
     m_plugin.reset();
+    m_pluginRetries = 0;
+    m_pluginRetryPending = false;
+    m_pluginPosition = 0;
+    m_pluginPaused = false;
     m_pluginAudioUrl.clear();
     m_pluginHeaders.clear();
     if (m_player) {
@@ -356,6 +362,10 @@ void Session::close()
 
 void Session::onLoadFailed(const QString &message)
 {
+    // A plugin stream that drops (expired/refused URL, network hiccup) gets
+    // fresh URLs from the plugin and resumes, instead of ending playback.
+    if (m_plugin && schedulePluginRetry())
+        return;
     const QString detail = m_streamUri.isEmpty() ? QString() : StreamRegistry::lastError(m_streamUri);
     QString reason = detail.isEmpty() ? message : detail;
     if (reason.size() > 300)
@@ -564,6 +574,8 @@ void Session::setQuality(int height)
         return;
     m_qualityHeight = height;
     emit qualityChanged();
+    m_pluginRetries = 0;
+    m_pluginLastRetryPosition = -1e9;
     // Re-ask the plugin at the new quality; stream URLs may be short-lived.
     resolveWithPlugin(height, m_player->position(), m_player->paused());
     emit osd(height > 0 ? tr("Quality %1p").arg(height) : tr("Quality Auto"));
@@ -698,12 +710,48 @@ void Session::resolveWithPlugin(int qualityHeight, double position, bool paused)
 {
     if (!m_plugin)
         return;
+    m_pluginPosition = position;
+    m_pluginPaused = paused;
     const int generation = ++m_pluginGeneration;
-    emit osd(tr("Opening with %1…").arg(m_plugin->name));
+    emit osd(m_pluginRetries > 0 ? tr("Connection dropped. Trying again\u2026")
+                                 : tr("Opening with %1\u2026").arg(m_plugin->name));
     Plugins::instance()->resolve(*m_plugin, m_location, qualityHeight,
                                  [this, generation, position, paused](const QJsonObject &json, const QString &error) {
                                      onPluginResolved(json, error, generation, position, paused);
                                  });
+}
+
+bool Session::schedulePluginRetry()
+{
+    if (!m_plugin || !m_hasMedia || m_pluginRetryPending)
+        return false;
+    // Resume where playback actually is; before the first load that is the
+    // position the stream was asked to start at.
+    const double position = (m_loaded && m_player) ? m_player->position() : m_pluginPosition;
+    const bool paused = m_player ? m_player->paused() : m_pluginPaused;
+    // Playback moved well past the last drop: this is a new incident, so the
+    // retry budget starts over. A stream that dies at the same spot every
+    // time still stops after the budget instead of looping forever.
+    if (position > m_pluginLastRetryPosition + 30.0)
+        m_pluginRetries = 0;
+    if (m_pluginRetries >= 2)
+        return false;
+    const int delayMs = m_pluginRetries == 0 ? 1000 : 2500;
+    ++m_pluginRetries;
+    m_pluginLastRetryPosition = position;
+    m_pluginPosition = position;
+    m_pluginPaused = paused;
+    m_pluginRetryPending = true;
+    m_loaded = false;
+    emit osd(tr("Connection dropped. Trying again\u2026"));
+    const int generation = m_pluginGeneration;
+    QTimer::singleShot(delayMs, this, [this, generation] {
+        if (generation != m_pluginGeneration || !m_hasMedia || !m_plugin)
+            return;
+        m_pluginRetryPending = false;
+        resolveWithPlugin(m_qualityHeight, m_pluginPosition, m_pluginPaused);
+    });
+    return true;
 }
 
 void Session::onPluginResolved(const QJsonObject &json, const QString &error, int generation, double position,
@@ -712,6 +760,20 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
     if (generation != m_pluginGeneration || !m_hasMedia)
         return;
     if (!error.isEmpty() || json.isEmpty()) {
+        // Asking the plugin can fail transiently too (its helper hit a network
+        // error or a refused request); retry those, but not errors a retry
+        // cannot fix, like a missing helper the user must install.
+        static const QStringList permanent = {QStringLiteral("install"), QStringLiteral("not supported"),
+                                              QStringLiteral("private"), QStringLiteral("sign in"),
+                                              QStringLiteral("age"),     QStringLiteral("removed"),
+                                              QStringLiteral("unavailable")};
+        bool retryable = true;
+        for (const QString &word : permanent) {
+            if (error.contains(word, Qt::CaseInsensitive))
+                retryable = false;
+        }
+        if (retryable && schedulePluginRetry())
+            return;
         const QString name = m_mediaName;
         AppSettings::instance()->removeRecent(m_location);
         close();
@@ -761,6 +823,8 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
         }
     }
     if (videoUrl.isEmpty() && audioUrl.isEmpty()) {
+        if (schedulePluginRetry())
+            return;
         const QString name = m_mediaName;
         AppSettings::instance()->removeRecent(m_location);
         close();
