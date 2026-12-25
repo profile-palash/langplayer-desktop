@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-25
+
 ### Added
 
 - Watch history popup (H key or the clock icon in the header) with search;
@@ -28,6 +30,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - Match Game definition text stays inside its own box and scrolls there when
   long. Removed the separator line between the subtitle list and the player.
+- Google Drive backup: release and Store packages are built with the Google
+  sign-in again, so Back up now and Refresh list are enabled when signed in.
+  The build now fails if that sign-in is missing instead of shipping
+  disabled backup.
 
 ## [0.1.5] - 2026-12-25
 
@@ -187,7 +193,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.6
 [0.1.5]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.5
 [0.1.4]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.4
 [0.1.3]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.3

@@ -1,6 +1,6 @@
 # Maintainer: LangPlayer contributors <https://github.com/profile-palash/langplayer-desktop>
 pkgname=langplayer
-pkgver=0.1.5
+pkgver=0.1.6
 pkgrel=1
 pkgdesc='Language-learning video player built on mpv: clickable subtitles, transcript and translations'
 arch=('x86_64' 'aarch64')
