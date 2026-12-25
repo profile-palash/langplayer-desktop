@@ -50,6 +50,9 @@ jobs:
           MSIX_VERSION: ${{ inputs.version }}
         run: .\tests\test_windows_msix_manifest.ps1 -Version $env:MSIX_VERSION
       - name: Build portable folder
+        env:
+          LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
+          LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET: 'ON'
         run: bash packaging/windows/deploy.sh
       - name: Start the packaged Windows app
         shell: pwsh

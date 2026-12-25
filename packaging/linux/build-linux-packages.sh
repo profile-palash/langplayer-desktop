@@ -27,7 +27,8 @@ if [ -z "$stage" ]; then
   work="$root/build-linux-packages"; stage="$work/stage"
   generator=(); command -v ninja >/dev/null && generator=(-G Ninja)
   cmake -S "$root" -B "$work/build" "${generator[@]}" -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX=/usr -DLANGPLAYER_BUILD_TESTS=OFF
+    -DCMAKE_INSTALL_PREFIX=/usr -DLANGPLAYER_BUILD_TESTS=OFF \
+    -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="${LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET:-OFF}"
   cmake --build "$work/build"
   rm -rf "$stage"; DESTDIR="$stage" cmake --install "$work/build"
 fi

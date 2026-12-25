@@ -27,7 +27,9 @@ esac
 
 [ -f "$root/packaging/macos/langplayer.icns" ] || "$root/packaging/macos/make-icns.sh"
 
-cmake_args=(-DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF -DCMAKE_PREFIX_PATH="$qt"
+cmake_args=(-DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF
+  -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="${LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET:-OFF}"
+  -DCMAKE_PREFIX_PATH="$qt"
   -DCMAKE_OSX_ARCHITECTURES="$archs" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4)
 deploy_args=()
 if [ -n "${MPV_ROOT:-}" ]; then
