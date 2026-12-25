@@ -13,6 +13,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Match Game option cards now use the full game area instead of leaving
+  empty space below, the four words sit centred in their cards, and the
+  game text A-/A+ buttons change only the font size, not the layout.
 - Settings dropdowns with plain text options (such as Video → Hardware
   decoding and Default video quality) show their options again instead of
   blank rows.

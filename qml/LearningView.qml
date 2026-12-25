@@ -215,6 +215,7 @@ Item {
     }
 
     // Game text size chosen beside the language picker (Settings.gameFontScale).
+    // Font size only: A-/A+ must never change the layout or card sizes.
     function scaled(base) {
         return Math.round(base * Settings.gameFontScale)
     }
@@ -452,7 +453,7 @@ Item {
         y: view.dragY - height / 2
         z: 40
         width: Math.min(340, Math.max(170, floaterLabel.implicitWidth + 36))
-        height: Math.max(46, view.scaled(52))
+        height: 52
         radius: 8
         color: Theme.panel2
         border.color: Theme.cyan
@@ -621,7 +622,7 @@ Item {
                 visible: view.matchPage && game.roundActive
                 clip: true
                 contentWidth: width
-                contentHeight: matchCol.implicitHeight
+                contentHeight: matchCol.height
                 boundsBehavior: Flickable.StopAtBounds
                 flickableDirection: Flickable.VerticalFlick
                 interactive: !view.dragging && contentHeight > height + 1
@@ -629,6 +630,10 @@ Item {
                 GridLayout {
                     id: matchCol
                     width: matchFlick.width
+                    // Use the full game area: option cards below stretch into
+                    // the leftover space instead of leaving it empty. On a
+                    // short window the implicit height wins and it scrolls.
+                    height: Math.max(matchFlick.height, implicitHeight)
                     columns: matchFlick.width > 1020 ? 2 : 1
                     columnSpacing: 14
                     rowSpacing: 14
@@ -636,6 +641,7 @@ Item {
                     ColumnLayout {
                         id: gameSection
                         Layout.fillWidth: true
+                        Layout.fillHeight: true
                         Layout.alignment: Qt.AlignTop
                         spacing: 12
 
@@ -678,7 +684,7 @@ Item {
                                         required property var modelData
                                         required property int index
                                         Layout.fillWidth: true
-                                        implicitHeight: Math.max(64, view.scaled(78))
+                                        implicitHeight: 78
                                         readonly property bool selected: game.selectedWordId === tile.modelData.id
                                                                         || (view.dragging && view.dragId === tile.modelData.id)
                                         readonly property bool flashed: game.wrongFlash && game.wrongWordId === tile.modelData.id
@@ -706,9 +712,9 @@ Item {
                                                     id: tileWordLabel
                                                     Layout.fillWidth: true
                                                     Layout.rightMargin: tileSpeak.visible ? tileSpeak.width + 4 : 0
-                                                    horizontalAlignment: Text.AlignLeft
+                                                    horizontalAlignment: Text.AlignHCenter
                                                     verticalAlignment: Text.AlignVCenter
-                                                    Layout.preferredHeight: view.scaled(36)
+                                                    Layout.preferredHeight: 36
                                                     text: tile.modelData.text
                                                     color: Theme.text
                                                     font.pixelSize: view.scaled(23)
@@ -753,7 +759,7 @@ Item {
                                             z: 3
                                             anchors.verticalCenter: parent.verticalCenter
                                             // Right beside the word text (the word is left-aligned in its label).
-                                            x: tileWordLabel.mapToItem(tile, Math.min(tileWordLabel.implicitWidth, tileWordLabel.width), 0).x + 4
+                                            x: tileWordLabel.mapToItem(tile, (tileWordLabel.width + Math.min(tileWordLabel.implicitWidth, tileWordLabel.width)) / 2, 0).x + 4
                                         }
                                             enabled: !tile.placed
                                             preventStealing: true
@@ -807,7 +813,8 @@ Item {
                     GridLayout {
                         id: meaningGrid
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.max(264, Math.ceil(game.meanings.length / columns) * view.scaled(138))
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: Math.max(264, Math.ceil(game.meanings.length / columns) * 138)
                         columns: matchFlick.width < 560 ? 1 : 2
                         columnSpacing: 12
                         rowSpacing: 12
@@ -871,7 +878,7 @@ Item {
                                         id: placedBox
                                         visible: !slot.modelData.locked && slot.modelData.placedWordId >= 0
                                         Layout.fillWidth: true
-                                        implicitHeight: Math.max(44, view.scaled(52))
+                                        implicitHeight: 52
                                         radius: 12
                                         readonly property bool wrong: game.wrongFlash
                                                                       && game.wrongMeaningIds.indexOf(slot.modelData.id) >= 0
@@ -890,7 +897,7 @@ Item {
                                                 id: placedWordLabel
                                                 text: slot.modelData.placedWord || ""
                                                 Layout.fillWidth: true
-                                                Layout.preferredHeight: view.scaled(32)
+                                                Layout.preferredHeight: 32
                                                 verticalAlignment: Text.AlignVCenter
                                                 color: placedBox.wrong ? "#eb5757" : Theme.text
                                                 font.bold: true
@@ -967,7 +974,7 @@ Item {
                                         id: lockedBox
                                         visible: slot.modelData.locked
                                         Layout.fillWidth: true
-                                        implicitHeight: Math.max(44, view.scaled(52))
+                                        implicitHeight: 52
                                         radius: 12
                                         readonly property int wordIdx: view.wordIndex(slot.modelData.id)
                                         color: view.tileSoft(lockedBox.wordIdx)
@@ -982,7 +989,7 @@ Item {
                                             Label {
                                                 text: slot.modelData.word
                                                 Layout.fillWidth: true
-                                                Layout.preferredHeight: view.scaled(32)
+                                                Layout.preferredHeight: 32
                                                 verticalAlignment: Text.AlignVCenter
                                                 color: Theme.text
                                                 font.bold: true
@@ -1108,7 +1115,7 @@ Item {
                                 font.bold: true
                                 fontSizeMode: Text.Fit
                                 minimumPixelSize: 12
-                                Layout.preferredHeight: view.scaled(38)
+                                Layout.preferredHeight: 38
                                 verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
                             }
@@ -1223,7 +1230,7 @@ Item {
                                 verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: view.scaled(54)
+                                Layout.preferredHeight: 54
                             }
                             SpeakButton { iconSize: 22; word: game.recallCard.word || "" }
                             Item { Layout.fillWidth: true }
