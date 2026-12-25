@@ -35,6 +35,8 @@ private slots:
 
     void init()
     {
+        QCoreApplication::setApplicationName(
+            QStringLiteral("LangPlayerTestWords-%1").arg(QString::fromLatin1(QTest::currentTestFunction())));
         WordStore::instance()->closeDatabase();
         QFile::remove(AppPaths::wordsDatabasePath());
         QVERIFY(WordStore::instance()->openDatabase());
