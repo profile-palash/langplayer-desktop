@@ -12,13 +12,7 @@ Rectangle {
 
     signal wordClicked(string word, point scenePos, int cueIndex)
 
-    color: Theme.panel
-
-    Rectangle {
-        width: 1
-        height: parent.height
-        color: Theme.border
-    }
+    color: Theme.bg
 
     function follow() {
         const index = session.activeIndex
@@ -40,7 +34,7 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.leftMargin: 1
+        anchors.leftMargin: 0
         spacing: 0
 
         RowLayout {

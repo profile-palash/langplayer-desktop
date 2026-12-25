@@ -65,7 +65,8 @@ Item {
                     Layout.fillWidth: true
                     visible: panel.subtitlesVisible && panel.session.activeTranslation.length > 0
                     text: panel.session.activeTranslation
-                    color: Theme.amber
+                    color: Theme.translation
+                    font.bold: true
                     font.pixelSize: Math.round(17 * Settings.subtitleScale)
                     wrapMode: Text.Wrap
                     horizontalAlignment: Text.AlignHCenter

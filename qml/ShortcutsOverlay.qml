@@ -37,6 +37,7 @@ Popup {
             ["Ctrl+O", qsTr("Open file")],
             ["Ctrl+W", qsTr("Close video")],
             ["Ctrl+,", qsTr("Settings")],
+            ["H", qsTr("Watch history")],
             ["? / F1", qsTr("This list")],
             ["Ctrl+Q", qsTr("Quit")]
         ] }

@@ -1002,14 +1002,23 @@ Item {
                                         }
                                     }
 
-                                    Label {
+                                    Flickable {
+                                        id: defFlick
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
-                                        text: slot.modelData.text
-                                        color: Theme.text
-                                        font.pixelSize: view.scaled(17)
-                                        wrapMode: Text.Wrap
-                                        verticalAlignment: Text.AlignTop
+                                        clip: true
+                                        contentWidth: width
+                                        contentHeight: defLabel.implicitHeight
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        ScrollBar.vertical: ScrollBar { policy: defFlick.contentHeight > defFlick.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff; width: 6 }
+                                        Label {
+                                            id: defLabel
+                                            width: defFlick.width - 10
+                                            text: slot.modelData.text
+                                            color: Theme.text
+                                            font.pixelSize: view.scaled(17)
+                                            wrapMode: Text.Wrap
+                                        }
                                     }
                                 }
 

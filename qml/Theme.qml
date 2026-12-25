@@ -31,6 +31,12 @@ QtObject {
     // Liquid glass: one uniform background everywhere, translucent fills, no borders.
     readonly property color glass: dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.55)
     readonly property color glassStrong: dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.8)
+    // Eye-catching translation colour, readable on light and dark backgrounds.
+    readonly property color translation: dark ? "#ffb74d" : "#b34700"
+    readonly property color translationOverlay: "#ffcc66"
+    // Hover dictionary: inverse of the background so it always stands out.
+    readonly property color tooltipBg: dark ? "#f5f5f5" : "#1c1c1c"
+    readonly property color tooltipText: dark ? "#111111" : "#ffffff"
     readonly property int radius: 10
     readonly property string mono: Qt.platform.os === "windows" ? "Consolas"
                                   : Qt.platform.os === "osx" ? "Menlo" : "monospace"

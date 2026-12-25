@@ -53,6 +53,7 @@ Dialog {
     background: Rectangle { color: Theme.bg; radius: 12; border.color: Theme.border }
 
     readonly property var pages: [
+        { id: "languages", icon: "translate", title: qsTr("Languages"), info: qsTr("The language you study and your own language.") },
         { id: "appearance", icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, or follow your desktop.") },
         { id: "translation", icon: "translate", title: qsTr("Translation"), info: qsTr("Free translators work without sign-in.") },
         { id: "ai", icon: "spark", title: qsTr("Extra AI (optional)"), info: qsTr("Optional. Only if you have your own AI service.") },
@@ -106,8 +107,48 @@ Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             currentIndex: dialog.currentTab
+        RowLayout {
+            spacing: 0
+            // Left: quick navigation headings. Right: details and controls.
+            ColumnLayout {
+                Layout.preferredWidth: 190
+                Layout.fillHeight: true
+                Layout.leftMargin: 14
+                Layout.topMargin: 18
+                spacing: 2
+                Repeater {
+                    model: dialog.pages
+                    delegate: AbstractButton {
+                        id: navItem
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: 38
+                        focusPolicy: Qt.NoFocus
+                        onClicked: dialog.scrollToSection(modelData.id)
+                        background: Rectangle {
+                            radius: 10
+                            color: navItem.hovered ? Theme.glass : "transparent"
+                        }
+                        contentItem: RowLayout {
+                            spacing: 10
+                            Icon { name: navItem.modelData.icon; size: 18; color: Theme.text }
+                            Label {
+                                Layout.fillWidth: true
+                                text: navItem.modelData.title
+                                color: Theme.text
+                                font.pixelSize: 14
+                                elide: Text.ElideRight
+                            }
+                        }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    }
+                }
+                Item { Layout.fillHeight: true }
+            }
         ScrollView {
         id: settingsScroll
+        Layout.fillWidth: true
+        Layout.fillHeight: true
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -137,7 +178,8 @@ Dialog {
                     }
                     Loader {
                         Layout.fillWidth: true
-                        sourceComponent: sectionCol.modelData.id === "appearance" ? appearanceComp
+                        sourceComponent: sectionCol.modelData.id === "languages" ? languagesComp
+                            : sectionCol.modelData.id === "appearance" ? appearanceComp
                             : sectionCol.modelData.id === "translation" ? translationComp
                             : sectionCol.modelData.id === "ai" ? aiComp
                             : sectionCol.modelData.id === "dictionary" ? dictionaryComp
@@ -152,6 +194,7 @@ Dialog {
                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border; visible: sectionCol.index < dialog.pages.length - 1 }
                 }
             }
+        }
         }
         }
         ScrollView {
@@ -174,6 +217,7 @@ Dialog {
         }
         }
     }
+    Component { id: languagesComp; LanguagesPage { host: dialog } }
     Component { id: appearanceComp; AppearancePage {} }
     Component { id: translationComp; TranslationPage { host: dialog } }
     Component { id: aiComp; AiApisPage {} }
@@ -235,6 +279,67 @@ Dialog {
         ToolTip.visible: infoHover.hovered; ToolTip.text: help; ToolTip.delay: 300
         HoverHandler { id: infoHover }
     }
+    component LanguagesPage: PageColumn {
+        required property var host
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Label { text: qsTr("Study"); color: Theme.muted }
+                PlainComboBox {
+                    id: studyCombo
+                    focusPolicy: Qt.NoFocus
+                    Layout.fillWidth: true
+                    model: Settings.languages
+                    textRole: "name"
+                    valueRole: "code"
+                    Component.onCompleted: currentIndex = indexOfValue(Settings.studyLang)
+                    onActivated: Settings.studyLang = currentValue
+                    Connections {
+                        target: Settings
+                        function onStudyLangChanged() { studyCombo.currentIndex = studyCombo.indexOfValue(Settings.studyLang) }
+                    }
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Label { text: qsTr("Native"); color: Theme.muted }
+                PlainComboBox {
+                    id: nativeCombo
+                    focusPolicy: Qt.NoFocus
+                    Layout.fillWidth: true
+                    model: Settings.languages
+                    textRole: "name"
+                    valueRole: "code"
+                    Component.onCompleted: currentIndex = indexOfValue(Settings.nativeLang)
+                    onActivated: Settings.nativeLang = currentValue
+                    Connections {
+                        target: Settings
+                        function onNativeLangChanged() { nativeCombo.currentIndex = nativeCombo.indexOfValue(Settings.nativeLang) }
+                    }
+                }
+            }
+            // Translation toggle right beside the language switchers.
+            ColumnLayout {
+                spacing: 6
+                Label { text: qsTr("Translation"); color: Theme.muted }
+                RowLayout {
+                    spacing: 6
+                    Icon { name: "translate"; size: 20; color: Theme.translation }
+                    Switch {
+                        focusPolicy: Qt.NoFocus
+                        checked: host.session ? host.session.translateEnabled : false
+                        onToggled: if (host.session) host.session.translateEnabled = checked
+                    }
+                }
+            }
+        }
+        Hint { text: qsTr("Study is the language of the subtitles. Native is your own language. Turn Translation on to see a translation under each subtitle.") }
+    }
+
     component AppearancePage: PageColumn {
         Label { text: qsTr("Theme"); color: Theme.muted }
         PlainComboBox {
@@ -1030,6 +1135,14 @@ Dialog {
             const q = query.trim().toLowerCase()
             return q.length === 0 || (e.name + " " + e.help + " " + (e.author || "")).toLowerCase().includes(q)
         }
+        function installedPlugin(e) {
+            return Plugins.plugins.find(pl => pl.id === e.id) || null
+        }
+        function installedPack(e) {
+            return DictionaryPacks.packs.find(pack => pack.id === e.id) || null
+        }
+        readonly property var otherPlugins: Plugins.plugins.filter(pl =>
+            !Plugins.registry.some(e => e.id === pl.id))
         readonly property var groups: {
             const order = [qsTr("Video sources"), qsTr("Speech"), qsTr("Dictionaries (offline)")]
             const out = []
@@ -1040,10 +1153,19 @@ Dialog {
             return out
         }
         Hint { text: qsTr("Extra features you can add. Only install add-ons you trust.") }
-        TextField {
+        RowLayout {
             Layout.fillWidth: true
-            placeholderText: qsTr("Search add-ons…")
-            onTextChanged: pluginsPage.query = text
+            spacing: 10
+            TextField {
+                Layout.fillWidth: true
+                placeholderText: qsTr("Search add-ons…")
+                onTextChanged: pluginsPage.query = text
+            }
+            Button {
+                text: qsTr("Install from a file…")
+                focusPolicy: Qt.NoFocus
+                onClicked: pluginFileDialog.open()
+            }
         }
         RowLayout { Layout.fillWidth: true
             Hint { Layout.fillWidth: true; text: Plugins.registryLoaded ? qsTr("List from the community registry. Official = made by LangPlayer.") : qsTr("Loading add-on list…") }
@@ -1052,31 +1174,69 @@ Dialog {
         Hint { visible: Plugins.registryLoaded && pluginsPage.groups.length === 0; text: qsTr("No add-ons match your search.") }
         Repeater { model: pluginsPage.groups; delegate: ColumnLayout { required property var modelData; Layout.fillWidth: true; spacing: 8
             SectionTitle { text: modelData.title }
-            Repeater { model: modelData.items; delegate: RowLayout { required property var modelData; Layout.fillWidth: true
+            Repeater { model: modelData.items; delegate: RowLayout {
+                id: addonRow
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 8
+                readonly property var plugin: pluginsPage.installedPlugin(modelData)
+                readonly property var pack: modelData.kind === "dictionary" ? pluginsPage.installedPack(modelData) : null
+                readonly property bool done: plugin !== null || pack !== null
                 ColumnLayout { Layout.fillWidth: true; spacing: 2
                     RowLayout { spacing: 8
-                        Label { text: modelData.name; color: Theme.text; font.bold: true }
-                        Label { text: modelData.official ? qsTr("Official") : qsTr("Community"); color: modelData.official ? Theme.cyan : Theme.muted; font.pixelSize: 11 } }
-                    Hint { text: modelData.help + (modelData.author ? qsTr("  ·  by %1").arg(modelData.author) : "") } }
-                Button { readonly property bool done: modelData.installed || (modelData.kind === "dictionary" && DictionaryPacks.packs.some(pack => pack.id === modelData.id))
-                    text: done ? qsTr("Installed") : qsTr("Install")
-                    enabled: !done && !Plugins.busy && !DictionaryPacks.busy
-                    onClicked: modelData.kind === "dictionary" ? DictionaryPacks.installFromLatestUrl(modelData.latestUrl)
-                                                                : Plugins.installFromRegistry(modelData.key) } } } } }
-        Button {
-            text: qsTr("Install from a file…")
-            focusPolicy: Qt.NoFocus
-            onClicked: pluginFileDialog.open()
-        }
-        Label {
-            Layout.fillWidth: true
-            visible: Plugins.plugins.length === 0
-            wrapMode: Text.Wrap
-            color: Theme.muted
-            text: qsTr("No plugins installed yet. Local files and direct video links work without one.")
-        }
+                        Label { text: addonRow.modelData.name; color: Theme.text; font.bold: true }
+                        Label { text: addonRow.modelData.official ? qsTr("Official") : qsTr("Community"); color: addonRow.modelData.official ? Theme.cyan : Theme.muted; font.pixelSize: 11 }
+                        Label {
+                            visible: addonRow.done
+                            text: addonRow.plugin ? addonRow.plugin.version : (addonRow.pack ? addonRow.pack.version : "")
+                            color: Theme.muted; font.pixelSize: 11
+                        }
+                    }
+                    Hint { text: addonRow.modelData.help + (addonRow.modelData.author ? qsTr("  ·  by %1").arg(addonRow.modelData.author) : "") }
+                    Hint {
+                        visible: addonRow.plugin !== null
+                        text: addonRow.plugin ? qsTr("By %1 · for %2 · permissions: %3")
+                            .arg(addonRow.plugin.author || qsTr("unknown"))
+                            .arg(addonRow.plugin.hosts)
+                            .arg(addonRow.plugin.permissions || qsTr("none")) : ""
+                    }
+                }
+                // Controls in line with the add-on they belong to.
+                Switch {
+                    visible: addonRow.plugin !== null
+                    checked: addonRow.plugin ? addonRow.plugin.enabled : false
+                    focusPolicy: Qt.NoFocus
+                    onToggled: if (addonRow.plugin) Plugins.setEnabled(addonRow.plugin.id, checked)
+                }
+                Button {
+                    visible: !addonRow.done
+                    text: qsTr("Install")
+                    enabled: !Plugins.busy && !DictionaryPacks.busy
+                    focusPolicy: Qt.NoFocus
+                    onClicked: addonRow.modelData.kind === "dictionary" ? DictionaryPacks.installFromLatestUrl(addonRow.modelData.latestUrl)
+                                                                : Plugins.installFromRegistry(addonRow.modelData.key)
+                }
+                Button {
+                    visible: addonRow.done && ((addonRow.plugin && addonRow.plugin.canUpdate) || (addonRow.pack && addonRow.pack.canUpdate))
+                    text: qsTr("Update")
+                    enabled: !Plugins.busy && !DictionaryPacks.busy
+                    focusPolicy: Qt.NoFocus
+                    onClicked: addonRow.pack ? DictionaryPacks.checkUpdate(addonRow.pack.id)
+                                              : Plugins.checkUpdate(addonRow.plugin.id)
+                }
+                Button {
+                    visible: addonRow.done
+                    text: qsTr("Remove")
+                    enabled: !Plugins.busy && !DictionaryPacks.busy
+                    focusPolicy: Qt.NoFocus
+                    onClicked: addonRow.pack ? DictionaryPacks.removePack(addonRow.pack.id)
+                                              : Plugins.removePlugin(addonRow.plugin.id)
+                }
+            } } } }
+        // Plugins installed from a file that are not in the registry list.
+        SectionTitle { visible: pluginsPage.otherPlugins.length > 0; text: qsTr("Installed from a file") }
         Repeater {
-            model: Plugins.plugins
+            model: pluginsPage.otherPlugins
             delegate: ColumnLayout {
                 id: pluginRow
                 required property var modelData
@@ -1123,6 +1283,13 @@ Dialog {
             wrapMode: Text.Wrap
             color: Theme.muted
             text: Plugins.status
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: DictionaryPacks.status.length > 0
+            wrapMode: Text.Wrap
+            color: Theme.muted
+            text: DictionaryPacks.status
         }
         FileDialog {
             id: pluginFileDialog
