@@ -41,7 +41,7 @@ cp "$here"/assets/*.png "$layout/Assets/"
 sed -e "s/__PARTNER_CENTER_IDENTITY_NAME__/$IDENTITY_NAME/" \
     -e "s/__PARTNER_CENTER_PUBLISHER_DISPLAY_NAME__/$PUBLISHER_DISPLAY_NAME/" \
     -e "s/__PARTNER_CENTER_PUBLISHER__/$PUBLISHER/" \
-    -e "s/Version=\"0.1.6.0\"/Version=\"$version\"/" \
+    -e "s/\([[:space:]]\)Version=\"0.1.6.0\"/\1Version=\"$version\"/" \
     "$here/AppxManifest.xml" > "$layout/AppxManifest.xml"
 if grep -q '__PARTNER_CENTER_' "$layout/AppxManifest.xml"; then
   echo "Unreplaced placeholder left in manifest" >&2; exit 1
