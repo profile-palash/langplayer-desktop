@@ -153,6 +153,7 @@ Item {
     Menu {
         id: subMenu
         width: 460
+        height: Math.min(implicitHeight, 520)
         Instantiator {
             model: bar.session.subtitleOptions
             delegate: MenuItem {
@@ -183,6 +184,7 @@ Item {
     Menu {
         id: audioMenu
         width: 460
+        height: Math.min(implicitHeight, 520)
         Instantiator {
             model: bar.session.audioOptions
             delegate: MenuItem {

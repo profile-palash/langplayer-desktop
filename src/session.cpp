@@ -315,13 +315,17 @@ void Session::close()
     m_pluginPaused = false;
     m_pluginAudioUrl.clear();
     m_pluginHeaders.clear();
+    m_pluginVideoUrl.clear();
+    m_pluginAudios.clear();
+    m_pluginAudioIndex = -1;
+    m_pluginSubs.clear();
+    m_pendingPluginSub = -1;
     if (m_player) {
         m_player->setMpvProperty(QStringLiteral("http-header-fields"), QStringList());
         m_player->setMpvProperty(QStringLiteral("audio-file"), QString());
     }
     ++m_autoCaptionGeneration;
     m_autoCaptionsChecked = false;
-    m_autoCaptionCandidates.clear();
     if (m_autoCaptionReply) {
         m_autoCaptionReply->abort();
         m_autoCaptionReply = nullptr;
@@ -549,11 +553,22 @@ QVariantList Session::subtitleOptions() const
         out << QVariantMap{{"key", key}, {"label", label}, {"isText", t.isText}, {"active", m_subKey == key}};
     }
     for (int i = 0; i < m_external.size(); ++i) {
+        if (m_external[i].pluginIndex >= 0)
+            continue; // shown once, in the plugin list below
         const QString key = QStringLiteral("file:%1").arg(i);
         out << QVariantMap{{"key", key},
                            {"label", tr("File: %1").arg(m_external[i].name)},
                            {"isText", true},
                            {"active", m_subKey == key}};
+    }
+    for (int i = 0; i < m_pluginSubs.size(); ++i) {
+        const QString key = QStringLiteral("plugin:%1").arg(i);
+        bool active = m_pendingPluginSub == i;
+        if (m_subKey.startsWith(u"file:")) {
+            const int idx = m_subKey.mid(5).toInt();
+            active = active || (idx < m_external.size() && m_external[idx].pluginIndex == i);
+        }
+        out << QVariantMap{{"key", key}, {"label", m_pluginSubs[i].label}, {"isText", true}, {"active", active}};
     }
     return out;
 }
@@ -584,6 +599,15 @@ void Session::setQuality(int height)
 QVariantList Session::audioOptions() const
 {
     QVariantList out;
+    if (!m_pluginAudios.isEmpty()) {
+        // Plugin audio tracks are separate streams; ids are negative so
+        // they cannot collide with mpv track ids (ASR uses 0 = current).
+        for (int i = 0; i < m_pluginAudios.size(); ++i)
+            out << QVariantMap{{"id", -1 - i},
+                               {"label", m_pluginAudios[i].label},
+                               {"active", i == m_pluginAudioIndex}};
+        return out;
+    }
     const int current = m_player ? m_player->audioId() : 0;
     for (int i = 0; i < m_audioTracks.size(); ++i) {
         const Track &t = m_audioTracks[i];
@@ -605,13 +629,80 @@ QString Session::subtitleLabel() const
                 return trackLabel(m_subTracks[i], i + 1);
         }
     }
+    if (m_pendingPluginSub >= 0 && m_pendingPluginSub < m_pluginSubs.size())
+        return m_pluginSubs[m_pendingPluginSub].label;
     return tr("Off");
 }
 
 void Session::selectSubtitle(const QString &key)
 {
     m_userPicked = true;
+    if (key.startsWith(u"plugin:")) {
+        const int index = key.mid(7).toInt();
+        if (index < 0 || index >= m_pluginSubs.size())
+            return;
+        for (int i = 0; i < m_external.size(); ++i) {
+            if (m_external[i].pluginIndex == index) {
+                m_pendingPluginSub = -1;
+                applySubtitle(QStringLiteral("file:%1").arg(i), true);
+                return;
+            }
+        }
+        fetchPluginSubtitle(index);
+        return;
+    }
+    m_pendingPluginSub = -1;
     applySubtitle(key, true);
+}
+
+void Session::fetchPluginSubtitle(int index)
+{
+    if (!m_nam) {
+        m_nam = new QNetworkAccessManager(this);
+        m_nam->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
+    }
+    m_pendingPluginSub = index;
+    emit tracksChanged();
+    emit osd(tr("Loading subtitles: %1").arg(m_pluginSubs[index].label));
+    const int generation = m_autoCaptionGeneration;
+    QNetworkRequest req{QUrl(m_pluginSubs[index].url)};
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setTransferTimeout(20000);
+    QNetworkReply *reply = m_nam->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, index] {
+        reply->deleteLater();
+        if (generation != m_autoCaptionGeneration || !m_hasMedia || index >= m_pluginSubs.size())
+            return;
+        if (m_pendingPluginSub == index)
+            m_pendingPluginSub = -1;
+        const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+        CueList cues;
+        if (!bytes.isEmpty())
+            cues = Subtitles::parse(Subtitles::decode(bytes), m_pluginSubs[index].label + QStringLiteral(".srt"));
+        if (cues.isEmpty()) {
+            emit tracksChanged();
+            emit osd(tr("Couldn't load those subtitles"));
+            return;
+        }
+        // Auto-generated cues overlap; cut each where the next begins.
+        CueList cleaned;
+        for (int i = 0; i < cues.size(); ++i) {
+            Cue cue = cues[i];
+            if (i + 1 < cues.size() && cues[i + 1].startMs > cue.startMs && cues[i + 1].startMs < cue.endMs)
+                cue.endMs = cues[i + 1].startMs;
+            if (!cleaned.isEmpty() && cleaned.last().text == cue.text && cleaned.last().endMs >= cue.startMs) {
+                cleaned.last().endMs = std::max(cleaned.last().endMs, cue.endMs);
+                continue;
+            }
+            if (cue.endMs > cue.startMs)
+                cleaned << cue;
+        }
+        const qint64 base = kExternalIdBase + qint64(m_external.size()) * 1000000;
+        for (int i = 0; i < cleaned.size(); ++i)
+            cleaned[i].id = base + i;
+        m_external << ExternalSub{m_pluginSubs[index].label, cleaned, index};
+        applySubtitle(QStringLiteral("file:%1").arg(m_external.size() - 1), true);
+    });
 }
 
 void Session::cycleSubtitle()
@@ -651,6 +742,24 @@ void Session::selectAudio(int trackId)
 {
     if (!m_player)
         return;
+    if (trackId < 0 && !m_pluginAudios.isEmpty()) {
+        const int index = -1 - trackId;
+        if (index < 0 || index >= m_pluginAudios.size() || index == m_pluginAudioIndex)
+            return;
+        m_pluginAudioIndex = index;
+        m_pluginAudioUrl = m_pluginAudios[index].url;
+        emit tracksChanged();
+        emit osd(tr("Audio: %1").arg(m_pluginAudios[index].label));
+        if (!m_pluginVideoUrl.isEmpty()) {
+            m_loaded = false;
+            QVariantMap loadOptions{{QStringLiteral("start"), QString::number(m_player->position(), 'f', 3)},
+                                    {QStringLiteral("pause"),
+                                     m_player->paused() ? QStringLiteral("yes") : QStringLiteral("no")},
+                                    {QStringLiteral("audio-file"), m_pluginAudioUrl}};
+            m_player->loadFile(m_pluginVideoUrl, loadOptions);
+        }
+        return;
+    }
     m_player->setAudioTrack(trackId);
     for (int i = 0; i < m_audioTracks.size(); ++i) {
         if (m_audioTracks[i].id == trackId)
@@ -660,6 +769,14 @@ void Session::selectAudio(int trackId)
 
 void Session::cycleAudio()
 {
+    if (!m_pluginAudios.isEmpty()) {
+        if (m_pluginAudios.size() <= 1) {
+            emit osd(tr("Only one audio track"));
+            return;
+        }
+        selectAudio(-1 - (m_pluginAudioIndex + 1) % int(m_pluginAudios.size()));
+        return;
+    }
     const int n = int(m_audioTracks.size());
     if (n <= 1) {
         emit osd(n ? tr("Only one audio track") : tr("No audio tracks"));
@@ -794,7 +911,8 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
         emit qualityChanged();
     }
 
-    QString videoUrl, audioUrl;
+    QString videoUrl;
+    QVector<PluginAudio> audios;
     QStringList headers;
     for (const QJsonValue &v : json.value(QStringLiteral("streams")).toArray()) {
         const QJsonObject stream = v.toObject();
@@ -809,8 +927,14 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
                 headers << header;
         }
         if (kind == u"audio") {
-            if (audioUrl.isEmpty())
-                audioUrl = url;
+            PluginAudio audio;
+            audio.url = url;
+            audio.language = stream.value(QStringLiteral("language")).toString();
+            audio.original = stream.value(QStringLiteral("original")).toBool();
+            audio.label = stream.value(QStringLiteral("label")).toString();
+            if (audio.label.isEmpty())
+                audio.label = audio.language.isEmpty() ? tr("Audio") : Languages::displayName(audio.language);
+            audios << audio;
         } else if (videoUrl.isEmpty()) {
             videoUrl = url;
             // Show the height the plugin actually chose (exact, nearest lower,
@@ -822,7 +946,7 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
             }
         }
     }
-    if (videoUrl.isEmpty() && audioUrl.isEmpty()) {
+    if (videoUrl.isEmpty() && audios.isEmpty()) {
         if (schedulePluginRetry())
             return;
         const QString name = m_mediaName;
@@ -831,8 +955,27 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
         setError(tr("Couldn't open %1").arg(name));
         return;
     }
-    if (videoUrl.isEmpty())
-        videoUrl = audioUrl, audioUrl.clear();
+    // Keep the user's audio language across quality changes/retries;
+    // otherwise the original track (plugins return it first).
+    int audioIndex = audios.isEmpty() ? -1 : 0;
+    if (m_pluginAudioIndex >= 0 && m_pluginAudioIndex < m_pluginAudios.size()) {
+        const QString wanted = m_pluginAudios[m_pluginAudioIndex].language;
+        const bool wantedOriginal = m_pluginAudios[m_pluginAudioIndex].original;
+        for (int i = 0; i < audios.size(); ++i) {
+            if (audios[i].language == wanted && audios[i].original == wantedOriginal)
+                audioIndex = i;
+        }
+    }
+    QString audioUrl = audioIndex >= 0 ? audios[audioIndex].url : QString();
+    if (videoUrl.isEmpty()) {
+        videoUrl = audioUrl;
+        audioUrl.clear();
+        audios.clear();
+        audioIndex = -1;
+    }
+    m_pluginAudios = audios;
+    m_pluginAudioIndex = audioIndex;
+    m_pluginVideoUrl = videoUrl;
 
     queuePluginSubtitles(json.value(QStringLiteral("subtitles")).toArray());
 
@@ -863,119 +1006,53 @@ QString captionBase(QString code)
 
 void Session::queuePluginSubtitles(const QJsonArray &subtitles)
 {
-    if (subtitles.isEmpty() || !m_external.isEmpty())
-        return;
-    const QString study = AppSettings::instance()->studyLang();
-    struct Candidate {
-        int rank;
-        QString url;
-        QString name;
-    };
-    QList<Candidate> candidates;
+    // Store every subtitle choice for the player menu (uploaded and
+    // auto-generated, every language); only the study-language one is
+    // downloaded up front, the rest load when chosen.
+    QVector<PluginSub> subs;
     for (const QJsonValue &v : subtitles) {
         const QJsonObject sub = v.toObject();
         const QString url = sub.value(QStringLiteral("url")).toString();
         const QString format = sub.value(QStringLiteral("format")).toString().toLower();
         if (url.isEmpty() || (format != u"srt" && format != u"vtt" && format != u"ass"))
             continue;
-        const QString language = sub.value(QStringLiteral("language")).toString();
-        const bool autoGenerated = sub.value(QStringLiteral("auto")).toBool();
-        const bool studyMatch = Languages::sameLanguage(language, study) || captionBase(language) == captionBase(study);
-        // Uploaded learning-language first, then auto-generated, then anything else.
-        const int rank = studyMatch ? (autoGenerated ? 1 : 0) : (autoGenerated ? 3 : 2);
-        QString label = sub.value(QStringLiteral("label")).toString();
-        if (label.isEmpty())
-            label = Languages::displayName(captionBase(language));
-        if (autoGenerated && !label.contains(tr("auto"), Qt::CaseInsensitive))
-            label = tr("Auto-generated (%1)").arg(label);
-        candidates << Candidate{rank, url, label};
+        PluginSub entry;
+        entry.url = url;
+        entry.language = sub.value(QStringLiteral("language")).toString();
+        entry.autoGenerated = sub.value(QStringLiteral("auto")).toBool();
+        entry.label = sub.value(QStringLiteral("label")).toString();
+        if (entry.label.isEmpty())
+            entry.label = Languages::displayName(captionBase(entry.language));
+        if (entry.autoGenerated && !entry.label.contains(tr("auto"), Qt::CaseInsensitive))
+            entry.label = tr("Auto-generated (%1)").arg(entry.label);
+        subs << entry;
     }
-    std::stable_sort(candidates.begin(), candidates.end(),
-                     [](const Candidate &a, const Candidate &b) { return a.rank < b.rank; });
-    // Only fall back to other languages when nothing in the learning language exists
-    // and the video brought no subtitle track of its own.
-    const bool hasStudy = !candidates.isEmpty() && candidates.first().rank <= 1;
-    if (!hasStudy && !m_subTracks.isEmpty())
-        return;
-    m_autoCaptionCandidates.clear();
-    for (const Candidate &c : candidates) {
-        if (hasStudy && c.rank > 1)
-            break;
-        m_autoCaptionCandidates << qMakePair(c.url, c.name);
-        if (m_autoCaptionCandidates.size() >= 6)
-            break;
-    }
-    if (!m_autoCaptionCandidates.isEmpty())
-        fetchAutoCaption(m_autoCaptionGeneration);
-}
-
-void Session::fetchAutoCaption(int generation)
-{
-    if (generation != m_autoCaptionGeneration || m_autoCaptionCandidates.isEmpty())
-        return;
-    if (!m_nam) {
-        m_nam = new QNetworkAccessManager(this);
-        m_nam->setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
-    }
-    const auto candidate = m_autoCaptionCandidates.takeFirst();
-    QNetworkRequest req{QUrl(candidate.first)};
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setTransferTimeout(20000);
-    QNetworkReply *reply = m_nam->get(req);
-    m_autoCaptionReply = reply;
-    connect(reply, &QNetworkReply::finished, this,
-            [this, reply, generation, name = candidate.second] { onAutoCaptionFetched(reply, generation, name); });
-}
-
-void Session::onAutoCaptionFetched(QNetworkReply *reply, int generation, const QString &name)
-{
-    reply->deleteLater();
-    if (m_autoCaptionReply == reply)
-        m_autoCaptionReply = nullptr;
-    if (generation != m_autoCaptionGeneration || !m_hasMedia)
-        return;
-    const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
-    CueList cues =
-        bytes.isEmpty() ? CueList() : Subtitles::parse(Subtitles::decode(bytes), name + QStringLiteral(".srt"));
-    if (cues.isEmpty()) {
-        fetchAutoCaption(generation); // try the next URL, if any
-        return;
-    }
-
-    // Auto-generated SRT keeps the previous line on screen while the next one appears, so cues
-    // overlap. Cut each cue where the next begins, and drop the repeats that leaves behind.
-    CueList cleaned;
-    for (int i = 0; i < cues.size(); ++i) {
-        Cue c = cues[i];
-        if (i + 1 < cues.size() && cues[i + 1].startMs > c.startMs && cues[i + 1].startMs < c.endMs)
-            c.endMs = cues[i + 1].startMs;
-        if (!cleaned.isEmpty() && cleaned.last().text == c.text && cleaned.last().endMs >= c.startMs) {
-            cleaned.last().endMs = std::max(cleaned.last().endMs, c.endMs);
-            continue;
-        }
-        if (c.endMs <= c.startMs)
-            continue;
-        cleaned << c;
-    }
-
-    const qint64 base = kExternalIdBase + qint64(m_external.size()) * 1000000;
-    for (int i = 0; i < cleaned.size(); ++i)
-        cleaned[i].id = base + i;
-    m_external << ExternalSub{name, cleaned};
-    const QString key = QStringLiteral("file:%1").arg(m_external.size() - 1);
-
-    // Show it unless the user chose a track, or the current track is already in the learning language.
-    bool currentIsStudy = false;
-    if (m_subKey.startsWith(u"mpv:")) {
-        if (const Track *t = findTrack(m_subKey.mid(4).toInt()))
-            currentIsStudy = Languages::sameLanguage(t->lang, AppSettings::instance()->studyLang());
-    } else if (m_subKey.startsWith(u"file:")) {
-        currentIsStudy = true;
-    }
-    if (!m_userPicked && !currentIsStudy)
-        applySubtitle(key, false);
-    else
+    // Uploaded before auto-generated, then by label, for a scannable menu.
+    std::stable_sort(subs.begin(), subs.end(), [](const PluginSub &a, const PluginSub &b) {
+        if (a.autoGenerated != b.autoGenerated)
+            return !a.autoGenerated;
+        return a.label.compare(b.label, Qt::CaseInsensitive) < 0;
+    });
+    const bool changed = subs.size() != m_pluginSubs.size();
+    m_pluginSubs = subs;
+    if (changed)
         emit tracksChanged();
+    if (subs.isEmpty() || m_userPicked)
+        return;
+    for (const ExternalSub &ext : m_external) {
+        if (ext.pluginIndex >= 0)
+            return; // already showing a plugin subtitle
+    }
+    const QString study = AppSettings::instance()->studyLang();
+    int pick = -1;
+    for (int i = 0; i < subs.size(); ++i) {
+        if (Languages::sameLanguage(subs[i].language, study) || captionBase(subs[i].language) == captionBase(study)) {
+            pick = i;
+            break; // uploaded sorts before auto-generated
+        }
+    }
+    if (pick >= 0)
+        fetchPluginSubtitle(pick);
 }
 
 // ── Cues ────────────────────────────────────────────────────────────────────

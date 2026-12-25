@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Videos from source plugins now list every audio track and every
+  subtitle language in the player menus, so you can choose. Playback
+  starts with the original audio instead of a dubbed track.
+
 ### Fixed
 
 - Videos from source plugins recover when the stream drops: the app asks
