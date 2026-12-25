@@ -28,6 +28,7 @@ try {
         -IdentityName "12345Palash.LangPlayer" `
         -Publisher "CN=00000000-0000-0000-0000-000000000000" `
         -PublisherDisplayName "Palash" `
+        -Version $Version `
         -OutputDir $outputDir 3>&1 2>&1 | Out-String
 
     $manifestPath = Join-Path $outputDir "msix-layout/AppxManifest.xml"
@@ -36,7 +37,9 @@ try {
         'Name="12345Palash.LangPlayer"',
         'Publisher="CN=00000000-0000-0000-0000-000000000000"',
         "<PublisherDisplayName>Palash</PublisherDisplayName>",
-        ('Version="{0}"' -f $Version)
+        ('Version="{0}"' -f $Version),
+        'MinVersion="10.0.17763.0"',
+        'MaxVersionTested="10.0.26100.0"'
     )) {
         if (-not $manifest.Contains($expected)) {
             throw "Generated manifest is missing expected value: $expected"
