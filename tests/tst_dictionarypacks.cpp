@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSettings>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -94,6 +95,12 @@ void TestDictionaryPacks::installLookupRemove()
     QCOMPARE(r.phonetic, QString("ˈola"));
     QVERIFY(!packs.lookup("hola", "fr").found());
     QVERIFY(!packs.lookup("adios", "es").found());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tmp.path());
+    packs.setEnabled("es-test", false);
+    QCOMPARE(packs.packs().first().toMap().value("enabled").toBool(), false);
+    QVERIFY(!packs.lookup("hola", "es").found());
+    packs.setEnabled("es-test", true);
+    QVERIFY(packs.lookup("hola", "es").found());
     packs.removePack("es-test");
     QCOMPARE(packs.packs().size(), 0);
 }

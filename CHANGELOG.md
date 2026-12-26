@@ -5,6 +5,41 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-26
+
+### Added
+
+- Videos from source plugins now list every audio track and every
+  subtitle language in the player menus, so you can choose. Playback
+  starts with the original audio instead of a dubbed track.
+
+### Fixed
+
+- Installed offline dictionaries now show their switch, Update and
+  Remove controls in Settings → Add-ons, just like other add-ons.
+  Switching a dictionary off keeps it downloaded but stops word
+  lookups using it.
+
+- The copyright line at the bottom of the player now sits in the exact
+  centre of the window.
+- The word details page (opened from the Word List or Context Recall) now
+  has a Back button at the top, so you are no longer stuck there.
+- Match Game option cards now use the full game area instead of leaving
+  empty space below, the four words sit centred in their cards, and the
+  game text A-/A+ buttons change only the font size, not the layout.
+- Settings dropdowns with plain text options (such as Video → Hardware
+  decoding and Default video quality) show their options again instead of
+  blank rows.
+- Watch history now keeps the newest 200 entries in a database (like the
+  word list) instead of the settings file, recording the link or file you
+  opened with its file name, or the video title for source-plugin videos.
+  Older entries are removed as new ones arrive, and a video that played
+  keeps its history entry even if its stream later drops.
+- Videos from source plugins recover when the stream drops: the app asks
+  the plugin for fresh stream URLs and resumes where playback stopped
+  (twice, with a short pause), instead of ending with an error. Brief
+  network drops reconnect in place first.
+
 ## [0.1.6] - 2026-12-25
 
 ### Added
@@ -193,7 +228,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.7
 [0.1.6]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.6
 [0.1.5]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.5
 [0.1.4]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.4

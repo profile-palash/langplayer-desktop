@@ -12,6 +12,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 namespace {
@@ -56,6 +57,7 @@ void DictionaryPacks::setStatus(const QString &t, bool b)
 }
 void DictionaryPacks::refresh()
 {
+    const QStringList disabled = QSettings().value(QStringLiteral("dictionaryPacks/disabled")).toStringList();
     m_packs.clear();
     QDir root(packsDir());
     for (auto &d : root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
@@ -75,6 +77,7 @@ void DictionaryPacks::refresh()
         p.updateUrl = j["updateUrl"].toString();
         p.entryCount = j["entryCount"].toInt();
         p.dir = d.filePath();
+        p.enabled = !disabled.contains(p.id);
         if (j["apiVersion"].toInt() == 1 && !p.id.isEmpty() && !p.name.isEmpty() && !p.language.isEmpty() &&
             QFile::exists(p.dir + "/dictionary.db"))
             m_packs << p;
@@ -94,6 +97,7 @@ QVariantList DictionaryPacks::packs() const
                          {"license", p.license},
                          {"attribution", p.attribution},
                          {"entryCount", p.entryCount},
+                         {"enabled", p.enabled},
                          {"canUpdate", !p.updateUrl.isEmpty()}};
     return o;
 }
@@ -104,7 +108,7 @@ DictionaryPacks::Result DictionaryPacks::lookup(const QString &word, const QStri
     static QRegularExpression punct(QStringLiteral("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"));
     w.remove(punct);
     for (auto &p : m_packs) {
-        if (p.language.section('-', 0, 0) != base)
+        if (!p.enabled || p.language.section('-', 0, 0) != base)
             continue;
         QString conn = "dictpack-" + p.id;
         Result r;
@@ -153,7 +157,8 @@ QString DictionaryPacks::meaning(const QString &word, const QString &lang) const
         out = out.left(157) + QStringLiteral("…");
     return out;
 }
-bool DictionaryPacks::installPackage(const QByteArray &zip, const QString &sha, QString *error)
+bool DictionaryPacks::installPackage(const QByteArray &zip, const QString &sha, QString *error,
+                                     const QString &updateUrl)
 {
     if (zip.size() > kMax) {
         *error = tr("Dictionary pack is too large.");
@@ -213,6 +218,14 @@ bool DictionaryPacks::installPackage(const QByteArray &zip, const QString &sha, 
             return false;
         }
     }
+    if (!updateUrl.isEmpty()) {
+        QJsonObject stored = j;
+        stored["updateUrl"] = updateUrl;
+        QFile pf(QDir(dest).filePath("pack.json"));
+        if (pf.open(QIODevice::WriteOnly))
+            pf.write(QJsonDocument(stored).toJson());
+    }
+    setEnabled(id, true);
     refresh();
     setStatus(tr("Installed %1 %2.").arg(name, j["version"].toString()));
     return true;
@@ -230,11 +243,27 @@ bool DictionaryPacks::installFromFile(const QUrl &url)
         setStatus(e);
     return ok;
 }
+void DictionaryPacks::setEnabled(const QString &id, bool enabled)
+{
+    QSettings settings;
+    QStringList disabled = settings.value(QStringLiteral("dictionaryPacks/disabled")).toStringList();
+    if (enabled)
+        disabled.removeAll(id);
+    else if (!disabled.contains(id))
+        disabled << id;
+    settings.setValue(QStringLiteral("dictionaryPacks/disabled"), disabled);
+    settings.sync();
+    for (auto &p : m_packs)
+        if (p.id == id)
+            p.enabled = enabled;
+    emit changed();
+}
 void DictionaryPacks::removePack(const QString &id)
 {
     for (auto &p : m_packs)
         if (p.id == id) {
             QDir(p.dir).removeRecursively();
+            setEnabled(id, true);
             setStatus(tr("Removed %1.").arg(p.name));
             break;
         }
@@ -281,7 +310,7 @@ void DictionaryPacks::checkUpdate(const QString &id)
                 return;
             }
             QString e;
-            if (!installPackage(pkg->readAll(), sha, &e))
+            if (!installPackage(pkg->readAll(), sha, &e, pack.updateUrl))
                 setStatus(e);
         });
     });
@@ -294,7 +323,7 @@ void DictionaryPacks::installFromLatestUrl(const QString &latestUrl)
     auto *nam = new QNetworkAccessManager(this);
     QUrl url(latestUrl);
     auto *reply = nam->get(QNetworkRequest{url});
-    connect(reply, &QNetworkReply::finished, this, [this, nam, reply] {
+    connect(reply, &QNetworkReply::finished, this, [this, nam, reply, latestUrl] {
         reply->deleteLater();
         auto info = QJsonDocument::fromJson(reply->readAll()).object();
         QString download = info["downloadUrl"].toString(), sha = info["sha256"].toString();
@@ -304,11 +333,11 @@ void DictionaryPacks::installFromLatestUrl(const QString &latestUrl)
             return;
         }
         auto *pkg = nam->get(QNetworkRequest{QUrl(download)});
-        connect(pkg, &QNetworkReply::finished, this, [this, nam, pkg, sha] {
+        connect(pkg, &QNetworkReply::finished, this, [this, nam, pkg, sha, latestUrl] {
             pkg->deleteLater();
             nam->deleteLater();
             QString e;
-            if (pkg->error() != QNetworkReply::NoError || !installPackage(pkg->readAll(), sha, &e))
+            if (pkg->error() != QNetworkReply::NoError || !installPackage(pkg->readAll(), sha, &e, latestUrl))
                 setStatus(e.isEmpty() ? tr("Download failed. Try again.") : e);
         });
     });

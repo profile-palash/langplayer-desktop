@@ -35,6 +35,8 @@ private slots:
 
     void init()
     {
+        QCoreApplication::setApplicationName(
+            QStringLiteral("LangPlayerTestWords-%1").arg(QString::fromLatin1(QTest::currentTestFunction())));
         WordStore::instance()->closeDatabase();
         QFile::remove(AppPaths::wordsDatabasePath());
         QVERIFY(WordStore::instance()->openDatabase());
@@ -121,17 +123,17 @@ private slots:
         QCOMPARE(rows.first().cues.at(4), QString());
         QCOMPARE(rows.first().dictDefinition, QStringLiteral("manner"));
 
-        QSqlDatabase check = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("legacy-check"));
-        check.setDatabaseName(path);
-        QVERIFY(check.open());
         QStringList columns;
         {
+            QSqlDatabase check = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("legacy-check"));
+            check.setDatabaseName(path);
+            QVERIFY(check.open());
             QSqlQuery info(check);
             QVERIFY(info.exec(QStringLiteral("PRAGMA table_info(saved_words)")));
             while (info.next())
                 columns << info.value(1).toString();
+            check.close();
         }
-        check.close();
         QSqlDatabase::removeDatabase(QStringLiteral("legacy-check"));
         QVERIFY(columns.contains(QStringLiteral("cues")));
         QVERIFY(!columns.contains(QStringLiteral("cue_active")));

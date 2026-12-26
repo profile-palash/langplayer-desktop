@@ -1,9 +1,12 @@
 #include "appsettings.h"
 
+#include "apppaths.h"
 #include "contextprompt.h"
 #include "languages.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
@@ -14,6 +17,9 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QQmlEngine>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QUuid>
@@ -405,109 +411,108 @@ void AppSettings::setLastBackupFileId(const QString &v)
     store("backup/lastFileId", v, &AppSettings::lastBackupFileIdChanged);
 }
 
-QStringList AppSettings::recent() const
-{
-    return m_settings.value("recent").toStringList().mid(0, 50);
-}
-// clang-format on
-
 namespace {
-// location -> text maps (titles, source labels). Stored as a JSON string:
-// a QVariantMap would become registry subkeys on Windows, and URL keys
-// contain "/" and ":", which mangles them there.
+// location -> text maps from the old settings-based history. Stored as a
+// JSON string: a QVariantMap would become registry subkeys on Windows, and
+// URL keys contain "/" and ":", which mangles them there. Only read now to
+// migrate old history into SQLite.
 QVariantMap stringMap(const QSettings &settings, const QString &key)
 {
     const QJsonDocument doc = QJsonDocument::fromJson(settings.value(key).toString().toUtf8());
     return doc.isObject() ? doc.object().toVariantMap() : QVariantMap{};
 }
-void setStringMap(QSettings &settings, const QString &key, const QVariantMap &map)
-{
-    settings.setValue(
-        key, QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(map)).toJson(QJsonDocument::Compact)));
-}
-QVariantMap recentTitles(const QSettings &settings)
-{
-    return stringMap(settings, QStringLiteral("recentTitles"));
-}
 } // namespace
 
-void AppSettings::addRecent(const QString &location, const QString &title)
+// ── Watch history (SQLite, like the word list) ─────────────────────────────
+// History used to live in QSettings as a string list plus two JSON maps.
+// That was fragile (three keys to keep in sync, URL keys mangled by some
+// settings backends) and entries could vanish. It now lives in the same
+// SQLite database as the word list (its own table): one row per source
+// link/path the user opened, with the
+// display name (file name for local/web files, video title for source
+// plugins such as YouTube) and the source label. Only the newest 200 rows
+// are kept; older ones are deleted as new ones arrive.
+namespace {
+constexpr int kHistoryLimit = 200;
+
+QSqlDatabase historyDb()
 {
-    QStringList list = m_settings.value("recent").toStringList();
-    list.removeAll(location);
-    list.prepend(location);
-    while (list.size() > 50)
-        list.removeLast();
-    m_settings.setValue("recent", list);
-    QVariantMap titles = recentTitles(m_settings);
-    if (!title.trimmed().isEmpty())
-        titles.insert(location, title.trimmed());
-    // Drop titles for entries that fell off the list.
-    for (auto it = titles.begin(); it != titles.end();) {
-        if (!list.contains(it.key()))
-            it = titles.erase(it);
-        else
-            ++it;
+    static QSqlDatabase db;
+    if (db.isOpen())
+        return db;
+    // Same database file as the word list, its own table.
+    const QString path = AppPaths::wordsDatabasePath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("langplayer-history"));
+    db.setDatabaseName(path);
+    if (!db.open()) {
+        qWarning() << "Watch history database could not be opened:" << db.lastError().text();
+        return db;
     }
-    setStringMap(m_settings, QStringLiteral("recentTitles"), titles);
-    QVariantMap sources = stringMap(m_settings, QStringLiteral("recentSources"));
-    for (auto it = sources.begin(); it != sources.end();) {
-        if (!list.contains(it.key()))
-            it = sources.erase(it);
-        else
-            ++it;
+    QSqlQuery q(db);
+    q.exec(QStringLiteral("PRAGMA journal_mode = WAL"));
+    q.exec(QStringLiteral("PRAGMA synchronous = NORMAL"));
+    if (!q.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS watch_history ("
+                               "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                               "location TEXT NOT NULL UNIQUE,"
+                               "name TEXT NOT NULL DEFAULT '',"
+                               "source TEXT NOT NULL DEFAULT '',"
+                               "played_at INTEGER NOT NULL DEFAULT 0)")))
+        qWarning() << "Watch history table could not be created:" << q.lastError().text();
+    return db;
+}
+
+void trimHistory(QSqlDatabase &db)
+{
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("DELETE FROM watch_history WHERE id NOT IN "
+                             "(SELECT id FROM watch_history ORDER BY id DESC LIMIT ?)"));
+    q.addBindValue(kHistoryLimit);
+    q.exec();
+}
+
+// One-time move of the old QSettings history into SQLite, oldest first so
+// the row order stays newest-last. The old keys are removed afterwards.
+void migrateHistoryFromSettings(QSettings &settings)
+{
+    const QStringList list = settings.value(QStringLiteral("recent")).toStringList();
+    if (list.isEmpty())
+        return;
+    QSqlDatabase db = historyDb();
+    if (!db.isOpen())
+        return;
+    QSqlQuery count(db);
+    if (count.exec(QStringLiteral("SELECT COUNT(*) FROM watch_history")) && count.next() &&
+        count.value(0).toInt() > 0) {
+        // SQLite already has history; the settings copy is stale.
+    } else {
+        const QVariantMap titles = stringMap(settings, QStringLiteral("recentTitles"));
+        const QVariantMap sources = stringMap(settings, QStringLiteral("recentSources"));
+        db.transaction();
+        for (auto it = list.crbegin(); it != list.crend(); ++it) {
+            QSqlQuery q(db);
+            q.prepare(QStringLiteral("INSERT OR IGNORE INTO watch_history(location, name, source, played_at) "
+                                     "VALUES(?, ?, ?, ?)"));
+            q.addBindValue(*it);
+            q.addBindValue(titles.value(*it).toString());
+            q.addBindValue(sources.value(*it).toString());
+            q.addBindValue(QDateTime::currentMSecsSinceEpoch());
+            q.exec();
+        }
+        trimHistory(db);
+        db.commit();
     }
-    setStringMap(m_settings, QStringLiteral("recentSources"), sources);
-    // Write through now: history must survive the app being closed or killed right after
-    // opening (e.g. a dropped file), not only a clean shutdown.
-    m_settings.sync();
-    emit recentChanged();
+    settings.remove(QStringLiteral("recent"));
+    settings.remove(QStringLiteral("recentTitles"));
+    settings.remove(QStringLiteral("recentSources"));
+    settings.sync();
 }
 
-void AppSettings::removeRecent(const QString &location)
+// Display name recorded with an entry: the file name for local and direct
+// web files. Source-plugin links (YouTube etc.) get their real title via
+// setRecentTitle() once known; until then this is only a placeholder.
+QString historyFileName(const QString &location)
 {
-    QStringList list = m_settings.value("recent").toStringList();
-    if (!list.removeAll(location))
-        return;
-    m_settings.setValue("recent", list);
-    QVariantMap titles = recentTitles(m_settings);
-    titles.remove(location);
-    setStringMap(m_settings, QStringLiteral("recentTitles"), titles);
-    m_settings.sync();
-    emit recentChanged();
-}
-
-void AppSettings::setRecentTitle(const QString &location, const QString &title)
-{
-    const QString clean = title.trimmed();
-    if (location.isEmpty() || clean.isEmpty())
-        return;
-    if (!m_settings.value("recent").toStringList().contains(location))
-        return;
-    QVariantMap titles = recentTitles(m_settings);
-    if (titles.value(location).toString() == clean)
-        return;
-    titles.insert(location, clean);
-    setStringMap(m_settings, QStringLiteral("recentTitles"), titles);
-    m_settings.sync();
-    emit recentChanged();
-}
-
-void AppSettings::clearRecent()
-{
-    m_settings.remove("recent");
-    m_settings.remove(QStringLiteral("recentTitles"));
-    m_settings.remove(QStringLiteral("recentSources"));
-    m_settings.sync();
-    emit recentChanged();
-}
-
-QString AppSettings::recentLabel(const QString &location) const
-{
-    const QString source = recentSource(location);
-    const QString title = recentTitles(m_settings).value(location).toString().trimmed();
-    if (!title.isEmpty() && source != tr("Local") && source != tr("Web"))
-        return title;
     const QUrl url = QUrl::fromUserInput(location);
     if (url.isLocalFile()) {
         const QString name = QFileInfo(url.toLocalFile()).fileName();
@@ -520,26 +525,170 @@ QString AppSettings::recentLabel(const QString &location) const
     const QString name = QFileInfo(location).fileName();
     return name.isEmpty() ? location : name;
 }
+} // namespace
 
-void AppSettings::setRecentSource(const QString &location, const QString &source)
+QStringList AppSettings::recent() const
 {
-    if (location.isEmpty() || source.trimmed().isEmpty() ||
-        !m_settings.value("recent").toStringList().contains(location))
+    migrateHistoryFromSettings(m_settings);
+    QStringList out;
+    QSqlDatabase db = historyDb();
+    if (!db.isOpen())
+        return out;
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT location FROM watch_history ORDER BY id DESC LIMIT ?"));
+    q.addBindValue(kHistoryLimit);
+    if (q.exec()) {
+        while (q.next())
+            out << q.value(0).toString();
+    }
+    return out;
+}
+
+void AppSettings::addRecent(const QString &location, const QString &title)
+{
+    const QString loc = location.trimmed();
+    if (loc.isEmpty())
         return;
-    QVariantMap sources = stringMap(m_settings, QStringLiteral("recentSources"));
-    if (sources.value(location).toString() == source.trimmed())
+    migrateHistoryFromSettings(m_settings);
+    QSqlDatabase db = historyDb();
+    if (!db.isOpen())
         return;
-    sources.insert(location, source.trimmed());
-    setStringMap(m_settings, QStringLiteral("recentSources"), sources);
+    // Replaying moves the entry to the front; keep the name/source already
+    // known for it unless a fresh title was given.
+    QString name = title.trimmed();
+    QString source = QStringLiteral(""); // null QString binds as SQL NULL
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("SELECT name, source FROM watch_history WHERE location = ?"));
+        q.addBindValue(loc);
+        if (q.exec() && q.next()) {
+            if (name.isEmpty())
+                name = q.value(0).toString();
+            source = q.value(1).toString();
+        }
+    }
+    if (name.isEmpty())
+        name = historyFileName(loc);
+    db.transaction();
+    QSqlQuery del(db);
+    del.prepare(QStringLiteral("DELETE FROM watch_history WHERE location = ?"));
+    del.addBindValue(loc);
+    del.exec();
+    QSqlQuery ins(db);
+    ins.prepare(QStringLiteral("INSERT INTO watch_history(location, name, source, played_at) "
+                               "VALUES(?, ?, ?, ?)"));
+    ins.addBindValue(loc);
+    ins.addBindValue(name);
+    ins.addBindValue(source);
+    ins.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    if (!ins.exec())
+        qWarning() << "Watch history could not be recorded:" << ins.lastError().text();
+    trimHistory(db);
+    db.commit();
+    emit recentChanged();
+}
+
+void AppSettings::removeRecent(const QString &location)
+{
+    migrateHistoryFromSettings(m_settings);
+    QSqlDatabase db = historyDb();
+    if (!db.isOpen())
+        return;
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("DELETE FROM watch_history WHERE location = ?"));
+    q.addBindValue(location);
+    if (q.exec() && q.numRowsAffected() > 0)
+        emit recentChanged();
+}
+
+void AppSettings::setRecentTitle(const QString &location, const QString &title)
+{
+    const QString clean = title.trimmed();
+    if (location.isEmpty() || clean.isEmpty())
+        return;
+    // Local and direct web files are shown by file name, never by a title
+    // the player happened to report. Only source-plugin links (YouTube
+    // etc.) are shown by their real title.
+    const QString source = recentSource(location);
+    if (source == tr("Local") || source == tr("Web"))
+        return;
+    migrateHistoryFromSettings(m_settings);
+    QSqlDatabase db = historyDb();
+    if (!db.isOpen())
+        return;
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("UPDATE watch_history SET name = ? WHERE location = ? AND name <> ?"));
+    q.addBindValue(clean);
+    q.addBindValue(location);
+    q.addBindValue(clean);
+    if (q.exec() && q.numRowsAffected() > 0)
+        emit recentChanged();
+}
+
+void AppSettings::clearRecent()
+{
+    migrateHistoryFromSettings(m_settings);
+    QSqlDatabase db = historyDb();
+    if (db.isOpen()) {
+        QSqlQuery q(db);
+        q.exec(QStringLiteral("DELETE FROM watch_history"));
+    }
+    m_settings.remove(QStringLiteral("recent"));
+    m_settings.remove(QStringLiteral("recentTitles"));
+    m_settings.remove(QStringLiteral("recentSources"));
     m_settings.sync();
     emit recentChanged();
 }
 
+QString AppSettings::recentLabel(const QString &location) const
+{
+    migrateHistoryFromSettings(m_settings);
+    QSqlDatabase db = historyDb();
+    if (db.isOpen()) {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("SELECT name FROM watch_history WHERE location = ?"));
+        q.addBindValue(location);
+        if (q.exec() && q.next()) {
+            const QString name = q.value(0).toString().trimmed();
+            if (!name.isEmpty())
+                return name;
+        }
+    }
+    return historyFileName(location);
+}
+
+void AppSettings::setRecentSource(const QString &location, const QString &source)
+{
+    const QString clean = source.trimmed();
+    if (location.isEmpty() || clean.isEmpty())
+        return;
+    migrateHistoryFromSettings(m_settings);
+    QSqlDatabase db = historyDb();
+    if (!db.isOpen())
+        return;
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("UPDATE watch_history SET source = ? WHERE location = ? AND source <> ?"));
+    q.addBindValue(clean);
+    q.addBindValue(location);
+    q.addBindValue(clean);
+    if (q.exec() && q.numRowsAffected() > 0)
+        emit recentChanged();
+}
+
 QString AppSettings::recentSource(const QString &location) const
 {
-    const QString stored = stringMap(m_settings, QStringLiteral("recentSources")).value(location).toString().trimmed();
-    if (!stored.isEmpty())
-        return stored;
+    migrateHistoryFromSettings(m_settings);
+    QSqlDatabase db = historyDb();
+    if (db.isOpen()) {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("SELECT source FROM watch_history WHERE location = ?"));
+        q.addBindValue(location);
+        if (q.exec() && q.next()) {
+            const QString stored = q.value(0).toString().trimmed();
+            if (!stored.isEmpty())
+                return stored;
+        }
+    }
     const QUrl url = QUrl::fromUserInput(location);
     if (url.isLocalFile() || url.scheme().isEmpty())
         return tr("Local");
@@ -570,6 +719,22 @@ QJsonObject AppSettings::exportJson() const
     }
     if (!object.contains(QStringLiteral("contextAi/prompt")))
         object.insert(QStringLiteral("contextAi/prompt"), contextPrompt());
+    // Watch history lives in SQLite now, not in settings; carry it along.
+    QJsonArray history;
+    QSqlDatabase db = historyDb();
+    if (db.isOpen()) {
+        QSqlQuery q(db);
+        if (q.exec(QStringLiteral("SELECT location, name, source, played_at FROM watch_history "
+                                  "ORDER BY id ASC"))) {
+            while (q.next()) {
+                history.append(QJsonObject{{QStringLiteral("location"), q.value(0).toString()},
+                                           {QStringLiteral("name"), q.value(1).toString()},
+                                           {QStringLiteral("source"), q.value(2).toString()},
+                                           {QStringLiteral("playedAt"), q.value(3).toLongLong()}});
+            }
+        }
+    }
+    object.insert(QStringLiteral("watchHistory"), history);
     return object;
 }
 
@@ -581,7 +746,33 @@ void AppSettings::importJson(const QJsonObject &object)
             continue;
         if (it.key().startsWith(QStringLiteral("google/ownClient")))
             continue;
+        if (it.key() == QStringLiteral("watchHistory"))
+            continue;
         m_settings.setValue(it.key(), it.value().toVariant());
+    }
+    if (object.contains(QStringLiteral("watchHistory"))) {
+        QSqlDatabase db = historyDb();
+        if (db.isOpen()) {
+            db.transaction();
+            QSqlQuery clear(db);
+            clear.exec(QStringLiteral("DELETE FROM watch_history"));
+            for (const QJsonValue &value : object.value(QStringLiteral("watchHistory")).toArray()) {
+                const QJsonObject entry = value.toObject();
+                const QString location = entry.value(QStringLiteral("location")).toString().trimmed();
+                if (location.isEmpty())
+                    continue;
+                QSqlQuery q(db);
+                q.prepare(QStringLiteral("INSERT OR REPLACE INTO watch_history"
+                                         "(location, name, source, played_at) VALUES(?, ?, ?, ?)"));
+                q.addBindValue(location);
+                q.addBindValue(entry.value(QStringLiteral("name")).toString());
+                q.addBindValue(entry.value(QStringLiteral("source")).toString());
+                q.addBindValue(entry.value(QStringLiteral("playedAt")).toVariant().toLongLong());
+                q.exec();
+            }
+            trimHistory(db);
+            db.commit();
+        }
     }
     // A backup from an older version still has the old key layout.
     if (object.contains(QStringLiteral("translation/apiKey")) ||

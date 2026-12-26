@@ -45,27 +45,28 @@
   <url type="bugtracker">https://github.com/profile-palash/langplayer-desktop/issues</url>
   <url type="help">https://github.com/profile-palash/langplayer-desktop/blob/main/docs/USER_GUIDE.md</url>
   <url type="vcs-browser">https://github.com/profile-palash/langplayer-desktop</url>
-  <!-- Screenshot URLs are pinned to the v0.1.6 tag, not the main branch. -->
+  <!-- Screenshot URLs are pinned to the v0.1.7 tag, not the main branch. -->
   <screenshots>
     <screenshot type="default">
       <caption>Study layout with dual subtitles and the transcript</caption>
-      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.6/docs/images/study.png</image>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.7/docs/images/study.png</image>
     </screenshot>
     <screenshot>
       <caption>Cinema layout with dual subtitles over the film</caption>
-      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.6/docs/images/cinema.png</image>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.7/docs/images/cinema.png</image>
     </screenshot>
     <screenshot>
       <caption>Click any word for its translation and dictionary meaning</caption>
-      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.6/docs/images/dictionary.png</image>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.7/docs/images/dictionary.png</image>
     </screenshot>
     <screenshot>
       <caption>Home screen: choose your study and native languages</caption>
-      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.6/docs/images/home.png</image>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.7/docs/images/home.png</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.7" date="2026-12-26"/>
     <release version="0.1.6" date="2026-12-25"/>
     <release version="0.1.5" date="2026-12-25"/>
     <release version="0.1.4" date="2026-12-24">
