@@ -59,6 +59,78 @@ jobs:
           test -f packaging/linux/build-linux-packages.sh
           test -f packaging/linux/appimage.sh
 
+  linux-appimage-https-smoke:
+    name: Linux AppImage HTTPS smoke
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git meson ninja-build nasm pkg-config \
+            libass-dev libplacebo-dev libasound2-dev libpulse-dev \
+            zlib1g-dev libssl-dev ca-certificates
+      - name: Build LGPL media libraries
+        run: JOBS="$(nproc)" bash packaging/linux/build-libmpv-lgpl.sh "$RUNNER_TEMP/lgpl-media"
+      - name: Check HTTPS and TLS protocols
+        run: |
+          cat > "$RUNNER_TEMP/https-smoke.c" <<'EOF'
+          #include <libavformat/avformat.h>
+          #include <libavformat/avio.h>
+          #include <libavutil/error.h>
+          #include <libavutil/dict.h>
+
+          #include <stdio.h>
+          #include <string.h>
+
+          static int has_protocol(const char *wanted) {
+              void *opaque = NULL;
+              const char *protocol;
+              while ((protocol = avio_enum_protocols(&opaque, 0)) != NULL) {
+                  if (strcmp(protocol, wanted) == 0)
+                      return 1;
+              }
+              return 0;
+          }
+
+          int main(void) {
+              if (!has_protocol("https") || !has_protocol("tls")) {
+                  fprintf(stderr, "FFmpeg does not expose both https and tls protocols\n");
+                  return 1;
+              }
+
+              const char *url = "https://samplelib.com/lib/preview/mp4/sample-5s.mp4";
+              AVDictionary *options = NULL;
+              av_dict_set(&options, "rw_timeout", "10000000", 0);
+              AVFormatContext *format = NULL;
+              int result = avformat_open_input(&format, url, NULL, &options);
+              av_dict_free(&options);
+              if (result < 0) {
+                  char error[AV_ERROR_MAX_STRING_SIZE];
+                  av_strerror(result, error, sizeof(error));
+                  if (result == AVERROR_PROTOCOL_NOT_FOUND) {
+                      fprintf(stderr, "FFmpeg rejected the HTTPS protocol: %s\n", error);
+                      return 1;
+                  }
+                  fprintf(stderr,
+                          "https/tls are available, but the remote smoke URL failed to open "
+                          "(network/media error): %s\n",
+                          error);
+                  return 0;
+              }
+
+              avformat_close_input(&format);
+              puts("FFmpeg opened the HTTPS smoke URL");
+              return 0;
+          }
+          EOF
+          prefix="$RUNNER_TEMP/lgpl-media"
+          export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          cc "$RUNNER_TEMP/https-smoke.c" -o "$RUNNER_TEMP/https-smoke" \
+            $(pkg-config --cflags --libs libavformat libavutil)
+          "$RUNNER_TEMP/https-smoke"
+
   macos:
     name: macOS
     runs-on: macos-latest

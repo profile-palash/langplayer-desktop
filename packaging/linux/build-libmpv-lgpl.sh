@@ -30,6 +30,7 @@ git clone --depth 1 --branch "$mpv_tag" https://github.com/mpv-player/mpv.git "$
     --disable-gpl \
     --disable-nonfree \
     --enable-version3 \
+    --enable-openssl \
     --disable-autodetect \
     --disable-programs \
     --disable-doc \
@@ -42,6 +43,9 @@ git clone --depth 1 --branch "$mpv_tag" https://github.com/mpv-player/mpv.git "$
     --enable-zlib
   grep -qx '#define CONFIG_GPL 0' config.h
   grep -qx '#define CONFIG_NONFREE 0' config.h
+  grep -qx '#define CONFIG_OPENSSL 1' config.h
+  grep -qx '#define CONFIG_HTTPS_PROTOCOL 1' config_components.h
+  grep -qx '#define CONFIG_TLS_PROTOCOL 1' config_components.h
   make -j"$jobs"
   make install
 )
@@ -54,6 +58,10 @@ for library in libavcodec libavfilter libavformat libavutil libswresample libsws
     exit 1
   fi
 done
+if ! ldd "$prefix/lib/libavformat.so" | grep -q 'libssl\.so'; then
+  echo "error: installed libavformat does not link to OpenSSL in $prefix/lib" >&2
+  exit 1
+fi
 
 meson setup "$work/mpv-build" "$work/mpv" \
   --prefix="$prefix" \

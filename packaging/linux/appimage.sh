@@ -66,6 +66,34 @@ cd "$work"
 restore_sql
 trap - EXIT
 
+format_dependencies="$(ldd "$media_prefix/lib/libavformat.so")"
+appdir_has_library() {
+  local library="$1" candidate resolved
+  while IFS= read -r candidate; do
+    resolved="$(readlink -f "$candidate" 2>/dev/null || true)"
+    case "$resolved" in
+      "$work/AppDir"/*) return 0 ;;
+    esac
+  done < <(find "$work/AppDir" \( -type f -o -type l \) -name "$library" -print)
+  return 1
+}
+for library in libssl.so.3 libcrypto.so.3; do
+  if ! appdir_has_library "$library"; then
+    library_path="$(printf '%s\n' "$format_dependencies" |
+      awk -v library="$library" '$1 == library && $2 == "=>" { print $3; exit }')"
+    if [ -z "$library_path" ] || [ ! -e "$library_path" ]; then
+      echo "error: could not locate $library linked by bundled libavformat" >&2
+      exit 1
+    fi
+    mkdir -p "$work/AppDir/usr/lib"
+    cp "$(readlink -f "$library_path")" "$work/AppDir/usr/lib/$library"
+  fi
+  if ! appdir_has_library "$library"; then
+    echo "error: $library is missing from the AppImage AppDir" >&2
+    exit 1
+  fi
+done
+
 # Bundle a CA certificate store. The bundled OpenSSL/Qt look for system CAs in
 # distribution-specific paths; on a user's distribution that does not match, no CA
 # certificates are found and every HTTPS request (translation, dictionary, Drive)
@@ -81,6 +109,10 @@ if [ -z "$ca_bundle" ]; then
 fi
 mkdir -p "$work/AppDir/usr/share/ca-certificates"
 cp "$ca_bundle" "$work/AppDir/usr/share/ca-certificates/ca-certificates.crt"
+if [ ! -s "$work/AppDir/usr/share/ca-certificates/ca-certificates.crt" ]; then
+  echo "error: CA certificate bundle is missing from the AppImage AppDir" >&2
+  exit 1
+fi
 
 if [ -d "$work/AppDir" ]; then
   while IFS= read -r -d '' dir; do

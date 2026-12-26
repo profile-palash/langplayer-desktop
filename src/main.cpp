@@ -134,9 +134,13 @@ int main(int argc, char *argv[])
     // found, every HTTPS request (translation, dictionary, Drive) fails verification while
     // a direct build on the same machine works. Fall back to the CA bundle shipped in the
     // AppImage (packaging/linux/appimage.sh) when the system store comes up empty.
+    // FFmpeg's OpenSSL (used by libmpv for HTTPS streams) does not read Qt's
+    // configuration, so point it at the same bundle through SSL_CERT_FILE.
+    const QString bundled =
+        QCoreApplication::applicationDirPath() + QStringLiteral("/../share/ca-certificates/ca-certificates.crt");
+    if (qEnvironmentVariableIsEmpty("SSL_CERT_FILE") && QFile::exists(bundled))
+        qputenv("SSL_CERT_FILE", bundled.toUtf8());
     if (QSslConfiguration::defaultConfiguration().caCertificates().isEmpty()) {
-        const QString bundled =
-            QCoreApplication::applicationDirPath() + QStringLiteral("/../share/ca-certificates/ca-certificates.crt");
         const QList<QSslCertificate> certs = QSslCertificate::fromPath(bundled, QSsl::Pem);
         if (!certs.isEmpty()) {
             QSslConfiguration config = QSslConfiguration::defaultConfiguration();
