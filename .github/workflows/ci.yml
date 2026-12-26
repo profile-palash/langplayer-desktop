@@ -68,6 +68,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential git meson ninja-build nasm pkg-config \
+            libass-dev libplacebo-dev libasound2-dev libpulse-dev \
             zlib1g-dev libssl-dev ca-certificates
       - name: Build LGPL media libraries
         run: JOBS="$(nproc)" bash packaging/linux/build-libmpv-lgpl.sh "$RUNNER_TEMP/lgpl-media"
