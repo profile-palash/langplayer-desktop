@@ -5,9 +5,54 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-27
+
+### Added
+
+- Auto repeat: with Auto on (the Auto button, Q, or Settings → Subtitles),
+  the same subtitle plays 3, 5, 10, 20 times or keeps repeating — your
+  choice in Settings → Subtitles, 10 by default — then the video continues.
+  This replaces the old pause-after-each-line behaviour.
+- In the player's subtitle menu you can now choose "Use as translation":
+  pick any subtitle track or language to show as the translation instead
+  of the automatic one. It follows its own timing, the Translate switch
+  still turns it on and off, and LangPlayer remembers your choice for
+  each video. Choose "Automatic (default)" to go back. You can also load
+  a subtitle file directly as the translation.
+- Settings → Dictionary has a "Use offline dictionary only" switch. When it
+  is on, clicking a word uses only dictionary packs downloaded on this
+  computer: no online dictionary, translation or word-help service is
+  asked, a translation already shown before is kept, and saving the word
+  saves the offline content, that translation and the dictionary source.
+  The source is also shown on the word card and in the saved word details.
+- Word List can delete saved words: choose the filtered words shown now or
+  all words, see the exact count for each, and type "delete" to confirm.
+  Cancel removes nothing.
+
+### Changed
+
+- The Saved filter (Today, Week, Month, All) now sits at the top of the
+  whole Practice window and applies everywhere: Match Game, Context Recall,
+  Word List and Stats only use words saved in the chosen time. Match Game no
+  longer fills a round with older words outside the filter.
+- Practice screens use cleaner monochrome glass with stronger text contrast
+  and more spacing, and fewer borders and separator lines.
+- Transcript translations now use the same colour as the translation under
+  the current subtitle.
+- Hovering a word in the subtitle under the video now pauses and shows its
+  offline meaning together; hovering out hides the meaning and resumes.
+  Clicking a word still opens the dictionary, playback stays paused while
+  it is open, and Space / A / S / D still take priority.
+
 ### Fixed
 
 - AppImages can play HTTPS streams, including videos provided by source plugins.
+- Watch history now records a link or file when you open it, even if it
+  fails to play — typed or pasted links, files from the open dialog, and
+  dragged links and files all stay in history so you can retry them.
+- Add-on downloads must now come over HTTPS, per-platform add-on packages
+  can publish a checksum for each platform, and unsafe plugin ids or entry
+  files are refused.
 
 ## [0.1.7] - 2026-12-26
 
@@ -232,7 +277,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.8
 [0.1.7]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.7
 [0.1.6]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.6
 [0.1.5]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.5

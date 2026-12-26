@@ -81,6 +81,37 @@ encoding. Re-save the file as UTF-8 in a text editor.
 - Check that **Study** is the language of the subtitles: translating "from Spanish" text that is
   actually English gives odd results.
 
+## A link says it needs a source plugin
+
+That link is a web page, not a video file. Add a source plugin for that site in
+Settings → **Add-ons**, then open the link again — it is already in your watch history
+(<kbd>H</kbd>), even though it did not play.
+
+## Auto repeat keeps replaying, or does not replay
+
+Auto repeat only replays a subtitle that ends while the video is playing. Press
+<kbd>Q</kbd> or the **Auto** button to turn it off, or pick a smaller number in
+Settings → Subtitles → **Repeat each subtitle**. Hovering a word, opening the dictionary
+or pausing stops the replay until playback continues.
+
+## The translation subtitle is wrong, or shows nothing
+
+If you chose a track under **Use as translation**, it follows that track's own timing, so
+it can be empty while the study subtitle is showing, and the other way round. Choose
+**Automatic (default)** in the subtitle menu to go back to automatic translation. The
+choice is remembered per video.
+
+## Word lookups find nothing offline
+
+With **Use offline dictionary only** on (Settings → Dictionary), only downloaded
+dictionary packs are asked. Install a pack for your study language in Settings →
+**Add-ons**, or turn the switch off to use the online dictionary again.
+
+## A Practice game says there are not enough words
+
+The **Saved** filter at the top of Practice (Today, Week, Month, All) applies to every
+Practice screen. Widen it to **All**, or save more words, and the game can start.
+
 ## Keyboard shortcuts don't work
 
 Shortcuts are off while a text box has the keyboard focus (the link box on the home screen, the

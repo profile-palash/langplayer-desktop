@@ -20,13 +20,14 @@ Text {
     function updateTextHover() {
         const link = hover.hovered ? root.linkAt(hover.point.position.x, hover.point.position.y) : ""
         const on = link.length > 0
-        // Offline pack: instant meaning on hover, playback keeps running.
-        // No pack / no entry: keep the usual hover-pause.
+        // Hovering a word shows its offline meaning (when a pack has one)
+        // and pauses, together. Hovering out hides the meaning and resumes,
+        // unless the dictionary popup is open (HoverPause handles that).
+        // Clicking is separate and unchanged: it opens the dictionary.
         hoverMeaning = on && session ? DictionaryPacks.meaning(session.wordAt(source, parseInt(link)), Settings.studyLang) : ""
-        const pauseHover = on && hoverMeaning.length === 0
-        if (pauseHover !== overText) {
-            overText = pauseHover
-            textHoverChanged(pauseHover)
+        if (on !== overText) {
+            overText = on
+            textHoverChanged(on)
         }
     }
     ToolTip {

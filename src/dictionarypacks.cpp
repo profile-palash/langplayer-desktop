@@ -3,6 +3,7 @@
 #include "apppaths.h"
 #include "archive.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -11,6 +12,7 @@
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QQmlEngine>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QSqlDatabase>
@@ -18,6 +20,12 @@
 namespace {
 DictionaryPacks *g = nullptr;
 constexpr qint64 kMax = 256 * 1024 * 1024;
+// Dictionary downloads must be HTTPS, like plugin downloads.
+bool isHttpsUrl(const QString &url)
+{
+    const QUrl parsed(url);
+    return parsed.scheme() == u"https" && !parsed.host().isEmpty();
+}
 } // namespace
 DictionaryPacks::DictionaryPacks(QObject *p)
     : QObject(p)
@@ -27,12 +35,14 @@ DictionaryPacks::DictionaryPacks(QObject *p)
 DictionaryPacks *DictionaryPacks::instance()
 {
     if (!g)
-        g = new DictionaryPacks;
+        g = new DictionaryPacks(QCoreApplication::instance());
     return g;
 }
 DictionaryPacks *DictionaryPacks::create(QQmlEngine *, QJSEngine *)
 {
-    return instance();
+    DictionaryPacks *packs = instance();
+    QQmlEngine::setObjectOwnership(packs, QQmlEngine::CppOwnership);
+    return packs;
 }
 QString DictionaryPacks::packsDir()
 {
@@ -233,8 +243,8 @@ bool DictionaryPacks::installPackage(const QByteArray &zip, const QString &sha, 
 bool DictionaryPacks::installFromFile(const QUrl &url)
 {
     QFile f(url.isLocalFile() ? url.toLocalFile() : url.toString());
-    if (!f.open(QIODevice::ReadOnly)) {
-        setStatus(tr("Could not read that file."));
+    if (!f.open(QIODevice::ReadOnly) || f.size() > kMax) {
+        setStatus(f.isOpen() ? tr("Dictionary pack is too large.") : tr("Could not read that file."));
         return false;
     }
     QString e;
@@ -278,6 +288,10 @@ void DictionaryPacks::checkUpdate(const QString &id)
     if (!found || found->updateUrl.isEmpty() || m_busy)
         return;
     Pack pack = *found;
+    if (!isHttpsUrl(pack.updateUrl)) {
+        setStatus(tr("Could not check %1 for updates.").arg(pack.name));
+        return;
+    }
     setStatus(tr("Checking %1 for updates…").arg(pack.name), true);
     auto *nam = new QNetworkAccessManager(this);
     QNetworkRequest req{QUrl(pack.updateUrl)};
@@ -288,7 +302,7 @@ void DictionaryPacks::checkUpdate(const QString &id)
         auto info = QJsonDocument::fromJson(reply->readAll()).object();
         QString version = info["version"].toString(), download = info["downloadUrl"].toString(),
                 sha = info["sha256"].toString();
-        if (reply->error() != QNetworkReply::NoError || version.isEmpty() || download.isEmpty()) {
+        if (reply->error() != QNetworkReply::NoError || version.isEmpty() || !isHttpsUrl(download)) {
             setStatus(tr("Could not check %1 for updates.").arg(pack.name));
             nam->deleteLater();
             return;
@@ -319,6 +333,10 @@ void DictionaryPacks::installFromLatestUrl(const QString &latestUrl)
 {
     if (m_busy)
         return;
+    if (!isHttpsUrl(latestUrl)) {
+        setStatus(tr("This dictionary is not ready to download yet."));
+        return;
+    }
     setStatus(tr("Downloading dictionary…"), true);
     auto *nam = new QNetworkAccessManager(this);
     QUrl url(latestUrl);
@@ -327,7 +345,7 @@ void DictionaryPacks::installFromLatestUrl(const QString &latestUrl)
         reply->deleteLater();
         auto info = QJsonDocument::fromJson(reply->readAll()).object();
         QString download = info["downloadUrl"].toString(), sha = info["sha256"].toString();
-        if (reply->error() != QNetworkReply::NoError || download.isEmpty()) {
+        if (reply->error() != QNetworkReply::NoError || !isHttpsUrl(download)) {
             setStatus(tr("This dictionary is not ready to download yet."));
             nam->deleteLater();
             return;

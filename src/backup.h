@@ -36,7 +36,8 @@ class BackupService : public QObject
     Q_PROPERTY(QVariantList archives READ archives NOTIFY changed)
 
 public:
-    explicit BackupService(QObject *parent = nullptr);
+    // No default parent: QML must use create() below, so QML and C++ share one instance.
+    explicit BackupService(QObject *parent);
 
     static BackupService *instance();
     static BackupService *create(QQmlEngine *, QJSEngine *);

@@ -67,7 +67,13 @@ flowchart LR
 | `src/contextai.*` | Context AI client (Gemini or an OpenAI-compatible API) |
 | `src/googleauth.*` | Shared Google OAuth session (email + Drive `appDataFolder`) |
 | `src/backup.*` | Scheduled Drive backups of the database, settings and prompt |
-| `src/learning.*` | Four-pair matching game over saved words |
+| `src/learning.*` | Practice: Match Game, Context Recall, Word List and Stats over saved words |
+| `src/plugins.*` | Source/speech add-ons: registry, install, update, running a plugin per link |
+| `src/dictionarypacks.*` | Offline dictionary packs (data only): install, update, lookup |
+| `src/asr.*` | Speech add-on driver: model download, chunked local subtitle generation |
+| `src/opensubtitles.*` | OpenSubtitles search and download |
+| `src/updatechecker.*` | Checks the website's latest-release file for a newer version |
+| `src/archive.*` | Zip reading for add-on packages; tar writing/reading for backups |
 | `src/languages.*` | The language list and ISO 639-1 / 639-2 matching |
 | `qml/` | The interface. `Main.qml` is the window and holds every keyboard shortcut. |
 | `tests/` | Qt Test programs; `mkvbuilder.h` writes Matroska files, `rangeserver.h` is an HTTP server |
@@ -160,7 +166,9 @@ video closes.
 
 ## Session: subtitle sources and timing
 
-Each subtitle track gets a **key**: `off`, `mpv:<track id>` or `file:<index>`. Its **source**
+Each subtitle track gets a **key**: `off`, `mpv:<track id>`, `file:<index>` or
+`plugin:<index>` (a subtitle language a source plugin returned, downloaded on first use).
+Its **source**
 decides where the cues come from:
 
 | Source | Used for | Cues come from |
@@ -175,9 +183,18 @@ On every position update `Session::updateTime` finds the active cue by binary se
 looking up `t − delay`; mpv's own `sub-delay` is only used for image subtitles.
 
 - **Previous / repeat / next** seek to a cue's start and play.
-- **Auto-pause** pauses when the cue that was on screen ends, once per cue.
+- **Auto repeat** replays the cue that was on screen when it ends naturally, until it has
+  played the number of times chosen in Settings (3, 5, 10, 20, or keep repeating), then
+  playback continues. Manual jumps and paused playback never count as a cue ending.
 - After a seek, positions from before it are ignored for a moment, so a late position update can't
-  trigger auto-pause or flash the old line.
+  trigger auto repeat or flash the old line.
+- **Use as translation**: a second, independent cue list (`m_translationCues`) shown by its own
+  timing under the study cue. The choice is stored per video in the `video_translation` table
+  (same SQLite file as watch history) as a descriptor (plugin language/label, file name, or
+  embedded track language/title/codec/ordinal), so it survives track numbers changing.
+  `Automatic (default)` is the absence of a choice; automatic translation then owns the text.
+- **Watch history** is written when a link or file is opened, before it is known to play, and
+  is never removed because playback failed. The newest 200 entries are kept.
 
 ## Clickable words
 
@@ -193,9 +210,30 @@ wrapping stay correct in every script.
 endpoint, MyMemory, DeepL, Gemini, or any OpenAI-compatible API). Results are cached in memory and in
 `translations.json` (the 4,000 most recent, saved at most every two seconds with `QSaveFile`).
 
-`WordLookup` fills the dictionary card: a translation of the word, plus definitions from
-dictionaryapi.dev for English and the Wiktionary REST API for other languages, preferring entries in
-the language being studied.
+`WordLookup` fills the dictionary card: a translation of the word, plus definitions from a
+downloaded offline pack when one has the word, otherwise dictionaryapi.dev for English and the
+Wiktionary REST API for other languages, preferring entries in the language being studied. With
+offline dictionary only on (Settings → Dictionary), no outside service is asked for a clicked
+word: the pack content and any already-cached translation are what is shown and saved, together
+with the dictionary source.
+
+## Add-ons, dictionary packs and saved words
+
+`Plugins`, `DictionaryPacks`, `WordStore`, `AppSettings`, `GoogleAuth` and `BackupService`
+are singletons shared by QML and C++: `create()` returns the one `instance()` with C++
+ownership, so the QML engine never deletes it. The add-on list comes from the community
+registry (not built in); installs and updates download over HTTPS and verify the package
+SHA-256 when the add-on's `latest.json` provides one (per-platform `sha256s` are supported
+for multi-platform packages). Plugin packages are zip files; entry files must stay inside
+the plugin folder, and plugin ids are restricted to a safe character set so an install can
+never delete outside its own folder. Dictionary packs are data only: anything but
+`pack.json`, `dictionary.db`, `ATTRIBUTION.md`, `README.md` and `LICENSE*` is rejected.
+
+Saved words live in SQLite (`words.sqlite`, shared with watch history). Each word records
+the dictionary `source` its meaning came from. Practice reads through one strict
+saved-time filter (`day`/`week`/`month`/`all`): Match Game's SQL, Context Recall, Word
+List and Stats all use the same range, with no widening to older words. Deleting words is
+a single transaction over an exact id list snapshot taken when the dialog opens.
 
 ## Threads
 

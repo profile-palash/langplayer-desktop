@@ -189,6 +189,7 @@ ApplicationWindow {
         onWordClicked: (word, pos, cue) => window.openWord(word, pos, cue)
         onToggleFullscreenRequested: window.toggleFullscreen()
         onLoadSubtitleRequested: subtitleDialog.open()
+        onLoadTranslationRequested: translationDialog.open()
         onOpenSubtitlesRequested: openSubtitlesDialog.open()
         onGenerateSubtitlesRequested: asrDialog.open()
     }
@@ -274,6 +275,13 @@ ApplicationWindow {
         onAccepted: appSession.loadSubtitleFile(selectedFile)
     }
 
+    FileDialog {
+        id: translationDialog
+        title: qsTr("Load translation subtitles")
+        nameFilters: [qsTr("Subtitles (*.srt *.vtt *.ass *.ssa)"), qsTr("All files (*)")]
+        onAccepted: appSession.loadTranslationFile(selectedFile)
+    }
+
     OpenSubtitlesDialog {
         id: openSubtitlesDialog
         session: appSession
@@ -339,8 +347,8 @@ ApplicationWindow {
         sequence: "Q"
         enabled: window.playerKeys
         onActivated: {
-            appSession.autoPause = !appSession.autoPause
-            playerView.showOsd(appSession.autoPause ? qsTr("Auto-pause on") : qsTr("Auto-pause off"))
+            appSession.autoRepeat = !appSession.autoRepeat
+            playerView.showOsd(appSession.autoRepeat ? qsTr("Auto repeat on") : qsTr("Auto repeat off"))
         }
     }
     Shortcut { sequence: "J"; enabled: window.playerKeys; onActivated: appSession.cycleSubtitle() }

@@ -102,7 +102,9 @@ my-plugin/
 }
 ```
 
-- `id`: stable, unique, reverse-domain style. Changing it makes a new plugin.
+- `id`: stable, unique, reverse-domain style, using only lowercase letters, digits,
+  `.`, `_` and `-` (starting with a letter or digit). Changing it makes a new plugin.
+  Unsafe ids are refused, because the id names the plugin's folder.
 - `name`: shown in Settings and as the history source label. Keep it short.
 - `version`: your own semantic version. Bump it for every release.
 - `apiVersion`: the contract version. LangPlayer refuses plugins built for a
@@ -110,11 +112,12 @@ my-plugin/
 - `hosts`: exact hosts, or `*.example.com` for subdomains (not the bare
   domain — list both if you want both).
 - `entry.type`: `python` (system Python 3), `node` (system Node), or
-  `executable` (a program file in the package, run directly). LangPlayer
-  bundles no interpreter; if it is missing, the user gets a simple message.
+  `executable` (a program file in the package, run directly). `entry.file`
+  must be a path inside the package. LangPlayer bundles no interpreter; if
+  it is missing, the user gets a simple message.
 - `permissions`: declare what you use — `network`, `run-external-tool`
   (you run another program the user installed), `cookies` (you ask the user
-  for their cookies). These are shown to the user before installing.
+  for their cookies). These are shown to the user in the add-on list.
 - `updateUrl`: optional; enables the Update button (see Publishing).
 
 ## Example plugin (Python)
@@ -155,7 +158,7 @@ traceback on stdout.
    Check the title, streams, qualities and subtitles, and the error case
    (bad link, missing tool, login wall).
 2. Package it (below), install it in LangPlayer via
-   **Settings → Plugins → Install plugin from file…**, open a link from your
+   **Settings → Add-ons → Install from a file…**, open a link from your
    site, and check playback, quality switching, subtitles, and the history
    entry (title + your plugin name as the source label).
 3. Test with the tool/interpreter missing, if you depend on one: the user
@@ -170,7 +173,9 @@ zip -r my-plugin.zip plugin.json main.py README.md
 ```
 
 Users install the `.zip` (or rename it `.lpplugin`) from
-Settings → Plugins. LangPlayer shows a trust warning before installing.
+Settings → Add-ons → **Install from a file…**. LangPlayer shows a trust warning before
+installing a plugin from a file, and the add-on's declared permissions are shown in the
+list after installing.
 
 ## Publishing and updates
 
@@ -190,6 +195,31 @@ versions, downloads the zip, verifies its SHA-256 against `sha256`, and
 installs it. Updates are never silent or automatic. Keep `latest.json` and
 the zip in sync: bump `version` in both `plugin.json` and `latest.json`, and
 recompute the hash for every release.
+
+`latest.json`, `updateUrl` and every download URL must be **HTTPS**; plain-HTTP
+add-on downloads are refused. Always publish `sha256`: without it LangPlayer can
+only trust the HTTPS connection, not the exact file. A package with a different
+zip per platform uses `downloads` plus a matching hash per platform:
+
+```json
+{
+  "version": "1.1.0",
+  "downloads": {
+    "linux": "https://example.com/releases/my-plugin-linux.zip",
+    "windows": "https://example.com/releases/my-plugin-windows.zip",
+    "macos": "https://example.com/releases/my-plugin-macos.zip"
+  },
+  "sha256s": {
+    "linux": "<hex sha256 of the linux zip>",
+    "windows": "<hex sha256 of the windows zip>",
+    "macos": "<hex sha256 of the macos zip>"
+  }
+}
+```
+
+The same `latest.json` shape is used for a first install from the community
+registry: the registry entry's `latestUrl` points at it. Dictionary packs use
+the single-`downloadUrl` form and must publish `sha256`.
 
 ## Security rules
 
@@ -222,9 +252,11 @@ users to only install plugins from people they trust. As an author:
 ## Dictionary packs (data only)
 
 Dictionary packs are separate downloads, never bundled in the app binary, and
-contain no code. Install one in Settings → Dictionary → Offline dictionary
-packs. Word lookups use an installed pack for the study language first and
-fall back to the online dictionary when the word is not in the pack.
+contain no code. Install one in Settings → Add-ons, or from a file in
+Settings → Dictionary. Word lookups use an installed pack for the study
+language first and fall back to the online dictionary when the word is not
+in the pack — unless the user turns on **Use offline dictionary only**, in
+which case no online service is asked for a clicked word at all.
 
 A `.lpdpack` file is a zip containing only `pack.json`, `dictionary.db`
 (SQLite table `entries(word, phonetic, entries_json)`), and `ATTRIBUTION.md`

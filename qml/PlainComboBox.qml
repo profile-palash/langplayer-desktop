@@ -26,7 +26,7 @@ ComboBox {
         x: control.width - width - 8
         anchors.verticalCenter: parent.verticalCenter
         text: "▾"
-        color: Theme.muted
+        color: Theme.text
         font.pixelSize: 12
     }
     popup: Popup {
@@ -34,7 +34,7 @@ ComboBox {
         width: control.width
         implicitHeight: Math.min(contentItem.implicitHeight, 320)
         padding: 4
-        background: Rectangle { radius: 10; color: Theme.panel2 }
+        background: Rectangle { radius: 12; color: Theme.panel; border.color: Theme.border; border.width: 1 }
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
@@ -58,6 +58,7 @@ ComboBox {
             text: control.textRole ? model[control.textRole] : modelData
             color: Theme.text
             font.pixelSize: 13
+            font.bold: parent.highlighted
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
         }

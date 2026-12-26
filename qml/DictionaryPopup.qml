@@ -230,8 +230,17 @@ Popup {
                 Label {
                     Layout.fillWidth: true
                     visible: popup.lookup && !popup.lookup.lookingUp && popup.lookup.entries.length === 0
-                    text: qsTr("No dictionary entry found.")
+                    text: Settings.offlineDictionary ? qsTr("No offline dictionary entry found.")
+                                                     : qsTr("No dictionary entry found.")
                     color: Theme.muted
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: popup.lookup && popup.lookup.source.length > 0
+                    text: qsTr("Source: %1").arg(popup.lookup ? popup.lookup.source : "")
+                    color: Theme.muted
+                    font.pixelSize: 12
                     wrapMode: Text.Wrap
                 }
                 Repeater {

@@ -408,15 +408,21 @@ Dialog {
 
     component DictionaryPage: PageColumn {
         OptionSwitch {
+            label: qsTr("Use offline dictionary only")
+            checked: Settings.offlineDictionary
+            onToggled: on => Settings.offlineDictionary = on
+        }
+        Hint { text: qsTr("When this is on, clicking a word uses only the dictionary packs downloaded on this computer. LangPlayer does not ask online services for that word, and a translation already shown before is kept when you save the word.") }
+        OptionSwitch {
             label: qsTr("Play a word’s sound when it is clicked")
             checked: Settings.autoPlayWordAudio
             onToggled: on => Settings.autoPlayWordAudio = on
         }
 
         SectionTitle { text: qsTr("Offline dictionary packs") }
-        Hint { text: qsTr("Dictionary packs are separate downloads with word meanings for one language. They contain data only — no code — and are not part of the app download. When a pack is installed, word lookups use it first and only go online if the word is not in the pack.") }
+        Hint { text: qsTr("Dictionary packs are separate downloads with word meanings for one language. They contain data only — no code — and are not part of the app download. When a pack is installed, word lookups use it first. Unless offline dictionary only is on, they go online if the word is not in the pack.") }
         Button { text: qsTr("Install dictionary pack from file…"); focusPolicy: Qt.NoFocus; enabled: !DictionaryPacks.busy; onClicked: dictPackDialog.open() }
-        Label { Layout.fillWidth: true; visible: DictionaryPacks.packs.length === 0; wrapMode: Text.Wrap; color: Theme.muted; text: qsTr("No dictionary packs installed yet. Dictionary lookups use the internet.") }
+        Label { Layout.fillWidth: true; visible: DictionaryPacks.packs.length === 0; wrapMode: Text.Wrap; color: Theme.muted; text: Settings.offlineDictionary ? qsTr("No dictionary packs installed yet, so offline lookups will find nothing. Install a pack below or in Add-ons.") : qsTr("No dictionary packs installed yet. Dictionary lookups use the internet.") }
         Repeater {
             model: DictionaryPacks.packs
             delegate: ColumnLayout {
@@ -782,7 +788,7 @@ Dialog {
             onActivated: index => Settings.asrModel = asrModels[index].id
         }
         Hint {
-            text: qsTr("Speech runs in the separate Whisper plugin (Settings → Plugins to install it), so the app itself stays small. Choose a model size here; models download on demand from the subtitle menu → Generate subtitles (local).")
+            text: qsTr("Speech runs in the separate Whisper add-on (Settings → Add-ons to install it), so the app itself stays small. Choose a model size here; models download on demand from the subtitle menu → Generate subtitles (local).")
         }
     }
 
@@ -800,6 +806,27 @@ Dialog {
             }
             Label { text: Math.round(Settings.subtitleScale * 100) + "%"; font.family: Theme.mono }
         }
+        OptionSwitch {
+            label: qsTr("Auto repeat subtitle (Q)")
+            checked: host.session ? host.session.autoRepeat : false
+            onToggled: on => { if (host.session) host.session.autoRepeat = on }
+        }
+        Label { text: qsTr("Repeat each subtitle"); color: Theme.muted }
+        PlainComboBox {
+            id: autoRepeatBox
+            focusPolicy: Qt.NoFocus
+            Layout.fillWidth: true
+            readonly property var values: [3, 5, 10, 20, 0]
+            model: [qsTr("3 times"), qsTr("5 times"), qsTr("10 times"), qsTr("20 times"), qsTr("Keep repeating")]
+            function sync() { currentIndex = Math.max(0, values.indexOf(Settings.autoRepeatCount)) }
+            Component.onCompleted: sync()
+            onActivated: index => Settings.autoRepeatCount = values[index]
+            Connections {
+                target: Settings
+                function onAutoRepeatCountChanged() { autoRepeatBox.sync() }
+            }
+        }
+        Hint { text: qsTr("With Auto on, the same subtitle plays this many times, then the video continues. Turn Auto on or off here, with the Auto button in the player, or with Q.") }
         Label { text: qsTr("Delay"); color: Theme.muted }
         RowLayout {
             Label {
@@ -1091,10 +1118,9 @@ Dialog {
             color: UpdateChecker.updateAvailable ? Theme.cyan : Theme.muted
         }
 
-        AboutLink { label: qsTr("Homepage"); url: "https://profile-palash.github.io/LangPlayer/" }
-        AboutLink { label: qsTr("User guide"); url: "https://profile-palash.github.io/LangPlayer/guide.html" }
-        AboutLink { label: qsTr("Report a problem"); url: "https://profile-palash.github.io/LangPlayer/feedback.html" }
-        AboutLink { label: qsTr("GitHub issues"); url: "https://github.com/profile-palash/LangPlayer/issues" }
+        AboutLink { label: qsTr("Homepage"); url: "https://langplayer.palashh.com.bd/" }
+        AboutLink { label: qsTr("User guide"); url: "https://github.com/profile-palash/langplayer-desktop/blob/main/docs/USER_GUIDE.md" }
+        AboutLink { label: qsTr("Report a problem"); url: "https://github.com/profile-palash/langplayer-desktop/issues" }
 
         SectionTitle { text: qsTr("Credits") }
         Label {

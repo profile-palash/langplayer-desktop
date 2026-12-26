@@ -71,7 +71,7 @@ private slots:
                    "'format':'srt','auto':False}]}))\n");
         main.close();
 
-        Plugins plugins;
+        Plugins plugins(nullptr);
         const Plugins::Plugin *matched = plugins.match(QUrl(QStringLiteral("https://example.com/watch?v=1")));
         QVERIFY(matched);
         QCOMPARE(matched->name, QStringLiteral("TestSite"));
@@ -256,7 +256,9 @@ private slots:
         const QString url = QStringLiteral("https://www.youtube.com/watch?v=abc123");
         settings->addRecent(url);
         QCOMPARE(settings->recentLabel(url), QStringLiteral("watch"));
-        // The real title arrives after the video loads and replaces "watch" in history.
+        // A source plugin claims the link, then the real title arrives after
+        // the video loads and replaces "watch" in history.
+        settings->setRecentSource(url, QStringLiteral("TestSite"));
         settings->setRecentTitle(url, QStringLiteral("Big Buck Bunny"));
         QCOMPARE(settings->recentLabel(url), QStringLiteral("Big Buck Bunny"));
         QCOMPARE(settings->recent().first(), url);
@@ -264,10 +266,10 @@ private slots:
         settings->addRecent(QStringLiteral("/movies/Film.mkv"));
         QCOMPARE(settings->recent().first(), QStringLiteral("/movies/Film.mkv"));
         QCOMPARE(settings->recentLabel(QStringLiteral("/movies/Film.mkv")), QStringLiteral("Film.mkv"));
-        QCOMPARE(settings->recentSource(url), QStringLiteral("YouTube"));
+        QCOMPARE(settings->recentSource(url), QStringLiteral("TestSite"));
         QCOMPARE(settings->recentSource(QStringLiteral("https://example.com/movie.mp4")), QStringLiteral("Web"));
         QCOMPARE(settings->recentSource(QStringLiteral("/movies/Film.mkv")), QStringLiteral("Local"));
-        // Failed opens are removed again, titles included.
+        // Removing an entry by hand removes its title too.
         settings->removeRecent(url);
         QVERIFY(!settings->recent().contains(url));
         QCOMPARE(settings->recentLabel(url), QStringLiteral("watch"));
@@ -296,6 +298,254 @@ private slots:
         QCOMPARE(settings->recent().size(), 200);
         settings->clearRecent();
         QVERIFY(settings->recent().isEmpty());
+    }
+
+    void autoRepeatCountsThenContinues()
+    {
+        AppSettings *settings = AppSettings::instance();
+        // Only the offered counts stick; anything else falls back to 10.
+        settings->setAutoRepeatCount(7);
+        QCOMPARE(settings->autoRepeatCount(), 10);
+        settings->setAutoRepeatCount(3);
+
+        Session s;
+        s.setCuesForTesting(sampleCues());
+        QSignalSpy seeks(&s, &Session::seekRequested);
+        s.setAutoRepeat(true);
+
+        // First cue plays three times in total, then playback continues.
+        s.updateTime(1.2);
+        QCOMPARE(s.activeIndex(), 0);
+        s.updateTime(2.6); // cue ended
+        QCOMPARE(s.activeIndex(), 0);
+        QCOMPARE(seeks.count(), 1);
+        QCOMPARE(seeks.last().first().toDouble(), 1.0);
+        s.updateTime(1.2);
+        s.updateTime(2.6);
+        QCOMPARE(s.activeIndex(), 0);
+        QCOMPARE(seeks.count(), 2);
+        s.updateTime(1.2);
+        s.updateTime(2.6); // third play ended: continue, no more replay
+        QCOMPARE(s.activeIndex(), -1);
+        QCOMPARE(seeks.count(), 2);
+
+        // The next cue gets its own count.
+        s.updateTime(4.5);
+        QCOMPARE(s.activeIndex(), 1);
+        s.updateTime(6.1);
+        QCOMPARE(s.activeIndex(), 1);
+        QCOMPARE(seeks.count(), 3);
+        QCOMPARE(seeks.last().first().toDouble(), 4.0);
+
+        // A manual jump is not a cue ending and starts that cue's count again.
+        s.stepSubtitle(1); // D to cue 3
+        QCOMPARE(s.activeIndex(), 2);
+        const int afterJump = int(seeks.count());
+        s.updateTime(8.5);
+        s.updateTime(9.1);
+        QCOMPARE(s.activeIndex(), 2);
+        QCOMPARE(seeks.count(), afterJump + 1);
+
+        // Keep repeating: every ending replays, until Auto is switched off.
+        settings->setAutoRepeatCount(0);
+        for (int i = 0; i < 5; ++i) {
+            s.updateTime(8.5);
+            s.updateTime(9.1);
+            QCOMPARE(s.activeIndex(), 2);
+        }
+        s.setAutoRepeat(false);
+        s.updateTime(8.5);
+        s.updateTime(9.1);
+        QCOMPARE(s.activeIndex(), -1);
+
+        settings->setAutoRepeatCount(10);
+    }
+
+    void autoRepeatIgnoresFarJumps()
+    {
+        AppSettings::instance()->setAutoRepeatCount(10);
+        Session s;
+        s.setCuesForTesting(sampleCues());
+        QSignalSpy seeks(&s, &Session::seekRequested);
+        s.setAutoRepeat(true);
+        s.updateTime(1.2);
+        QCOMPARE(s.activeIndex(), 0);
+        s.updateTime(12.2); // seeked far ahead, not the cue ending
+        QCOMPARE(s.activeIndex(), 3);
+        QCOMPARE(seeks.count(), 0);
+        s.updateTime(4.5); // backwards jump
+        QCOMPARE(s.activeIndex(), 1);
+        QCOMPARE(seeks.count(), 0);
+    }
+
+    void failedOpensStayInHistory()
+    {
+        AppSettings *settings = AppSettings::instance();
+        settings->clearRecent();
+        Session s;
+
+        // A link that needs a source plugin is recorded before it fails.
+        const QString page = QStringLiteral("https://example.com/watch");
+        s.open(page);
+        QVERIFY(!s.errorText().isEmpty());
+        QVERIFY(settings->recent().contains(page));
+
+        // A missing file (typed path, open dialog, or drag-and-drop) too.
+        const QString missing = QStringLiteral("/tmp/langplayer-missing-film-xyz.mkv");
+        s.open(missing);
+        QVERIFY(s.errorText().contains(QStringLiteral("File not found")));
+        QCOMPARE(settings->recent().first(), missing);
+        const QString dropped = QStringLiteral("/tmp/langplayer-missing-drag-xyz.mp4");
+        s.openUrl(QUrl::fromLocalFile(dropped));
+        QCOMPARE(settings->recent().first(), dropped);
+
+        // A direct media link is recorded when opened, before it loads.
+        const QString movie = QStringLiteral("https://example.com/movie.mp4");
+        s.open(movie);
+        QCOMPARE(settings->recent().first(), movie);
+        s.close();
+
+        // A bare word in the link field is not an opened file or link.
+        s.open(QStringLiteral("hello"));
+        QVERIFY(!s.errorText().isEmpty());
+        QVERIFY(!settings->recent().contains(QDir::currentPath() + QStringLiteral("/hello")));
+        settings->clearRecent();
+    }
+
+    // A chosen translation track follows its own cue timing, not the study
+    // cue's, and Translate on/off still controls it.
+    void translationTrackOwnTiming()
+    {
+        Session s;
+        s.setCuesForTesting(sampleCues()); // study: 1.0-2.5, 4.0-6.0, ...
+        QVERIFY(s.loadSubtitleData(QStringLiteral("bangla.srt"), QStringLiteral("1\n00:00:03,000 --> 00:00:05,000\n"
+                                                                                "Translation one\n\n"
+                                                                                "2\n00:00:05,500 --> 00:00:07,000\n"
+                                                                                "Translation two\n")));
+        s.selectSubtitle(QStringLiteral("file:0")); // back to the study track
+        QCOMPARE(s.translationKey(), QStringLiteral("auto"));
+
+        s.selectTranslation(QStringLiteral("file:1"));
+        QCOMPARE(s.translationKey(), QStringLiteral("file:1"));
+        QCOMPARE(s.subtitleKey(), QStringLiteral("file:0")); // study unchanged
+
+        s.setTranslateEnabled(true);
+        s.updateTime(1.5); // study cue on, translation cue not yet
+        QCOMPARE(s.activeText(), QStringLiteral("Hello there"));
+        QCOMPARE(s.activeTranslation(), QString());
+        s.updateTime(3.2); // no study cue, translation cue on by its own timing
+        QCOMPARE(s.activeText(), QString());
+        QCOMPARE(s.activeTranslation(), QStringLiteral("Translation one"));
+        s.updateTime(4.5); // both on, different cues
+        QCOMPARE(s.activeText(), QStringLiteral("How are you?"));
+        QCOMPARE(s.activeTranslation(), QStringLiteral("Translation one"));
+        s.updateTime(5.6); // translation moved on while the study cue stayed
+        QCOMPARE(s.activeText(), QStringLiteral("How are you?"));
+        QCOMPARE(s.activeTranslation(), QStringLiteral("Translation two"));
+        s.updateTime(7.5); // translation cue ended by its own end time
+        QCOMPARE(s.activeTranslation(), QString());
+
+        s.setTranslateEnabled(false);
+        s.updateTime(3.2);
+        QCOMPARE(s.activeTranslation(), QString());
+        s.setTranslateEnabled(true);
+        QCOMPARE(s.activeTranslation(), QStringLiteral("Translation one"));
+
+        // The menu entries say which one is the translation.
+        for (const QVariant &v : s.subtitleOptions()) {
+            const QVariantMap m = v.toMap();
+            if (m.value("key") == QStringLiteral("file:1")) {
+                QVERIFY(m.value("canTranslate").toBool());
+                QVERIFY(m.value("translationActive").toBool());
+            }
+            if (m.value("key") == QStringLiteral("off"))
+                QVERIFY(!m.value("canTranslate").toBool());
+        }
+    }
+
+    // With nothing chosen, automatic translation behaves as before; choosing
+    // a track replaces it and switching back restores it.
+    void translationDefaultUnchanged()
+    {
+        AppSettings *settings = AppSettings::instance();
+        const QString study = settings->studyLang();
+        const QString native = settings->nativeLang();
+        // Same study/native language makes automatic translation answer
+        // synchronously with the study text, without any network.
+        settings->setStudyLang(QStringLiteral("en"));
+        settings->setNativeLang(QStringLiteral("en"));
+
+        Session s;
+        s.setCuesForTesting(sampleCues());
+        QVERIFY(s.loadSubtitleData(QStringLiteral("bangla.srt"),
+                                   QStringLiteral("1\n00:00:01,000 --> 00:00:03,000\nChosen translation\n")));
+        s.selectSubtitle(QStringLiteral("file:0"));
+        s.setTranslateEnabled(true);
+        s.updateTime(1.5);
+        QCOMPARE(s.translationKey(), QStringLiteral("auto"));
+        QCOMPARE(s.activeTranslation(), QStringLiteral("Hello there"));
+
+        s.selectTranslation(QStringLiteral("file:1"));
+        QCOMPARE(s.activeTranslation(), QStringLiteral("Chosen translation"));
+
+        s.selectTranslation(QStringLiteral("auto"));
+        QCOMPARE(s.translationKey(), QStringLiteral("auto"));
+        QCOMPARE(s.activeTranslation(), QStringLiteral("Hello there"));
+
+        settings->setStudyLang(study);
+        settings->setNativeLang(native);
+    }
+
+    // The choice is remembered per video (source link/path) and restored on
+    // reopen; other videos keep automatic translation, and switching back
+    // to Automatic forgets it.
+    void translationRememberedPerVideo()
+    {
+        AppSettings *settings = AppSettings::instance();
+        settings->clearRecent();
+        const QString videoA = QStringLiteral("https://example.com/movie-a.mp4");
+        const QString videoB = QStringLiteral("https://example.com/movie-b.mp4");
+        const QString bangla = QStringLiteral("1\n00:00:01,000 --> 00:00:03,000\nChosen translation\n");
+        QVERIFY(settings->translationChoice(videoA).isEmpty());
+
+        {
+            Session s;
+            s.setCuesForTesting(sampleCues(), videoA);
+            QVERIFY(s.loadSubtitleData(QStringLiteral("bangla.srt"), bangla));
+            s.selectSubtitle(QStringLiteral("file:0"));
+            s.selectTranslation(QStringLiteral("file:1"));
+            QVERIFY(!settings->translationChoice(videoA).isEmpty());
+            QVERIFY(settings->translationChoice(videoB).isEmpty());
+        }
+        {
+            // Reopening the same video: loading the same subtitle file again
+            // restores it as the translation without being asked.
+            Session s;
+            s.setCuesForTesting(sampleCues(), videoA);
+            QCOMPARE(s.translationKey(), QStringLiteral("auto")); // file not loaded yet
+            QVERIFY(s.loadSubtitleData(QStringLiteral("bangla.srt"), bangla));
+            QCOMPARE(s.translationKey(), QStringLiteral("file:1"));
+            s.setTranslateEnabled(true);
+            s.updateTime(1.5);
+            QCOMPARE(s.activeTranslation(), QStringLiteral("Chosen translation"));
+            // Switching back to Automatic forgets the choice for this video.
+            s.selectTranslation(QStringLiteral("auto"));
+            QVERIFY(settings->translationChoice(videoA).isEmpty());
+        }
+        {
+            Session s;
+            s.setCuesForTesting(sampleCues(), videoA);
+            QVERIFY(s.loadSubtitleData(QStringLiteral("bangla.srt"), bangla));
+            QCOMPARE(s.translationKey(), QStringLiteral("auto"));
+        }
+        {
+            // A different video is unaffected by another video's choice.
+            Session s;
+            s.setCuesForTesting(sampleCues(), videoB);
+            QVERIFY(s.loadSubtitleData(QStringLiteral("bangla.srt"), bangla));
+            QCOMPARE(s.translationKey(), QStringLiteral("auto"));
+        }
+        settings->clearRecent();
     }
 
     void closeResets()

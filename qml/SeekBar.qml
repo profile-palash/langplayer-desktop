@@ -42,7 +42,7 @@ Item {
             width: seek.fraction * rail.width
             height: rail.height
             radius: rail.radius
-            color: Theme.cyan
+            color: Theme.overlayText
         }
     }
 

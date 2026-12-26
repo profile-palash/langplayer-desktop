@@ -18,6 +18,7 @@ Item {
     signal wordClicked(string word, point scenePos, int cueIndex)
     signal toggleFullscreenRequested
     signal loadSubtitleRequested
+    signal loadTranslationRequested
     signal openSubtitlesRequested
     signal generateSubtitlesRequested
 
@@ -65,6 +66,7 @@ Item {
                         onWordClicked: (word, pos, cue) => view.wordClicked(word, pos, cue)
                         onToggleFullscreenRequested: view.toggleFullscreenRequested()
                         onLoadSubtitleRequested: view.loadSubtitleRequested()
+                        onLoadTranslationRequested: view.loadTranslationRequested()
                         onOpenSubtitlesRequested: view.openSubtitlesRequested()
                         onGenerateSubtitlesRequested: view.generateSubtitlesRequested()
                     }

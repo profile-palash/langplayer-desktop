@@ -242,6 +242,24 @@ void AppSettings::setGameFontScale(double v)
 bool AppSettings::autoPlayWordAudio() const { return m_settings.value("dictionary/autoPlayAudio", true).toBool(); }
 void AppSettings::setAutoPlayWordAudio(bool v) { store("dictionary/autoPlayAudio", v, &AppSettings::autoPlayWordAudioChanged); }
 
+int AppSettings::autoRepeatCount() const
+{
+    const int v = m_settings.value("subtitles/autoRepeatCount", 10).toInt();
+    return (v == 0 || v == 3 || v == 5 || v == 10 || v == 20) ? v : 10;
+}
+void AppSettings::setAutoRepeatCount(int v)
+{
+    if (!(v == 0 || v == 3 || v == 5 || v == 10 || v == 20))
+        v = 10;
+    store("subtitles/autoRepeatCount", v, &AppSettings::autoRepeatCountChanged);
+}
+
+bool AppSettings::offlineDictionary() const { return m_settings.value("dictionary/offlineOnly", false).toBool(); }
+void AppSettings::setOfflineDictionary(bool v)
+{
+    store("dictionary/offlineOnly", v, &AppSettings::offlineDictionaryChanged);
+}
+
 QString AppSettings::themeMode() const { return m_settings.value("appearance/theme", "system").toString(); }
 void AppSettings::setThemeMode(const QString &v) { store("appearance/theme", v, &AppSettings::themeModeChanged); }
 // clang-format on
@@ -459,6 +477,14 @@ QSqlDatabase historyDb()
                                "source TEXT NOT NULL DEFAULT '',"
                                "played_at INTEGER NOT NULL DEFAULT 0)")))
         qWarning() << "Watch history table could not be created:" << q.lastError().text();
+    // Per-video "use as translation" choices, keyed by the same source
+    // link/path as watch history. Its own table so replaying a video (which
+    // rewrites its history row) never loses the choice.
+    if (!q.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS video_translation ("
+                               "location TEXT PRIMARY KEY,"
+                               "choice TEXT NOT NULL DEFAULT '',"
+                               "updated_at INTEGER NOT NULL DEFAULT 0)")))
+        qWarning() << "Translation choice table could not be created:" << q.lastError().text();
     return db;
 }
 
@@ -607,8 +633,8 @@ void AppSettings::setRecentTitle(const QString &location, const QString &title)
     if (location.isEmpty() || clean.isEmpty())
         return;
     // Local and direct web files are shown by file name, never by a title
-    // the player happened to report. Only source-plugin links (YouTube
-    // etc.) are shown by their real title.
+    // the player happened to report. Only links a source plugin claimed
+    // (its name is stored as the source) are shown by their real title.
     const QString source = recentSource(location);
     if (source == tr("Local") || source == tr("Web"))
         return;
@@ -632,6 +658,7 @@ void AppSettings::clearRecent()
     if (db.isOpen()) {
         QSqlQuery q(db);
         q.exec(QStringLiteral("DELETE FROM watch_history"));
+        q.exec(QStringLiteral("DELETE FROM video_translation"));
     }
     m_settings.remove(QStringLiteral("recent"));
     m_settings.remove(QStringLiteral("recentTitles"));
@@ -675,6 +702,49 @@ void AppSettings::setRecentSource(const QString &location, const QString &source
         emit recentChanged();
 }
 
+QString AppSettings::translationChoice(const QString &location) const
+{
+    if (location.isEmpty())
+        return {};
+    QSqlDatabase db = historyDb();
+    if (!db.isOpen())
+        return {};
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT choice FROM video_translation WHERE location = ?"));
+    q.addBindValue(location);
+    if (q.exec() && q.next())
+        return q.value(0).toString();
+    return {};
+}
+
+void AppSettings::setTranslationChoice(const QString &location, const QString &choice)
+{
+    if (location.isEmpty())
+        return;
+    QSqlDatabase db = historyDb();
+    if (!db.isOpen())
+        return;
+    QSqlQuery q(db);
+    if (choice.isEmpty()) {
+        q.prepare(QStringLiteral("DELETE FROM video_translation WHERE location = ?"));
+        q.addBindValue(location);
+        q.exec();
+        return;
+    }
+    q.prepare(QStringLiteral("INSERT INTO video_translation(location, choice, updated_at) VALUES(?, ?, ?) "
+                             "ON CONFLICT(location) DO UPDATE SET choice = excluded.choice, "
+                             "updated_at = excluded.updated_at"));
+    q.addBindValue(location);
+    q.addBindValue(choice);
+    q.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    if (!q.exec())
+        qWarning() << "Translation choice could not be recorded:" << q.lastError().text();
+    // Keep the newest choices only, like watch history.
+    QSqlQuery trim(db);
+    trim.exec(QStringLiteral("DELETE FROM video_translation WHERE location NOT IN "
+                             "(SELECT location FROM video_translation ORDER BY updated_at DESC LIMIT 500)"));
+}
+
 QString AppSettings::recentSource(const QString &location) const
 {
     migrateHistoryFromSettings(m_settings);
@@ -692,10 +762,8 @@ QString AppSettings::recentSource(const QString &location) const
     const QUrl url = QUrl::fromUserInput(location);
     if (url.isLocalFile() || url.scheme().isEmpty())
         return tr("Local");
-    const QString host = url.host().toLower();
-    if (host == u"youtu.be" || host == u"youtube.com" || host.endsWith(u".youtube.com") ||
-        host == u"youtube-nocookie.com" || host.endsWith(u".youtube-nocookie.com"))
-        return QStringLiteral("YouTube");
+    // A source plugin's own name is stored with the entry and returned above;
+    // the app itself only labels links generically.
     return tr("Web");
 }
 
@@ -789,6 +857,8 @@ void AppSettings::importJson(const QJsonObject &object)
     emit subtitleScaleChanged();
     emit gameFontScaleChanged();
     emit autoPlayWordAudioChanged();
+    emit autoRepeatCountChanged();
+    emit offlineDictionaryChanged();
     emit hwdecChanged();
     emit streamEngineChanged();
     emit prefetchTranscriptChanged();

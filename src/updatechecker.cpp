@@ -6,6 +6,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QQmlEngine>
 #include <QUrl>
 #include <QVersionNumber>
 
@@ -19,9 +20,17 @@ UpdateChecker::UpdateChecker(QObject *parent)
     , m_nam(new QNetworkAccessManager(this))
 {}
 
+UpdateChecker *UpdateChecker::instance()
+{
+    static UpdateChecker *checker = new UpdateChecker(QCoreApplication::instance());
+    return checker;
+}
+
 UpdateChecker *UpdateChecker::create(QQmlEngine *, QJSEngine *)
 {
-    return new UpdateChecker;
+    UpdateChecker *checker = instance();
+    QQmlEngine::setObjectOwnership(checker, QQmlEngine::CppOwnership);
+    return checker;
 }
 
 QString UpdateChecker::downloadUrl() const

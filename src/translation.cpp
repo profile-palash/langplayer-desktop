@@ -186,6 +186,17 @@ void TranslationService::translate(const QString &input, const QString &from, co
                   [callback](const QStringList &results, const QString &error) { callback(results.value(0), error); });
 }
 
+QString TranslationService::cachedTranslation(const QString &text, const QString &from, const QString &to) const
+{
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty())
+        return {};
+    if (Languages::sameLanguage(from, to))
+        return trimmed;
+    const QString provider = AppSettings::instance()->translationProvider();
+    return m_cache.value(cacheKey(provider, from, to, trimmed));
+}
+
 void TranslationService::translateMany(const QStringList &texts, const QString &from, const QString &to,
                                        QObject *context, TranslateManyCallback callback)
 {
@@ -550,17 +561,28 @@ void TranslationService::lookup(const QString &input, const QString &lang, QObje
         callback({});
         return;
     }
-    // Offline pack first (separate download, data only); online is the fallback.
-    if (m_baseOverride.isEmpty()) {
+    // Offline pack first (separate download, data only); online is the
+    // fallback unless offline dictionary only is on, in which case no
+    // outside service is asked at all.
+    const bool offlineOnly = AppSettings::instance()->offlineDictionary();
+    if (m_baseOverride.isEmpty() || offlineOnly) {
         const auto offline = DictionaryPacks::instance()->lookup(word, lang);
         if (offline.found()) {
             DictResult result;
             result.phonetic = offline.phonetic;
+            result.source = offline.packName;
+            result.offline = true;
             for (const auto &e : offline.entries)
                 result.entries << DictEntry{e.partOfSpeech, e.definitions, e.examples};
             callback(result);
             return;
         }
+    }
+    if (offlineOnly) {
+        DictResult result;
+        result.offline = true;
+        callback(result);
+        return;
     }
     // dictionaryapi.dev is English-only; Wiktionary covers every language.
     if (lang.section(u'-', 0, 0) != u"en") {
@@ -604,10 +626,12 @@ void TranslationService::lookup(const QString &input, const QString &lang, QObje
                 result.entries << e;
             }
         }
-        if (result.entries.isEmpty())
+        if (result.entries.isEmpty()) {
             wiktionary(word, lang, guard, callback);
-        else
+        } else {
+            result.source = tr("Online dictionary");
             callback(result);
+        }
     });
 }
 
@@ -659,6 +683,8 @@ void TranslationService::wiktionary(const QString &word, const QString &lang, QO
             if (!e.definitions.isEmpty())
                 result.entries << e;
         }
+        if (!result.entries.isEmpty())
+            result.source = tr("Online dictionary");
         callback(result);
     });
 }
@@ -677,22 +703,36 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
     m_lang = studyLang;
     m_phonetic.clear();
     m_translation.clear();
+    m_source.clear();
+    m_offline = false;
     m_entries.clear();
     m_translating = m_lookingUp = true;
     emit changed();
 
-    m_service->translate(
-        word, studyLang, nativeLang, this, [this, serial](const QString &result, const QString &error) {
-            if (serial != m_serial)
-                return;
-            m_translation = result.isEmpty() ? (error.isEmpty() ? tr("(No translation available)") : error) : result;
-            m_translating = false;
-            emit changed();
-        });
+    if (AppSettings::instance()->offlineDictionary()) {
+        // Offline: the dictionary content comes from a downloaded pack and
+        // the translation is only one already shown before (cached). No new
+        // outside service is asked, so saving keeps exactly what is shown.
+        m_translation = m_service->cachedTranslation(word, studyLang, nativeLang);
+        m_translating = false;
+        emit changed();
+    } else {
+        m_service->translate(
+            word, studyLang, nativeLang, this, [this, serial](const QString &result, const QString &error) {
+                if (serial != m_serial)
+                    return;
+                m_translation =
+                    result.isEmpty() ? (error.isEmpty() ? tr("(No translation available)") : error) : result;
+                m_translating = false;
+                emit changed();
+            });
+    }
     m_service->lookup(word, studyLang, this, [this, serial](const TranslationService::DictResult &r) {
         if (serial != m_serial)
             return;
         m_phonetic = r.phonetic;
+        m_source = r.source;
+        m_offline = r.offline;
         for (const auto &e : r.entries)
             m_entries << QVariantMap{{"pos", e.partOfSpeech}, {"defs", e.definitions}, {"examples", e.examples}};
         m_lookingUp = false;

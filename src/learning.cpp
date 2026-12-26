@@ -212,6 +212,8 @@ QVariantList LearningGame::languageChoices() const
 
 void LearningGame::setRange(const QString &range)
 {
+    if (range != u"day" && range != u"week" && range != u"month" && range != u"all")
+        return;
     if (m_range == range)
         return;
     m_range = range;
@@ -288,6 +290,7 @@ QVariantMap LearningGame::toVariant(const WordStore::Row &row) const
         {QStringLiteral("translation"), row.translation},
         {QStringLiteral("ipa"), row.ipa},
         {QStringLiteral("language"), row.language},
+        {QStringLiteral("source"), row.source},
         {QStringLiteral("snippet"), snippet},
         {QStringLiteral("status"), row.status.isEmpty() ? QStringLiteral("new") : row.status},
         {QStringLiteral("correctCount"), row.correctCount},
@@ -312,10 +315,13 @@ QList<WordStore::Row> LearningGame::eligibleRows(const QString &mode) const
 
 void LearningGame::refreshCounts()
 {
-    // Counts follow the language filter, so the list tabs count what they show.
+    // Counts follow the language and saved-time filters, so every Practice tab
+    // counts exactly what it shows. allSavedCount stays all-time for the
+    // delete dialog and the "widen the filter" hints.
+    m_allSaved = int(languageRows(QStringLiteral("all")).size());
     m_total = m_new = m_learning = m_mastered = 0;
-    const QList<WordStore::Row> inLang = languageRows(QStringLiteral("all"));
-    for (const WordStore::Row &row : inLang) {
+    const QList<WordStore::Row> ranged = languageRows(m_range);
+    for (const WordStore::Row &row : ranged) {
         ++m_total;
         if (row.status == u"learning")
             ++m_learning;
@@ -325,7 +331,6 @@ void LearningGame::refreshCounts()
             ++m_new;
     }
 
-    const QList<WordStore::Row> ranged = languageRows(m_range);
     m_pool = int(ranged.size());
     int mixed = 0;
     QSet<QString> mixedTexts;
@@ -336,8 +341,7 @@ void LearningGame::refreshCounts()
             mixedTexts.insert(any.text);
         }
     }
-    // The match round is 4 words, picked by SQL and widening past the selected range
-    // when needed so older saved words can fill the round.
+    // The match round is 4 words, picked by SQL strictly inside the selected range.
     m_matchAvailable = int(WordStore::instance()->matchRows(m_languageFilter, m_meaningSource, m_range, {}, 4).size());
     m_matchReady = m_matchAvailable >= 4;
     m_recallReady = mixed >= 4 && mixedTexts.size() >= 3;
@@ -346,17 +350,28 @@ void LearningGame::refreshCounts()
 void LearningGame::refreshLibrary()
 {
     m_library.clear();
-    const QList<WordStore::Row> rows = languageRows(QStringLiteral("all"));
+    const QList<WordStore::Row> rows = languageRows(m_range);
     for (const WordStore::Row &row : rows)
         m_library.append(toVariant(row));
 }
 
-void LearningGame::syncLive()
+bool LearningGame::syncLive()
 {
     QHash<qint64, WordStore::Row> byId;
-    const QList<WordStore::Row> all = WordStore::instance()->rowsInRange(QStringLiteral("all"));
-    for (const WordStore::Row &row : all)
+    const QList<WordStore::Row> ranged = languageRows(m_range);
+    for (const WordStore::Row &row : ranged)
         byId.insert(row.id, row);
+    // A live round whose words were deleted (or fell out of the filters) must not
+    // keep playing with words that are no longer there.
+    bool live = true;
+    if (m_roundActive) {
+        for (const QVariant &value : m_words)
+            live = live && byId.contains(value.toMap().value(QStringLiteral("id")).toLongLong());
+    }
+    if (m_recallActive) {
+        for (const WordStore::Row &row : m_recallDeck)
+            live = live && byId.contains(row.id);
+    }
 
     for (int i = 0; i < m_words.size(); ++i) {
         QVariantMap map = m_words.at(i).toMap();
@@ -379,6 +394,7 @@ void LearningGame::syncLive()
         m_recallDeck[i].consecutiveCorrect = fresh.consecutiveCorrect;
         m_recallDeck[i].status = fresh.status;
     }
+    return live;
 }
 
 void LearningGame::clearMatch()
@@ -411,7 +427,11 @@ void LearningGame::reload()
 {
     refreshCounts();
     refreshLibrary();
-    syncLive();
+    const bool live = syncLive();
+    if (m_roundActive && !live)
+        clearMatch();
+    if (m_recallActive && !live)
+        clearRecall();
     if (m_roundActive && !m_roundComplete && !m_matchReady)
         clearMatch();
     if (m_recallActive && !m_recallComplete && !m_recallReady)
@@ -421,8 +441,8 @@ void LearningGame::reload()
 
 void LearningGame::deal(const QList<qint64> &avoid)
 {
-    // One SQL query deals the 4-word round, automatically widening past the selected
-    // saved range (and avoiding last round's words when possible).
+    // One SQL query deals the 4-word round strictly inside the selected saved range
+    // (avoiding last round's words when possible).
     const QList<WordStore::Row> picked =
         WordStore::instance()->matchRows(m_languageFilter, m_meaningSource, m_range, avoid, 4);
     if (picked.size() < 4) {
@@ -702,6 +722,26 @@ void LearningGame::buildChoices()
                                      {QStringLiteral("correct"), false}});
     }
     shuffleList(&m_choices);
+}
+
+QVariantList LearningGame::allWordIds() const
+{
+    QVariantList out;
+    for (const WordStore::Row &row : languageRows(QStringLiteral("all")))
+        out << row.id;
+    return out;
+}
+
+int LearningGame::deleteWords(const QVariantList &ids)
+{
+    QList<qint64> list;
+    for (const QVariant &value : ids)
+        list << value.toLongLong();
+    // WordStore emits wordsChanged, which reloads counts, library and live rounds.
+    const int deleted = WordStore::instance()->deleteWords(list);
+    if (deleted > 0)
+        reload();
+    return deleted;
 }
 
 void LearningGame::startRecall()

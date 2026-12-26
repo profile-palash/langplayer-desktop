@@ -24,7 +24,9 @@ class UpdateChecker : public QObject
     Q_PROPERTY(QString downloadUrl READ downloadUrl CONSTANT)
 
 public:
-    explicit UpdateChecker(QObject *parent = nullptr);
+    // No default parent: QML must use create() below, so QML and C++ share one instance.
+    explicit UpdateChecker(QObject *parent);
+    static UpdateChecker *instance();
     static UpdateChecker *create(QQmlEngine *, QJSEngine *);
 
     bool checking() const { return m_checking; }
