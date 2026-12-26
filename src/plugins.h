@@ -20,7 +20,10 @@ class QQmlEngine;
 //
 // Plugins are code running as the user. They are never installed or updated
 // without the user confirming in Settings, and LangPlayer only ever sends a
-// plugin the link the user opened.
+// plugin the link the user opened. Right after a source plugin is installed
+// or updated, LangPlayer also sends it {"action":"setup"} so it can prepare
+// itself before first use; setup failure never fails the install, and the
+// first resolve simply tries again.
 class Plugins : public QObject
 {
     Q_OBJECT
@@ -34,6 +37,12 @@ class Plugins : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
 
 public:
+    // A resolve may spend ~80 s across the plugin's own attempts, plus a
+    // first-use setup retry, so the kill timeout must clear that budget.
+    static constexpr int kResolveTimeoutMs = 180000;
+    // Post-install setup gets about five minutes of its own.
+    static constexpr int kSetupTimeoutMs = 300000;
+
     struct Plugin {
         QString id;
         QString name;
@@ -90,6 +99,14 @@ signals:
 private:
     void setStatus(const QString &text, bool busy = false);
     bool installPackage(const QByteArray &zipBytes, const QString &expectedSha256, QString *error);
+    // Run one JSON request against a plugin. Callback gets the answer JSON,
+    // or an error; the process is killed after timeoutMs.
+    void runPlugin(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
+                   std::function<void(const QJsonObject &, const QString &)> done);
+    // {"action":"setup"} after install/update. Plain status only: whatever
+    // the plugin reports, no tool names reach the user, and failure just
+    // leaves setup to the first resolve.
+    void runSetupAfterInstall(const Plugin &plugin, const QString &version);
     QList<Plugin> m_plugins;
     QVariantList m_registry;
     bool m_registryLoaded = false;

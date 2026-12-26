@@ -54,6 +54,25 @@ This guide is for plugin authors. It describes contract **apiVersion 1**.
 
    The `message` is shown to the user as-is: one simple sentence.
 
+Right after your plugin is installed or updated in Settings → Add-ons,
+LangPlayer also runs it once with a setup request, so first playback does
+not pay for one-time preparation:
+
+```json
+{ "action": "setup" }
+```
+
+Prepare whatever you need, print `{ "ok": true }`, and exit. You have
+**five minutes**; LangPlayer shows a plain "Setting up …" status while
+you run. Setup failure is never fatal: the plugin stays installed, the
+user is told setup will finish on first use, and your first `resolve`
+should simply retry the preparation. Your setup output is not shown to
+the user, so keep tool names and other internals out of anything you
+would not want on screen anyway. Plugins that do not know the `setup`
+action should answer with the error object above; LangPlayer treats that
+the same as any other setup failure. The speech add-on has no setup step
+(see below).
+
 ## Contract rules
 
 - `title` is required and becomes the player and history name. Never return
@@ -71,8 +90,10 @@ This guide is for plugin authors. It describes contract **apiVersion 1**.
   LangPlayer prefers an uploaded subtitle in the user's learning language,
   then auto-generated, then others — return everything you found and let
   LangPlayer choose. Do not download subtitle files yourself; return URLs.
-- Answer within **60 seconds** and keep stdout under **8 MB**. Print nothing
-  else to stdout (logs go to stderr).
+- Answer a `resolve` within **180 seconds** (setup gets five minutes, above)
+  and keep stdout under **8 MB**. Print nothing else to stdout (logs go to
+  stderr). Aim to answer far sooner: the long limit only covers a plugin
+  that needs several attempts, or a first use that retries setup.
 - Your plugin only ever receives the link the user opened. It never receives
   the user's library, saved words, or account data.
 
@@ -128,6 +149,10 @@ import json, sys, urllib.request
 
 def main():
     request = json.load(sys.stdin)
+    if request.get("action") == "setup":
+        # One-time preparation after install/update, if you need any.
+        print(json.dumps({"ok": True}))
+        return
     url = request["url"]
     height = request.get("qualityHeight", 0)
     # ... fetch the page / call the site's API, find streams + subtitles ...
@@ -156,11 +181,13 @@ traceback on stdout.
    ```
 
    Check the title, streams, qualities and subtitles, and the error case
-   (bad link, missing tool, login wall).
+   (bad link, missing tool, login wall). Also check setup:
+   `echo '{"action":"setup"}' | python3 main.py` should print `{"ok": true}`.
 2. Package it (below), install it in LangPlayer via
-   **Settings → Add-ons → Install from a file…**, open a link from your
-   site, and check playback, quality switching, subtitles, and the history
-   entry (title + your plugin name as the source label).
+   **Settings → Add-ons → Install from a file…** (watch for the
+   "Setting up …" status), open a link from your site, and check playback,
+   quality switching, subtitles, and the history entry (title + your plugin
+   name as the source label).
 3. Test with the tool/interpreter missing, if you depend on one: the user
    should see one clear sentence, not a crash.
 
