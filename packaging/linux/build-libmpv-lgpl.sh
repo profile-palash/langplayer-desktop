@@ -44,8 +44,8 @@ git clone --depth 1 --branch "$mpv_tag" https://github.com/mpv-player/mpv.git "$
   grep -qx '#define CONFIG_GPL 0' config.h
   grep -qx '#define CONFIG_NONFREE 0' config.h
   grep -qx '#define CONFIG_OPENSSL 1' config.h
-  grep -qx '#define CONFIG_HTTPS_PROTOCOL 1' config.h
-  grep -qx '#define CONFIG_TLS_PROTOCOL 1' config.h
+  grep -qx '#define CONFIG_HTTPS_PROTOCOL 1' config_components.h
+  grep -qx '#define CONFIG_TLS_PROTOCOL 1' config_components.h
   make -j"$jobs"
   make install
 )
