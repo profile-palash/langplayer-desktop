@@ -5,6 +5,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- AppImages can play HTTPS streams, including videos provided by source plugins.
+
 ## [0.1.7] - 2026-12-26
 
 ### Added
