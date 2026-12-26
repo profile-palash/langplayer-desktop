@@ -51,7 +51,8 @@ class GoogleAuth : public QObject
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
 public:
-    explicit GoogleAuth(QObject *parent = nullptr);
+    // No default parent: QML must use create() below, so QML and C++ share one instance.
+    explicit GoogleAuth(QObject *parent);
 
     static GoogleAuth *instance();
     static GoogleAuth *create(QQmlEngine *, QJSEngine *);

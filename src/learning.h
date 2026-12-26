@@ -7,10 +7,12 @@
 #include <QVariantList>
 #include <QVariantMap>
 
-// Learning screen model: a four-pair match round (filled automatically by SQL from the saved
-// words, widening past the selected range when needed), a four-card recall round, and the saved-word
-// library the list pages read. Match meanings follow the selected source (mixed prefers the
-// Context AI text, then the dictionary). Recall always prefers Context AI, then the dictionary.
+// Learning screen model: a four-pair match round, a four-card recall round, and the saved-word
+// library the list pages read. The saved-time range (day, week, month, all) and the language
+// filter apply to the whole Practice window: both games, the Word List, its counts and Stats
+// only ever see words saved inside the selected range. Match meanings follow the selected
+// source (mixed prefers the Context AI text, then the dictionary). Recall always prefers
+// Context AI, then the dictionary.
 class LearningGame : public QObject
 {
     Q_OBJECT
@@ -23,7 +25,10 @@ class LearningGame : public QObject
     // [{ code, name }] : the study language, other languages that have saved words, All languages.
     Q_PROPERTY(QVariantList languageChoices READ languageChoices NOTIFY changed)
     Q_PROPERTY(int poolCount READ poolCount NOTIFY changed)
+    // Saved words inside the selected saved-time range and language.
     Q_PROPERTY(int totalSaved READ totalSaved NOTIFY changed)
+    // Saved words in the selected language at any time (the delete dialog's "all" count).
+    Q_PROPERTY(int allSavedCount READ allSavedCount NOTIFY changed)
     Q_PROPERTY(int countNew READ countNew NOTIFY changed)
     Q_PROPERTY(int countLearning READ countLearning NOTIFY changed)
     Q_PROPERTY(int countMastered READ countMastered NOTIFY changed)
@@ -72,6 +77,7 @@ public:
 
     int poolCount() const { return m_pool; }
     int totalSaved() const { return m_total; }
+    int allSavedCount() const { return m_allSaved; }
     int countNew() const { return m_new; }
     int countLearning() const { return m_learning; }
     int countMastered() const { return m_mastered; }
@@ -115,6 +121,12 @@ public:
     Q_INVOKABLE void dropWord(qint64 wordId, qint64 meaningId);
     // Take a placed word out of its slot, back to the word tiles.
     Q_INVOKABLE void unplaceWord(qint64 wordId);
+    // Ids of every saved word in the selected language, any saved time: the delete
+    // dialog snapshots these so its "all" count cannot drift while it is open.
+    Q_INVOKABLE QVariantList allWordIds() const;
+    // Deletes the given saved words and refreshes. Returns how many were deleted,
+    // or -1 when the delete failed and nothing was removed.
+    Q_INVOKABLE int deleteWords(const QVariantList &ids);
     Q_INVOKABLE void startRecall();
     Q_INVOKABLE void pickRecall(int index);
     Q_INVOKABLE void confirmRecall();
@@ -126,7 +138,7 @@ signals:
 private:
     void refreshCounts();
     void refreshLibrary();
-    void syncLive();
+    bool syncLive();
     void clearMatch();
     void clearRecall();
     void deal(const QList<qint64> &avoid);
@@ -146,6 +158,7 @@ private:
     QString m_languageFilter;
     int m_pool = 0;
     int m_total = 0;
+    int m_allSaved = 0;
     int m_new = 0;
     int m_learning = 0;
     int m_mastered = 0;

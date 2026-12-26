@@ -14,6 +14,8 @@
 #include <QNetworkRequest>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QQmlEngine>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
@@ -41,6 +43,7 @@ quint32 le32(const QByteArray &b, qsizetype at)
 QMap<QString, QByteArray> readZip(const QByteArray &zip, QString *error)
 {
     QMap<QString, QByteArray> files;
+    qint64 totalPlain = 0;
     qsizetype at = 0;
     while (at + 30 <= zip.size() && le32(zip, at) == 0x04034b50) {
         const quint16 method = le16(zip, at + 8);
@@ -50,7 +53,9 @@ QMap<QString, QByteArray> readZip(const QByteArray &zip, QString *error)
         const quint16 extraLen = le16(zip, at + 28);
         const qsizetype nameAt = at + 30;
         const qsizetype dataAt = nameAt + nameLen + extraLen;
-        if (dataAt + compressedSize > zip.size()) {
+        totalPlain += plainSize;
+        if (dataAt + compressedSize > zip.size() || plainSize > 512 * 1024 * 1024 || totalPlain > 512 * 1024 * 1024 ||
+            files.size() > 10000) {
             *error = QStringLiteral("Package is damaged.");
             return {};
         }
@@ -73,7 +78,8 @@ QMap<QString, QByteArray> readZip(const QByteArray &zip, QString *error)
             stream.avail_in = uInt(data.size());
             stream.next_out = reinterpret_cast<Bytef *>(plain.data());
             stream.avail_out = uInt(plain.size());
-            if (inflateInit2(&stream, -MAX_WBITS) != Z_OK || inflate(&stream, Z_FINISH) != Z_STREAM_END) {
+            if (inflateInit2(&stream, -MAX_WBITS) != Z_OK || inflate(&stream, Z_FINISH) != Z_STREAM_END ||
+                stream.total_out != plainSize) {
                 inflateEnd(&stream);
                 *error = QStringLiteral("Package is damaged.");
                 return {};
@@ -111,6 +117,48 @@ bool versionNewer(const QString &candidate, const QString &current)
     }
     return false;
 }
+
+// Add-on downloads are programs (or data) fetched from the internet: HTTPS
+// only, so a network attacker cannot substitute a package. The SHA-256 in
+// latest.json is verified whenever the add-on publishes one.
+bool isHttpsUrl(const QString &url)
+{
+    const QUrl parsed(url);
+    return parsed.scheme() == u"https" && !parsed.host().isEmpty();
+}
+
+bool safePluginId(const QString &id)
+{
+    static const QRegularExpression idRe(QStringLiteral("^[a-z0-9][a-z0-9._-]*$"));
+    return idRe.match(id).hasMatch() && !id.contains(QStringLiteral(".."));
+}
+
+bool safeEntryFile(const QString &entry)
+{
+    if (entry.isEmpty() || entry.startsWith(u'/') || entry.contains(u'\\'))
+        return false;
+    const QString clean = QDir::cleanPath(entry);
+    return clean != u"." && clean != u".." && !clean.startsWith(QStringLiteral("../"));
+}
+
+QString platformKey()
+{
+#if defined(Q_OS_WIN)
+    return QStringLiteral("windows");
+#elif defined(Q_OS_MACOS)
+    return QStringLiteral("macos");
+#else
+    return QStringLiteral("linux");
+#endif
+}
+
+// Single-package add-ons publish "sha256"; multi-platform ones publish a
+// hash per platform under "sha256s".
+QString shaForPlatform(const QJsonObject &info)
+{
+    const QString perPlatform = info.value(QStringLiteral("sha256s")).toObject().value(platformKey()).toString();
+    return perPlatform.isEmpty() ? info.value(QStringLiteral("sha256")).toString() : perPlatform;
+}
 } // namespace
 
 Plugins::Plugins(QObject *parent)
@@ -122,13 +170,15 @@ Plugins::Plugins(QObject *parent)
 Plugins *Plugins::instance()
 {
     if (!g_instance)
-        g_instance = new Plugins;
+        g_instance = new Plugins(QCoreApplication::instance());
     return g_instance;
 }
 
 Plugins *Plugins::create(QQmlEngine *, QJSEngine *)
 {
-    return instance();
+    Plugins *plugins = instance();
+    QQmlEngine::setObjectOwnership(plugins, QQmlEngine::CppOwnership);
+    return plugins;
 }
 
 QString Plugins::pluginsDir()
@@ -197,8 +247,8 @@ void Plugins::refresh()
         plugin.dir = dir.filePath();
         plugin.enabled = !disabled.contains(plugin.id);
         const bool speech = plugin.type == QStringLiteral("speech");
-        if (plugin.id.isEmpty() || plugin.name.isEmpty() || (!speech && plugin.hosts.isEmpty()) ||
-            plugin.entryFile.isEmpty() || json.value(QStringLiteral("apiVersion")).toInt() != kApiVersion)
+        if (!safePluginId(plugin.id) || plugin.name.isEmpty() || (!speech && plugin.hosts.isEmpty()) ||
+            !safeEntryFile(plugin.entryFile) || json.value(QStringLiteral("apiVersion")).toInt() != kApiVersion)
             continue;
         m_plugins << plugin;
     }
@@ -353,8 +403,12 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
         *error = tr("This plugin is not for this version of LangPlayer.");
         return false;
     }
-    if (id.contains(u'/') || id.contains(u'\\') || id.contains(QStringLiteral(".."))) {
+    if (!safePluginId(id)) {
         *error = tr("Plugin has an unsafe id.");
+        return false;
+    }
+    if (!safeEntryFile(manifest.value(QStringLiteral("entry")).toObject().value(QStringLiteral("file")).toString())) {
+        *error = tr("Plugin has an unsafe entry file.");
         return false;
     }
     const QString dest = QDir(pluginsDir()).filePath(id);
@@ -385,8 +439,8 @@ bool Plugins::installFromFile(const QUrl &url)
 {
     const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        setStatus(tr("Could not read that file."));
+    if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxPackageBytes) {
+        setStatus(file.isOpen() ? tr("Plugin package is too large.") : tr("Could not read that file."));
         return false;
     }
     QString error;
@@ -429,6 +483,10 @@ void Plugins::checkUpdate(const QString &id)
     if (!found || found->updateUrl.isEmpty() || m_busy)
         return;
     const Plugin plugin = *found;
+    if (!isHttpsUrl(plugin.updateUrl)) {
+        setStatus(tr("Could not check %1 for updates.").arg(plugin.name));
+        return;
+    }
     setStatus(tr("Checking %1 for updates…").arg(plugin.name), true);
     auto *nam = new QNetworkAccessManager(this);
     QNetworkRequest request{QUrl(plugin.updateUrl)};
@@ -438,9 +496,11 @@ void Plugins::checkUpdate(const QString &id)
         reply->deleteLater();
         const QJsonObject info = QJsonDocument::fromJson(reply->readAll()).object();
         const QString version = info.value(QStringLiteral("version")).toString();
-        const QString download = info.value(QStringLiteral("downloadUrl")).toString();
-        const QString sha = info.value(QStringLiteral("sha256")).toString();
-        if (reply->error() != QNetworkReply::NoError || version.isEmpty() || download.isEmpty()) {
+        QString download = info.value(QStringLiteral("downloadUrl")).toString();
+        if (download.isEmpty())
+            download = info.value(QStringLiteral("downloads")).toObject().value(platformKey()).toString();
+        const QString sha = shaForPlatform(info);
+        if (reply->error() != QNetworkReply::NoError || version.isEmpty() || !isHttpsUrl(download)) {
             setStatus(tr("Could not check %1 for updates.").arg(plugin.name));
             nam->deleteLater();
             return;
@@ -508,7 +568,7 @@ void Plugins::refreshRegistry()
         for (const QJsonValue &v : entries) {
             const QJsonObject e = v.toObject();
             if (e.value(QStringLiteral("id")).toString().isEmpty() ||
-                e.value(QStringLiteral("latestUrl")).toString().isEmpty())
+                !isHttpsUrl(e.value(QStringLiteral("latestUrl")).toString()))
                 continue;
             m_registry.push_back(QVariantMap{
                 {QStringLiteral("key"), e.value(QStringLiteral("id")).toString()},
@@ -545,17 +605,9 @@ void Plugins::installFromRegistry(const QString &key)
         reply->deleteLater();
         const QJsonObject info = QJsonDocument::fromJson(reply->readAll()).object();
         QString download = info.value(QStringLiteral("downloadUrl")).toString();
-        if (download.isEmpty()) {
-            const QJsonObject downloads = info.value(QStringLiteral("downloads")).toObject();
-#if defined(Q_OS_WIN)
-            download = downloads.value(QStringLiteral("windows")).toString();
-#elif defined(Q_OS_MACOS)
-            download = downloads.value(QStringLiteral("macos")).toString();
-#else
-            download = downloads.value(QStringLiteral("linux")).toString();
-#endif
-        }
-        if (reply->error() != QNetworkReply::NoError || download.isEmpty()) {
+        if (download.isEmpty())
+            download = info.value(QStringLiteral("downloads")).toObject().value(platformKey()).toString();
+        if (reply->error() != QNetworkReply::NoError || !isHttpsUrl(download)) {
             setStatus(tr("Could not download. Check your internet and try again."));
             nam->deleteLater();
             return;
@@ -569,7 +621,7 @@ void Plugins::installFromRegistry(const QString &key)
                 return;
             }
             QString error;
-            if (!installPackage(package->readAll(), info.value(QStringLiteral("sha256")).toString(), &error))
+            if (!installPackage(package->readAll(), shaForPlatform(info), &error))
                 setStatus(error);
         });
     });

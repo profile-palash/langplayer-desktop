@@ -2,6 +2,7 @@
 #include "appsettings.h"
 #include "archive.h"
 #include "backup.h"
+#include "contextai.h"
 #include "contextprompt.h"
 #include "googleauth.h"
 #include "learning.h"
@@ -46,7 +47,8 @@ private slots:
     {
         const QStringList cues{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("the word is here"),
                                QStringLiteral("d"), QStringLiteral("e")};
-        const qint64 first = WordStore::instance()->save(QStringLiteral("Word"), cues, QStringLiteral("first"), {});
+        const qint64 first = WordStore::instance()->save(QStringLiteral("Word"), cues, QStringLiteral("first"), {}, {},
+                                                         {}, QStringLiteral("en"), QStringLiteral("Spanish test"));
         QVERIFY(first >= 0);
         const qint64 second =
             WordStore::instance()->save(QStringLiteral("word"), cues, QStringLiteral("second"), QStringLiteral("ai"));
@@ -55,9 +57,55 @@ private slots:
         const auto rows = WordStore::instance()->rowsInRange(QStringLiteral("all"));
         QCOMPARE(rows.size(), 1);
         QCOMPARE(rows.first().dictDefinition, QStringLiteral("second"));
+        // The dictionary source shown when saved is kept; a later save
+        // without one does not clear it, and updateDetails can replace it.
+        QCOMPARE(rows.first().source, QStringLiteral("Spanish test"));
+        QVERIFY(WordStore::instance()->updateDetails(first, {}, {}, {}, {}, QStringLiteral("Online dictionary")));
+        QCOMPARE(WordStore::instance()->rowsInRange(QStringLiteral("all")).first().source,
+                 QStringLiteral("Online dictionary"));
         QCOMPARE(rows.first().aiContextDefinition, QStringLiteral("ai"));
         QCOMPARE(rows.first().correctCount, 0);
         QCOMPARE(rows.first().cues, cues);
+    }
+
+    void offlineDictionaryAsksNoOutsideService()
+    {
+        AppSettings *settings = AppSettings::instance();
+        settings->setOfflineDictionary(true);
+
+        TranslationService service;
+        // If anything were asked online it would go here and fail slowly;
+        // offline answers must come back at once, from packs/cache only.
+        service.setBaseUrlOverride(QStringLiteral("http://127.0.0.1:1"));
+        bool done = false;
+        TranslationService::DictResult result;
+        service.lookup(QStringLiteral("hello"), QStringLiteral("en"), &service,
+                       [&](const TranslationService::DictResult &r) {
+                           done = true;
+                           result = r;
+                       });
+        QVERIFY(done);
+        QVERIFY(result.entries.isEmpty());
+        QVERIFY(result.offline);
+        QVERIFY(result.source.isEmpty());
+        QVERIFY(
+            service.cachedTranslation(QStringLiteral("hello"), QStringLiteral("en"), QStringLiteral("bn")).isEmpty());
+
+        WordLookup lookup(&service);
+        lookup.lookup(QStringLiteral("hello"), QStringLiteral("en"), QStringLiteral("bn"));
+        QVERIFY(!lookup.translating());
+        QVERIFY(!lookup.lookingUp());
+        QVERIFY(lookup.translation().isEmpty());
+        QVERIFY(lookup.source().isEmpty());
+        QVERIFY(lookup.offline());
+
+        ContextAi context;
+        context.explain(QStringLiteral("hello"), {QStringLiteral("hello there")}, QStringLiteral("en"),
+                        QStringLiteral("bn"));
+        QVERIFY(!context.busy());
+        QVERIFY(context.error().contains(QStringLiteral("Offline")));
+
+        settings->setOfflineDictionary(false);
     }
 
     void differentCueIsAnotherRow()
@@ -249,7 +297,7 @@ private slots:
     {
         // Test builds have no compiled-in Google client secret, like a self-compiled
         // build: sign-in must explain itself instead of failing at Google.
-        GoogleAuth auth;
+        GoogleAuth auth(nullptr);
         if (auth.configured())
             QSKIP("build has a Google client secret compiled in");
         QSignalSpy finished(&auth, &GoogleAuth::signInFinished);
@@ -285,7 +333,7 @@ private slots:
 
     void googleOwnClientPrecedence()
     {
-        GoogleAuth auth;
+        GoogleAuth auth(nullptr);
         auth.clearOwnClient();
         auth.signOut();
         const QString compiledId = auth.clientId();
@@ -481,46 +529,193 @@ private slots:
         QCOMPARE(game.recallPick(), -1);
     }
 
-    void matchGameAutomaticallyDealsFourOlderSavedWords()
+    // Backdates saved words by word prefix: {prefix, days ago}. Reopens the store.
+    void backdate(const QList<QPair<QString, int>> &ages)
     {
         WordStore *store = WordStore::instance();
-        AppSettings::instance()->setStudyLang(QStringLiteral("en"));
-        for (int i = 0; i < 8; ++i) {
-            const QString word = QStringLiteral("oldword%1").arg(i);
-            const QStringList cues{QString(), QString(), word, QString(), QString()};
-            QVERIFY(store->save(word, cues, QStringLiteral("meaning %1").arg(i), {}, {}, {}, QStringLiteral("en")) >=
-                    0);
-        }
-        // 8 words in the database, backdated far outside the Week range: the SQL match
-        // query must still deal a 4-word round automatically from the older saved words.
         store->closeDatabase();
         {
-            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("backdate-match"));
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("backdate-words"));
             db.setDatabaseName(AppPaths::wordsDatabasePath());
             QVERIFY(db.open());
             QSqlQuery q(db);
-            QVERIFY(q.exec(QStringLiteral("UPDATE saved_words SET saved_at = '2020-01-01T00:00:00.000Z'")));
+            for (const auto &age : ages) {
+                const QString at = QDateTime::currentDateTimeUtc().addDays(-age.second).toString(Qt::ISODateWithMs);
+                QVERIFY(q.prepare(QStringLiteral("UPDATE saved_words SET saved_at = ? WHERE word LIKE ?")));
+                q.addBindValue(at);
+                q.addBindValue(age.first + QStringLiteral("%"));
+                QVERIFY(q.exec());
+            }
             db.close();
         }
-        QSqlDatabase::removeDatabase(QStringLiteral("backdate-match"));
+        QSqlDatabase::removeDatabase(QStringLiteral("backdate-words"));
         QVERIFY(store->openDatabase());
+    }
+
+    void saveWords(const QString &prefix, int count, const QString &language = QStringLiteral("en"))
+    {
+        for (int i = 0; i < count; ++i) {
+            const QString word = QStringLiteral("%1%2").arg(prefix).arg(i);
+            const QStringList cues{QString(), QString(), word, QString(), QString()};
+            QVERIFY(WordStore::instance()->save(word, cues, QStringLiteral("meaning %1").arg(word), {}, {}, {},
+                                                language) >= 0);
+        }
+    }
+
+    void savedRangeBoundaries()
+    {
+        const QDateTime now = QDateTime::currentDateTime();
+        const auto iso = [](const QDateTime &when) { return when.toUTC().toString(Qt::ISODateWithMs); };
+        QVERIFY(WordStore::inRange(iso(now), QStringLiteral("day"), now));
+        QVERIFY(!WordStore::inRange(iso(now.addDays(-1)), QStringLiteral("day"), now));
+        QVERIFY(!WordStore::inRange(iso(now.addDays(1)), QStringLiteral("day"), now));
+        QVERIFY(WordStore::inRange(iso(now.addDays(-6)), QStringLiteral("week"), now));
+        QVERIFY(!WordStore::inRange(iso(now.addDays(-8)), QStringLiteral("week"), now));
+        QVERIFY(WordStore::inRange(iso(now.addDays(-20)), QStringLiteral("month"), now));
+        QVERIFY(!WordStore::inRange(iso(now.addDays(-40)), QStringLiteral("month"), now));
+        QVERIFY(WordStore::inRange(iso(now.addDays(-400)), QStringLiteral("all"), now));
+        QVERIFY(!WordStore::inRange(iso(now), QStringLiteral("quarter"), now));
+        QVERIFY(!WordStore::inRange(QStringLiteral("not-a-date"), QStringLiteral("week"), now));
+    }
+
+    void matchGameNeverWidensPastSavedRange()
+    {
+        AppSettings::instance()->setStudyLang(QStringLiteral("en"));
+        saveWords(QStringLiteral("oldword"), 8);
+        backdate({{QStringLiteral("oldword"), 60}});
+        WordStore *store = WordStore::instance();
         QCOMPARE(store->countInRange(QStringLiteral("week")), 0);
+        QCOMPARE(store->matchRows(QStringLiteral("en"), QStringLiteral("mixed"), QStringLiteral("week"), {}, 4).size(),
+                 0);
 
         LearningGame game;
         game.setRange(QStringLiteral("week"));
-        QCOMPARE(game.matchAvailable(), 4);
+        QCOMPARE(game.totalSaved(), 0);
+        QCOMPARE(game.allSavedCount(), 8);
+        QCOMPARE(game.library().size(), 0);
+        QCOMPARE(game.matchAvailable(), 0);
+        QVERIFY(!game.matchReady());
+        QVERIFY(!game.recallReady());
+        game.startRound();
+        QVERIFY(!game.roundActive());
+        game.startRecall();
+        QVERIFY(!game.recallActive());
+
+        game.setRange(QStringLiteral("all"));
+        QCOMPARE(game.totalSaved(), 8);
+        QCOMPARE(game.library().size(), 8);
         QVERIFY(game.matchReady());
+        QVERIFY(game.recallReady());
         game.startRound();
         QVERIFY(game.roundActive());
         QCOMPARE(game.words().size(), 4);
-        QCOMPARE(game.meanings().size(), 4);
-        QSet<QString> dealt;
-        for (const QVariant &value : game.words())
-            dealt.insert(value.toMap().value(QStringLiteral("text")).toString());
-        QCOMPARE(dealt.size(), 4);
-        // Every dealt word carries its five cues for the Cues section.
-        for (const QVariant &value : game.words())
-            QCOMPARE(value.toMap().value(QStringLiteral("cues")).toStringList().size(), 5);
+
+        // Narrowing the filter clears the live round instead of playing on
+        // with words outside the range.
+        game.setRange(QStringLiteral("day"));
+        QVERIFY(!game.roundActive());
+        QCOMPARE(game.library().size(), 0);
+        // Unknown ranges are ignored.
+        game.setRange(QStringLiteral("quarter"));
+        QCOMPARE(game.range(), QStringLiteral("day"));
+    }
+
+    void savedRangeFiltersEveryPracticeSurface()
+    {
+        AppSettings::instance()->setStudyLang(QStringLiteral("en"));
+        saveWords(QStringLiteral("today"), 4);
+        saveWords(QStringLiteral("recent"), 4);
+        saveWords(QStringLiteral("monthly"), 4);
+        saveWords(QStringLiteral("ancient"), 4);
+        backdate({{QStringLiteral("recent"), 3}, {QStringLiteral("monthly"), 20}, {QStringLiteral("ancient"), 60}});
+
+        LearningGame game;
+        const QList<QPair<QString, int>> expected{{QStringLiteral("day"), 4},
+                                                  {QStringLiteral("week"), 8},
+                                                  {QStringLiteral("month"), 12},
+                                                  {QStringLiteral("all"), 16}};
+        for (const auto &range : expected) {
+            game.setRange(range.first);
+            QCOMPARE(game.totalSaved(), range.second);
+            QCOMPARE(game.poolCount(), range.second);
+            QCOMPARE(game.library().size(), range.second);
+            QCOMPARE(game.countNew(), range.second);
+            QCOMPARE(game.allSavedCount(), 16);
+            QVERIFY(game.matchReady());
+            QVERIFY(game.recallReady());
+            game.startRound();
+            QVERIFY(game.roundActive());
+            QCOMPARE(game.words().size(), 4);
+            if (range.first == QStringLiteral("day")) {
+                for (const QVariant &value : game.words())
+                    QVERIFY(value.toMap().value(QStringLiteral("text")).toString().startsWith(QStringLiteral("today")));
+            }
+            game.startRecall();
+            QVERIFY(game.recallActive());
+            if (range.first == QStringLiteral("day")) {
+                QVERIFY(game.recallCard().value(QStringLiteral("word")).toString().startsWith(QStringLiteral("today")));
+                for (const QVariant &choice : game.recallChoices())
+                    QVERIFY(choice.toMap().value(QStringLiteral("text")).toString().contains(QStringLiteral("today")));
+            }
+            // Clear both rounds before the next range.
+            game.setRange(QStringLiteral("all"));
+            game.setRange(range.first);
+        }
+    }
+
+    void deleteWordsFilteredAndAll()
+    {
+        AppSettings::instance()->setStudyLang(QStringLiteral("en"));
+        saveWords(QStringLiteral("keep"), 4);
+        saveWords(QStringLiteral("drop"), 4);
+        saveWords(QStringLiteral("gato"), 2, QStringLiteral("es"));
+        backdate({{QStringLiteral("drop"), 60}});
+
+        LearningGame game;
+        game.setRange(QStringLiteral("week"));
+        QCOMPARE(game.library().size(), 4);
+        QCOMPARE(game.allSavedCount(), 8); // English only; Spanish words are another list
+        QCOMPARE(game.allWordIds().size(), 8);
+
+        // Filtered delete: exactly the shown ids, duplicates counted once.
+        QVariantList filtered;
+        for (const QVariant &row : game.library())
+            filtered << row.toMap().value(QStringLiteral("id"));
+        filtered << filtered.first() << QVariant(-1) << QVariant(999999);
+        QCOMPARE(game.deleteWords(filtered), 4);
+        QCOMPARE(game.library().size(), 0);
+        QCOMPARE(game.totalSaved(), 0);
+        QCOMPARE(game.allSavedCount(), 4);
+        QCOMPARE(WordStore::instance()->countInRange(QStringLiteral("all")), 6);
+
+        // All delete: every English word, whatever its saved time; Spanish stays.
+        QCOMPARE(game.deleteWords(game.allWordIds()), 4);
+        QCOMPARE(game.allSavedCount(), 0);
+        QCOMPARE(WordStore::instance()->countInRange(QStringLiteral("all")), 2);
+        game.setLanguageFilter(QStringLiteral("es"));
+        QCOMPARE(game.allSavedCount(), 2);
+        QCOMPARE(game.deleteWords({}), 0);
+    }
+
+    void deletingLiveRoundWordsClearsTheRound()
+    {
+        AppSettings::instance()->setStudyLang(QStringLiteral("en"));
+        saveWords(QStringLiteral("live"), 8);
+        LearningGame game;
+        game.setRange(QStringLiteral("all"));
+        game.startRound();
+        QVERIFY(game.roundActive());
+        const qint64 dealt = game.words().first().toMap().value(QStringLiteral("id")).toLongLong();
+        QCOMPARE(game.deleteWords({dealt}), 1);
+        QVERIFY(!game.roundActive());
+        QCOMPARE(game.totalSaved(), 7);
+
+        game.startRecall();
+        QVERIFY(game.recallActive());
+        const qint64 card = game.recallCard().value(QStringLiteral("id")).toLongLong();
+        QCOMPARE(game.deleteWords({card}), 1);
+        QVERIFY(!game.recallActive());
+        QCOMPARE(game.library().size(), 6);
     }
 
     void savedWordsKeepTheirStudyLanguage()

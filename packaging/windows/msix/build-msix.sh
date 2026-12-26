@@ -15,7 +15,7 @@ set -euo pipefail
 
 dist="${1:?usage: build-msix.sh <portable-dist-dir> [output-dir]}"
 out="${2:-build-windows}"
-version="${VERSION:-0.1.7.0}"
+version="${VERSION:-0.1.8.0}"
 : "${IDENTITY_NAME:?set IDENTITY_NAME from Partner Center Product identity}"
 : "${PUBLISHER:?set PUBLISHER (CN=...) from Partner Center Product identity}"
 : "${PUBLISHER_DISPLAY_NAME:?set PUBLISHER_DISPLAY_NAME from Partner Center Product identity}"
@@ -41,11 +41,15 @@ cp "$here"/assets/*.png "$layout/Assets/"
 sed -e "s/__PARTNER_CENTER_IDENTITY_NAME__/$IDENTITY_NAME/" \
     -e "s/__PARTNER_CENTER_PUBLISHER_DISPLAY_NAME__/$PUBLISHER_DISPLAY_NAME/" \
     -e "s/__PARTNER_CENTER_PUBLISHER__/$PUBLISHER/" \
-    -e "s/\([[:space:]]\)Version=\"0.1.7.0\"/\1Version=\"$version\"/" \
+    -e "s/\([[:space:]]\)Version=\"[0-9][0-9.]*\.0\"/\1Version=\"$version\"/" \
     "$here/AppxManifest.xml" > "$layout/AppxManifest.xml"
 if grep -q '__PARTNER_CENTER_' "$layout/AppxManifest.xml"; then
   echo "Unreplaced placeholder left in manifest" >&2; exit 1
 fi
+# The version substitution is anchored to the Identity Version attribute; it
+# must never rewrite MinVersion/MaxVersionTested.
+grep -q " Version=\"$version\"" "$layout/AppxManifest.xml" || { echo "Manifest Version was not set to $version" >&2; exit 1; }
+grep -q 'MinVersion="10.0.17763.0"' "$layout/AppxManifest.xml" || { echo "Manifest MinVersion changed" >&2; exit 1; }
 echo "MSIX layout ready: $layout"
 
 if command -v makeappx >/dev/null 2>&1; then

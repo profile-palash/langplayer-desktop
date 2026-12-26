@@ -24,6 +24,7 @@ Item {
     }
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
+    signal loadTranslationRequested()
     signal openSubtitlesRequested()
     signal generateSubtitlesRequested()
 
@@ -88,12 +89,14 @@ Item {
         anchors.bottomMargin: stage.controlsShown ? controls.height + 12 : 40
         width: parent.width * 0.86
         spacing: 4
-        visible: stage.overlaySubtitles && stage.subtitlesVisible && stage.session.activeText.length > 0
+        visible: stage.overlaySubtitles && stage.subtitlesVisible
+                 && (stage.session.activeText.length > 0 || stage.session.activeTranslation.length > 0)
 
         Behavior on anchors.bottomMargin { NumberAnimation { duration: 150 } }
 
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
+            visible: stage.session.activeText.length > 0
             width: Math.min(parent.width, overlayText.implicitWidth + 28)
             height: overlayText.implicitHeight + 12
             radius: 6
@@ -175,6 +178,7 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 180 } }
         onToggleFullscreenRequested: stage.toggleFullscreenRequested()
         onLoadSubtitleRequested: stage.loadSubtitleRequested()
+        onLoadTranslationRequested: stage.loadTranslationRequested()
         onOpenSubtitlesRequested: stage.openSubtitlesRequested()
         onGenerateSubtitlesRequested: stage.generateSubtitlesRequested()
         onOsd: message => stage.showOsd(message)

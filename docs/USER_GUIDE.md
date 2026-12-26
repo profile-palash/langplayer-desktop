@@ -5,6 +5,9 @@
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Subtitles](#subtitles)
 - [Words and translation](#words-and-translation)
+- [Practice](#practice)
+- [History](#history)
+- [Add-ons](#add-ons)
 - [Settings](#settings)
 - [Where LangPlayer keeps its files](#where-langplayer-keeps-its-files)
 - [Command line](#command-line)
@@ -24,7 +27,8 @@ There are four ways to open a video:
   file manager.
 
 The home screen lists the last videos you opened. <kbd>Ctrl</kbd>+<kbd>W</kbd> closes the current
-video and goes back there.
+video and goes back there. Watch history keeps the newest 200 things you opened — including
+links and files that failed to play, so you can try them again (see [History](#history)).
 
 LangPlayer plays everything mpv plays: MKV, MP4, WebM, AVI, MOV, TS, and most codecs. It is best with
 **MKV files that contain text subtitles**, because then it can show the whole transcript (see
@@ -49,10 +53,10 @@ Fullscreen (<kbd>F</kbd>, or double-click the video) always uses the Cinema layo
 **Under the video**, in Clean and Study:
 
 - **The cue strip** shows the subtitles from 10 seconds ago to 20 seconds ahead as bars. The
-  yellow line is now. Click a bar to jump to that subtitle.
+  bright line is now. Click a bar to jump to that subtitle.
 - **The subtitle panel** shows the current line in large text, with its translation underneath
   when **Translate** is on. The buttons on its sides are previous, repeat and next, and **Auto**
-  (pause after each line).
+  (Auto repeat: play each line a chosen number of times, then continue).
 - **The status row** says which subtitle track is shown and how many lines it has, whether
   hardware decoding is in use, and how many seconds of video are buffered ahead.
 
@@ -89,7 +93,7 @@ Press <kbd>?</kbd> or <kbd>F1</kbd> in the app to see this list.
 | <kbd>A</kbd> | Previous subtitle |
 | <kbd>S</kbd> | Repeat the current subtitle |
 | <kbd>D</kbd> | Next subtitle |
-| <kbd>Q</kbd> | Auto-pause: stop at the end of every subtitle |
+| <kbd>Q</kbd> | Auto repeat: play each subtitle the chosen number of times, then continue |
 | <kbd>T</kbd> | Show the translation of each line |
 | <kbd>J</kbd> | Next subtitle track |
 | <kbd>V</kbd> | Hide / show subtitles (test yourself, then peek) |
@@ -128,6 +132,18 @@ Where the subtitles come from decides what you get:
 of the subtitle menu. It becomes a track like the others. Files in UTF-8, UTF-16 and your system's
 legacy encoding all work.
 
+**Using a subtitle track as the translation.** If the video already has subtitles in your
+language, open the subtitle menu on the controls and choose that track or language under
+**Use as translation**. It is shown under the study subtitle by its own timing, the **Translate**
+switch still turns it on and off, and LangPlayer remembers your choice for that video.
+Choose **Automatic (default)** to go back to automatic translation. **Load translation file…**
+in the same menu loads a subtitle file directly as the translation.
+
+**Auto repeat.** Turn **Auto** on (the Auto button, <kbd>Q</kbd>, or Settings → Subtitles) and
+each subtitle plays again when it ends — 3, 5, 10 or 20 times, or it keeps repeating. Pick
+the number in Settings → Subtitles → **Repeat each subtitle** (10 by default). After the last
+play the video continues by itself.
+
 **How the full transcript works.** For an MKV file, LangPlayer reads the subtitles from the same
 bytes mpv downloads for the video, so streaming a film over HTTP doesn't download it twice. To show
 the whole transcript right away, it also reads the file's index and fetches just the subtitle
@@ -153,6 +169,16 @@ and a card shows:
 Press <kbd>Space</kbd>, <kbd>A</kbd>, <kbd>S</kbd> or <kbd>D</kbd> (or resume from the controls) to
 close the card and keep studying from the keyboard.
 
+Hovering a word in the subtitle under the video pauses and, when a downloaded dictionary
+pack has the word, shows its meaning; hovering out hides the meaning and resumes. Clicking
+still opens the dictionary card, and playback stays paused while it is open.
+
+Settings → Dictionary → **Use offline dictionary only** makes word lookups use only
+dictionary packs downloaded on this computer: no online dictionary, translation or
+word-help service is asked for the clicked word. A translation that was already shown
+before is kept, and saving the word saves the offline content, that translation and the
+dictionary source. The source is shown on the word card and in the saved word details.
+
 **Translate lines** with <kbd>T</kbd>. Each subtitle line is translated once and remembered, so
 going back with <kbd>A</kbd> or watching again costs nothing. Translations also appear under lines
 in the transcript.
@@ -170,26 +196,66 @@ in the transcript.
 If you change the service or the languages, **Translate this video again** in Settings clears the
 translations already made.
 
+## Practice
+
+Switch from **Play** to **Practice** at the top to work on the words you saved.
+
+The **Saved** filter at the top of Practice — **Today**, **Week**, **Month** or **All** —
+applies to every Practice screen: Match Game, Context Recall, Word List and Stats only use
+words saved in the chosen time. If a game says there are not enough words, widen the filter
+or save more words first; games never quietly fill a round with older words.
+
+- **Match Game** shows four words; match each word with its meaning.
+- **Context Recall** shows a saved subtitle line with the word hidden; recall it, then check.
+- **Word List** shows every saved word in the filter. Search it, open a word to see its
+  details (including which dictionary source its meaning came from), or delete words:
+  choose the filtered words shown now or all words, check the exact count for each, and
+  type "delete" to confirm. Cancel removes nothing.
+- **Stats** counts your words in the chosen time by how well you know them.
+
+## History
+
+Press <kbd>H</kbd> or the clock button at the top to see watch history: the newest 200
+links and files you opened, newest first, with search. A link or file is recorded when you
+open it, even if it fails to play, so you can find it and try again. Click an entry to open
+it again.
+
+## Add-ons
+
+Settings → **Add-ons** lists extra features you can add: source plugins (open links from a
+website), the speech add-on (make subtitles from speech on this computer) and offline
+dictionary packs (word meanings without internet). Install, update, switch off or remove
+each add-on there, or install one from a file with **Install from a file…**. Only install
+add-ons you trust: plugins are programs that run on your computer. Official add-ons are
+made by LangPlayer; community add-ons come from other people.
+
 ## Settings
 
 Open them with <kbd>Ctrl</kbd>+<kbd>,</kbd> or the gear button.
 
 | Setting | What it does |
 |---|---|
-| Provider | The translation service, see above. DeepL, Gemini and OpenAI-compatible use what is saved under AI APIs |
-| AI APIs | API keys for DeepL and Google Gemini, and the API key, base URL and model for an OpenAI-compatible service. Translation and Context AI pick from these |
+| Languages | The language you study and your own language |
+| Look | Light, dark, or follow your desktop |
+| Provider | The translation service, see above. DeepL, Gemini and OpenAI-compatible use what is saved under Extra AI |
+| Extra AI (optional) | API keys for DeepL and Google Gemini, and the API key, base URL and model for an OpenAI-compatible service. Translation and word help pick from these |
+| Dictionary | Word sounds, **Use offline dictionary only**, and offline dictionary packs |
+| Word help | Extra help under a word meaning, from an AI service you choose |
+| Make subtitles | Speech model size for the speech add-on |
 | Text size | Size of the subtitle text in every layout |
+| Auto repeat | Play each subtitle 3, 5, 10 or 20 times, or keep repeating, then continue |
 | Delay | The current subtitle delay (<kbd>Z</kbd>/<kbd>X</kbd>), with a reset button |
 | Hardware decoding | *Automatic (safe)* uses the GPU when it is known to work well; *Automatic (any)* tries harder; *Off* decodes on the CPU |
 | Read-ahead cache | How much video mpv keeps in memory ahead of the playhead. Raise it for slow or unreliable networks. |
 | Stream engine | Reads MKV subtitles from the bytes mpv plays (needed for the full transcript of MKV files). Turn off to let mpv open files directly. |
 | Full transcript | Fetches every subtitle when an MKV file opens |
 
-The languages, the layout, the volume and the last 10 videos are remembered too.
+The languages, the layout, the volume and watch history (the newest 200) are remembered too.
+Settings has two tabs: **All settings** (searchable) and **Add-ons**.
 
 ## Backups
 
-Settings → Backups can back up your saved words, settings and prompt template
+Settings → Backup can back up your saved words, settings and prompt template
 to a hidden folder in your Google Drive, on a schedule or on demand. Sign in
 with Google there; words from Drive backups are merged with the words on this
 computer. Only the latest backup is kept.
@@ -206,7 +272,7 @@ this also enables Drive backup in builds without a built-in secret:
 1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
    create an OAuth client of type **Desktop app** and enable the Google Drive API.
 2. Download its JSON (`client_secret_*.json`).
-3. In Settings → Backups → *Your own Google client*, import that JSON, or paste
+3. In Settings → Backup → *Your own Google client*, import that JSON, or paste
    the client ID and secret.
 
 Your secret is stored in the settings file on this computer only (not

@@ -86,7 +86,7 @@ void TestDictionaryPacks::installLookupRemove()
     QVERIFY(pf.open(QIODevice::WriteOnly));
     pf.write(zip);
     pf.close();
-    DictionaryPacks packs;
+    DictionaryPacks packs(nullptr);
     QVERIFY(packs.installFromFile(QUrl::fromLocalFile(packPath)));
     QCOMPARE(packs.packs().size(), 1);
     auto r = packs.lookup("¡Hola!", "es");
@@ -119,7 +119,7 @@ void TestDictionaryPacks::rejectsCode()
     QVERIFY(f.open(QIODevice::WriteOnly));
     f.write(zip);
     f.close();
-    DictionaryPacks packs;
+    DictionaryPacks packs(nullptr);
     QVERIFY(!packs.installFromFile(QUrl::fromLocalFile(p)));
     QCOMPARE(packs.packs().size(), 0);
 }

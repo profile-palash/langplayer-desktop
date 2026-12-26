@@ -45,7 +45,7 @@ Dialog {
             wrapMode: Text.Wrap
             visible: dialog.asr && !dialog.asr.pluginInstalled
             color: Theme.amber
-            text: qsTr("Speech add-on not installed. Install the Whisper plugin in Settings → Plugins, then choose a model below to download.")
+            text: qsTr("Speech add-on not installed. Install the Whisper add-on in Settings → Add-ons, then choose a model below to download.")
         }
 
         Label { text: qsTr("Model"); font.bold: true; color: Theme.cyan }

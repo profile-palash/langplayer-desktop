@@ -140,6 +140,7 @@ quint32 le32(const QByteArray &b, qsizetype at)
 QMap<QString, QByteArray> readZip(const QByteArray &zip, QString *error)
 {
     QMap<QString, QByteArray> files;
+    qint64 totalPlain = 0;
     qsizetype at = 0;
     while (at + 30 <= zip.size() && le32(zip, at) == 0x04034b50) {
         const quint16 method = le16(zip, at + 8);
@@ -149,7 +150,9 @@ QMap<QString, QByteArray> readZip(const QByteArray &zip, QString *error)
         const quint16 elen = le16(zip, at + 28);
         const qsizetype nameAt = at + 30;
         const qsizetype dataAt = nameAt + nlen + elen;
-        if (dataAt + csize > zip.size() || psize > 512 * 1024 * 1024) {
+        totalPlain += psize;
+        if (dataAt + csize > zip.size() || psize > 512 * 1024 * 1024 || totalPlain > 512 * 1024 * 1024 ||
+            files.size() > 10000) {
             if (error)
                 *error = QStringLiteral("Package is damaged.");
             return {};
@@ -174,7 +177,8 @@ QMap<QString, QByteArray> readZip(const QByteArray &zip, QString *error)
             st.avail_in = uInt(data.size());
             st.next_out = reinterpret_cast<Bytef *>(plain.data());
             st.avail_out = uInt(plain.size());
-            if (inflateInit2(&st, -MAX_WBITS) != Z_OK || inflate(&st, Z_FINISH) != Z_STREAM_END) {
+            if (inflateInit2(&st, -MAX_WBITS) != Z_OK || inflate(&st, Z_FINISH) != Z_STREAM_END ||
+                st.total_out != psize) {
                 inflateEnd(&st);
                 if (error)
                     *error = QStringLiteral("Package is damaged.");

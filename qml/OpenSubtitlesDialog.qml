@@ -90,7 +90,7 @@ Dialog {
             Button {
                 text: qsTr("Search")
                 Material.background: Theme.accent
-                Material.foreground: "white"
+                Material.foreground: Theme.bg
                 enabled: dialog.client && queryField.text.trim().length > 0
                          && !dialog.client.searching && !dialog.client.downloading
                 onClicked: dialog.runSearch()

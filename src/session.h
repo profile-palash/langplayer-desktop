@@ -34,7 +34,7 @@ class QNetworkAccessManager;
 class QNetworkReply;
 
 // One playback session: what is open, which subtitles are shown, the active cue, translation,
-// and the study tools (previous / repeat / next subtitle, auto-pause, subtitle delay).
+// and the study tools (previous / repeat / next subtitle, auto repeat, subtitle delay).
 //
 // Subtitle text comes from one of three places:
 //  - "tap": embedded Matroska text tracks, demuxed from the same bytes mpv plays (plus a background
@@ -66,7 +66,7 @@ class Session : public QObject
     Q_PROPERTY(QString activeText READ activeText NOTIFY activeCueChanged)
     Q_PROPERTY(QString activeTranslation READ activeTranslation NOTIFY activeTranslationChanged)
     Q_PROPERTY(bool translateEnabled READ translateEnabled WRITE setTranslateEnabled NOTIFY translateEnabledChanged)
-    Q_PROPERTY(bool autoPause READ autoPause WRITE setAutoPause NOTIFY autoPauseChanged)
+    Q_PROPERTY(bool autoRepeat READ autoRepeat WRITE setAutoRepeat NOTIFY autoRepeatChanged)
     Q_PROPERTY(int syncOffsetMs READ syncOffsetMs WRITE setSyncOffsetMs NOTIFY syncOffsetMsChanged)
     Q_PROPERTY(QVariantList subtitleOptions READ subtitleOptions NOTIFY tracksChanged)
     Q_PROPERTY(QVariantList audioOptions READ audioOptions NOTIFY tracksChanged)
@@ -76,6 +76,11 @@ class Session : public QObject
     Q_PROPERTY(QString subtitleLabel READ subtitleLabel NOTIFY tracksChanged)
     Q_PROPERTY(QString subtitleSource READ subtitleSource NOTIFY tracksChanged)
     Q_PROPERTY(QString subtitleStatus READ subtitleStatus NOTIFY subtitleStatusChanged)
+    // "auto" (automatic translation of the study cue) or the subtitle key the
+    // user chose with "Use as translation" ("mpv:<id>", "file:<index>", or
+    // "plugin:<index>" while that language is still downloading).
+    Q_PROPERTY(QString translationKey READ translationKey NOTIFY tracksChanged)
+    Q_PROPERTY(QString translationLabel READ translationLabel NOTIFY tracksChanged)
 
 public:
     explicit Session(QObject *parent = nullptr);
@@ -102,8 +107,8 @@ public:
     QString activeTranslation() const { return m_activeTranslation; }
     bool translateEnabled() const { return m_translateEnabled; }
     void setTranslateEnabled(bool on);
-    bool autoPause() const { return m_autoPause; }
-    void setAutoPause(bool on);
+    bool autoRepeat() const { return m_autoRepeat; }
+    void setAutoRepeat(bool on);
     int syncOffsetMs() const { return m_syncOffsetMs; }
     void setSyncOffsetMs(int ms);
     QVariantList subtitleOptions() const;
@@ -114,16 +119,23 @@ public:
     QString subtitleLabel() const;
     QString subtitleSource() const { return m_subSource; }
     QString subtitleStatus() const;
+    QString translationKey() const { return m_translationKey; }
+    QString translationLabel() const;
 
     // A path, a file:// URL or an http(s) URL.
     Q_INVOKABLE void open(const QString &input);
     Q_INVOKABLE void openUrl(const QUrl &url);
     Q_INVOKABLE void close();
     Q_INVOKABLE bool loadSubtitleFile(const QUrl &url);
+    // Load a subtitle file and use it as the translation subtitle.
+    Q_INVOKABLE bool loadTranslationFile(const QUrl &url);
     // Load already-fetched subtitle text (e.g. from OpenSubtitles).
     Q_INVOKABLE bool loadSubtitleData(const QString &name, const QString &text);
     // "off", "mpv:<track id>" or "file:<index>".
     Q_INVOKABLE void selectSubtitle(const QString &key);
+    // "auto" for automatic translation, otherwise a subtitleOptions key to
+    // use as the translation subtitle. Remembered per video.
+    Q_INVOKABLE void selectTranslation(const QString &key);
     Q_INVOKABLE void cycleSubtitle();
     Q_INVOKABLE void selectAudio(int trackId);
     Q_INVOKABLE void cycleAudio();
@@ -148,7 +160,7 @@ public:
     Q_INVOKABLE void generateSubtitlesLocal(int audioTrackId = 0);
 
     // For tests: drive the clock and the subtitle source without mpv.
-    void setCuesForTesting(const CueList &cues);
+    void setCuesForTesting(const CueList &cues, const QString &location = QString());
     void updateTime(double seconds);
 
 signals:
@@ -158,7 +170,7 @@ signals:
     void activeCueChanged();
     void activeTranslationChanged();
     void translateEnabledChanged();
-    void autoPauseChanged();
+    void autoRepeatChanged();
     void syncOffsetMsChanged();
     void tracksChanged();
     void qualityChanged();
@@ -219,7 +231,18 @@ private:
     bool schedulePluginRetry();
     void onPluginResolved(const QJsonObject &json, const QString &error, int generation, double position, bool paused);
     void queuePluginSubtitles(const QJsonArray &subtitles);
-    void fetchPluginSubtitle(int index);
+    void fetchPluginSubtitle(int index, bool forTranslation = false);
+    // "Use as translation": a second subtitle track/language shown as the
+    // translation, following its own cue timing. The choice is stored per
+    // video (source link/path) as a descriptor that can be matched again
+    // when the same video is reopened, even if track numbers change.
+    QString translationDescriptorForKey(const QString &key) const;
+    QString translationKeyForDescriptor(const QString &descriptor) const;
+    void applyTranslationKey(const QString &key, bool announce);
+    void tryRestoreTranslation();
+    void refreshTranslationCues();
+    void updateTranslationText();
+    bool addSubtitleData(const QString &name, const QString &text, bool forTranslation);
     void autoPickSubtitle();
     void applySubtitle(const QString &key, bool announce);
     void refreshCues();
@@ -230,6 +253,8 @@ private:
     void startScan(const QString &location, bool isUrl);
     void stopScan();
     void seekMedia(double seconds, bool play);
+    // preserveRepeatCount is for Auto replaying the same cue; a manual jump starts its count again.
+    void seekToCue(int index, bool preserveRepeatCount);
     void setError(const QString &text);
     void setScanStatus(const QString &text);
     QString trackLabel(const Track &t, int ordinal) const;
@@ -247,7 +272,6 @@ private:
 
     bool m_hasMedia = false;
     bool m_loaded = false;
-    bool m_everLoaded = false; // this open actually played; its history entry stays
     QString m_mediaName;
     QString m_location;
     bool m_locationIsUrl = false;
@@ -278,6 +302,12 @@ private:
     int m_pluginAudioIndex = -1;
     QVector<PluginSub> m_pluginSubs;
     int m_pendingPluginSub = -1;
+    QString m_translationKey = QStringLiteral("auto");
+    QString m_translationDescriptor;  // descriptor of the chosen track, empty = automatic
+    QString m_savedTranslationChoice; // remembered choice for this video, not yet matched
+    bool m_translationRestoreDone = true;
+    int m_pendingTranslationPlugin = -1;
+    CueList m_translationCues;
     // Where the current plugin stream was asked to start, so a retry after a
     // failed load resumes there instead of at 0. Retry count resets once
     // playback has moved well past the last drop.
@@ -290,7 +320,10 @@ private:
     CueList m_cues;
     int m_activeIndex = -1;
     qint64 m_activeId = -1;
-    qint64 m_lastPausedId = -1;
+    // Auto repeat: which cue is being replayed and how many times it has played, counting the
+    // play in progress. The limit itself lives in Settings (0 = keep repeating).
+    qint64 m_repeatCueId = -1;
+    int m_repeatPlays = 0;
     double m_timeSeconds = 0;
     // While a cue seek is in flight, positions from before it are ignored.
     double m_seekTarget = -1;
@@ -301,7 +334,7 @@ private:
     // Active cue index when the last translation batch was enqueued (-1 = none yet).
     int m_translationPrefetchAt = -1;
     bool m_translateEnabled = false;
-    bool m_autoPause = false;
+    bool m_autoRepeat = false;
     int m_syncOffsetMs = 0;
     bool m_dictionaryOpen = false;
     bool m_wordSaved = false;

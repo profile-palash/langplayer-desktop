@@ -119,7 +119,7 @@ Rectangle {
                         width: parent.width
                         visible: row.translation.length > 0
                         text: row.translation
-                        color: Theme.amber
+                        color: Theme.translation
                         font.pixelSize: 13
                         wrapMode: Text.Wrap
                     }

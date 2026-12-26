@@ -40,6 +40,7 @@ public:
         QString translation;
         QString ipa;
         QString language; // study language code (Settings.studyLang) when the word was saved
+        QString source;   // dictionary source shown when saved (offline pack name or online)
         QString savedAt;
         int correctCount = 0;
         int wrongCount = 0;
@@ -48,7 +49,8 @@ public:
         QString meaning() const;
     };
 
-    explicit WordStore(QObject *parent = nullptr);
+    // No default parent: QML must use create() below, so QML and C++ share one instance.
+    explicit WordStore(QObject *parent);
 
     static WordStore *instance();
     static WordStore *create(QQmlEngine *, QJSEngine *);
@@ -63,12 +65,12 @@ public:
     // language is the study language code of the word; empty leaves a stored language alone.
     qint64 save(const QString &word, const QStringList &cues, const QString &dictDefinition,
                 const QString &aiDefinition, const QString &translation = {}, const QString &ipa = {},
-                const QString &language = {});
+                const QString &language = {}, const QString &source = {});
     // Study language codes that at least one saved word has, sorted.
     QStringList savedLanguages() const;
     qint64 findId(const QString &word, const QStringList &cues) const;
     bool updateDetails(qint64 id, const QString &dictDefinition, const QString &aiDefinition,
-                       const QString &translation = {}, const QString &ipa = {});
+                       const QString &translation = {}, const QString &ipa = {}, const QString &source = {});
     // Adds every word from another LangPlayer word database that is not saved here yet, and
     // keeps both copies of a word saved in the same dialogue. Never deletes local words.
     bool mergeDatabase(const QString &otherPath, int *added, QString *error);
@@ -85,16 +87,18 @@ public:
     // Every recorded match answer: {at (UTC ISO), correct}.
     QVariantList attemptHistory() const;
 
-    QList<Row> rowsInRange(const QString &rangeKey) const; // day, week, month, quarter, all
+    QList<Row> rowsInRange(const QString &rangeKey) const; // day, week, month, all
     // Match-game words picked by one SQL query from the saved words: words with a meaning for
-    // the selected source, in the selected language, preferring the selected saved range and
-    // words not in the previous round, then automatically widening to older saved words so a
-    // round fills up to `limit` (4 for a match round) whenever that many saved words exist. Duplicate words and
-    // duplicate meanings are dropped so every tile has one clear slot.
+    // the selected source, in the selected language, strictly inside the selected saved range
+    // (never widened to older words), preferring words not in the previous round. Duplicate
+    // words and duplicate meanings are dropped so every tile has one clear slot.
     QList<Row> matchRows(const QString &languageFilter, const QString &meaningSource, const QString &rangeKey,
                          const QList<qint64> &avoidIds, int limit = 4) const;
     QVariantMap counts() const;
     int countInRange(const QString &rangeKey) const;
+    // Deletes the given saved words in one transaction. Returns how many rows were
+    // deleted, or -1 when nothing was deleted because the delete failed.
+    int deleteWords(const QList<qint64> &ids);
 
     // Consistent snapshot via SQLite VACUUM INTO so a live writer cannot tear the file.
     bool backupTo(const QString &destPath, QString *error);

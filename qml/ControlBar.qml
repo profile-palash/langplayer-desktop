@@ -17,6 +17,7 @@ Item {
 
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
+    signal loadTranslationRequested()
     signal openSubtitlesRequested()
     signal generateSubtitlesRequested()
     signal osd(string message)
@@ -98,7 +99,7 @@ Item {
                 text: bar.session.subtitleKey === "off" ? qsTr("Off") : ""
                 active: bar.session.subtitleKey !== "off"
                 tip: qsTr("Subtitles (J cycles, V hides)")
-                onClicked: subMenu.popup(this, 0, -subMenu.implicitHeight - 4)
+                onClicked: subMenu.popup(this, -subMenu.width + width, -subMenu.height - 4)
             }
             IconButton {
                 baseColor: Theme.overlayText
@@ -153,11 +154,16 @@ Item {
     Menu {
         id: subMenu
         width: 460
-        height: Math.min(implicitHeight, 520)
+        // implicitHeight does not count the Instantiator rows, so size the
+        // menu from the row count: study entries, translation entries and
+        // the six fixed rows, plus the two separators.
+        height: Math.min(600, (bar.session.subtitleOptions.length
+                                + bar.session.subtitleOptions.filter(option => option.canTranslate).length + 6) * 36 + 52)
         Instantiator {
             model: bar.session.subtitleOptions
             delegate: MenuItem {
                 required property var modelData
+                height: 36
                 text: modelData.label
                 checkable: true
                 checked: modelData.active
@@ -168,14 +174,48 @@ Item {
         }
         MenuSeparator {}
         MenuItem {
+            height: 36
+            enabled: false
+            text: qsTr("Use as translation")
+        }
+        MenuItem {
+            height: 36
+            text: qsTr("Automatic (default)")
+            checkable: true
+            checked: bar.session.translationKey === "auto"
+            onTriggered: bar.session.selectTranslation("auto")
+        }
+        Instantiator {
+            model: bar.session.subtitleOptions.filter(option => option.canTranslate)
+            delegate: MenuItem {
+                required property var modelData
+                height: 36
+                text: modelData.label
+                checkable: true
+                checked: modelData.translationActive
+                onTriggered: bar.session.selectTranslation(modelData.key)
+            }
+            onObjectAdded: (index, object) => subMenu.insertItem(index + bar.session.subtitleOptions.length + 3, object)
+            onObjectRemoved: (index, object) => subMenu.removeItem(object)
+        }
+        MenuSeparator {}
+        MenuItem {
+            height: 36
             text: qsTr("Load subtitle file…")
             onTriggered: bar.loadSubtitleRequested()
         }
         MenuItem {
+            height: 36
+            text: qsTr("Load translation file…")
+            onTriggered: bar.loadTranslationRequested()
+        }
+        MenuItem {
+            height: 36
             text: qsTr("Find on OpenSubtitles…")
             onTriggered: bar.openSubtitlesRequested()
         }
         MenuItem {
+            height: 36
             text: qsTr("Generate subtitles (local)…")
             onTriggered: bar.generateSubtitlesRequested()
         }

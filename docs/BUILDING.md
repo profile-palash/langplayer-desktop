@@ -6,7 +6,7 @@ LangPlayer needs:
 |---|---|
 | C++ compiler | C++20: GCC 11+, Clang 14+, Apple Clang 15+, MinGW-w64 GCC 12+ |
 | CMake | 3.21+ |
-| Qt | 6.5+ with Qt Quick, Qt Quick Controls, Qt Quick Shapes, Qt Quick Dialogs, Qt Network, Qt OpenGL, Qt Sql, Qt TextToSpeech (and Qt Test for the tests) |
+| Qt | 6.5+ to build (releases use 6.12.1; macOS 14.4+ comes from Qt 6.12) with Qt Quick, Qt Quick Controls, Qt Quick Shapes, Qt Quick Dialogs, Qt Network, Qt OpenGL, Qt Sql, Qt TextToSpeech, Qt Multimedia (and Qt Test for the tests) |
 | libmpv | client API 2.0+ (mpv 0.35 or newer) |
 | zlib | any |
 
@@ -25,10 +25,10 @@ Install the dependencies:
 
 ```sh
 # Arch Linux, Manjaro, EndeavourOS
-sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-declarative qt6-speech mpv zlib
+sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-declarative qt6-speech qt6-multimedia mpv zlib
 
 # Fedora 40+
-sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtdeclarative-devel mpv-libs-devel zlib-devel
+sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtspeech-devel qt6-qtmultimedia-devel mpv-libs-devel zlib-devel
 
 # openSUSE Tumbleweed
 sudo zypper install gcc-c++ cmake ninja qt6-base-devel qt6-declarative-devel mpv-devel zlib-devel
@@ -139,9 +139,11 @@ bin/test -R mkvtap -V    # one test, with its output
 | `subtitles` | SRT, WebVTT and ASS parsing, text cleaning, encodings, word splitting, cue lookup |
 | `mkvtap` | The Matroska subtitle demuxer: chunked and out-of-order input, compression, the Cues scanner, the cluster walk, corrupt data |
 | `httpsource` | HTTP streaming against a local server: seeking, backpressure, dropped connections, servers without Range support, cancellation |
-| `session` | Active subtitle, delay, previous / repeat / next, track selection |
+| `session` | Active subtitle, delay, previous / repeat / next, track selection, Auto repeat, use-as-translation, history on failed opens |
+| `dictionarypacks` | Offline pack install/lookup, data-only rejection, offline-only lookups |
+| `updatechecker` | Latest-release parsing and version comparison |
 | `ui` | Loads every QML file with no warnings, drives the keyboard shortcuts, layouts and dialogs |
-| `words` | Saved-word database, context window, MyMemory `de`, backup schedule, archive round-trip |
+| `words` | Saved-word database, context window, dictionary source, strict Saved filter, deleting words, backup schedule, archive round-trip |
 
 The tests need no network, no display and no video files: Matroska test files are generated in
 memory by `tests/mkvbuilder.h`.
@@ -150,6 +152,8 @@ memory by `tests/mkvbuilder.h`.
 
 - Read [ARCHITECTURE.md](ARCHITECTURE.md) first.
 - `cmake --build build --target all_qmllint` checks the QML.
+- CI checks formatting with pinned clang-format 23.1.8:
+  `clang-format --dry-run --Werror src/*.cpp src/*.h tests/*.cpp tests/*.h`.
 - `LANGPLAYER_MPV_LOG=1 build/langplayer` prints mpv's log.
 - `QT_QPA_PLATFORM=offscreen LANGPLAYER_SCREENSHOT=out.png build/langplayer video.mkv` saves a
   screenshot without opening a window. See [CONTRIBUTING.md](../CONTRIBUTING.md#screenshots).

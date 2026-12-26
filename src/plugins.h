@@ -49,7 +49,8 @@ public:
         bool enabled = true;
     };
 
-    explicit Plugins(QObject *parent = nullptr);
+    // No default parent: QML must use create() below, so QML and C++ share one instance.
+    explicit Plugins(QObject *parent);
     static Plugins *instance();
     static Plugins *create(QQmlEngine *, QJSEngine *);
 

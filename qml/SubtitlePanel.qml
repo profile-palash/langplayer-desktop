@@ -56,6 +56,7 @@ Item {
                 Label {
                     Layout.fillWidth: true
                     visible: panel.subtitlesVisible && panel.session.activeText.length === 0
+                             && panel.session.activeTranslation.length === 0
                     text: panel.session.subtitleKey === "off" ? qsTr("Subtitles are off — press J to pick a track")
                                                               : ""
                     color: Theme.muted
@@ -76,11 +77,12 @@ Item {
 
         IconButton { iconName: "next"; tip: qsTr("Next subtitle (D)"); onClicked: panel.session.stepSubtitle(1) }
         IconButton {
-            iconName: "autoPause"
+            iconName: "autoRepeat"
             text: qsTr("Auto")
-            active: panel.session.autoPause
-            tip: qsTr("Pause after each subtitle (Q)")
-            onClicked: panel.session.autoPause = !panel.session.autoPause
+            active: panel.session.autoRepeat
+            tip: Settings.autoRepeatCount === 0 ? qsTr("Auto: keep repeating each subtitle (Q)")
+                                                : qsTr("Auto: repeat each subtitle %1 times, then continue (Q)").arg(Settings.autoRepeatCount)
+            onClicked: panel.session.autoRepeat = !panel.session.autoRepeat
         }
     }
 }

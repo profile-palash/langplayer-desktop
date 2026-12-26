@@ -39,6 +39,10 @@ class AppSettings : public QObject
     Q_PROPERTY(double gameFontScale READ gameFontScale WRITE setGameFontScale NOTIFY gameFontScaleChanged)
     // Speak a word with Qt text-to-speech when it is clicked.
     Q_PROPERTY(bool autoPlayWordAudio READ autoPlayWordAudio WRITE setAutoPlayWordAudio NOTIFY autoPlayWordAudioChanged)
+    // How many times Auto plays each subtitle before continuing: 3, 5, 10, 20, or 0 = keep repeating.
+    Q_PROPERTY(int autoRepeatCount READ autoRepeatCount WRITE setAutoRepeatCount NOTIFY autoRepeatCountChanged)
+    // Dictionary lookups use downloaded packs only, with no online dictionary, translation or word help.
+    Q_PROPERTY(bool offlineDictionary READ offlineDictionary WRITE setOfflineDictionary NOTIFY offlineDictionaryChanged)
     // light | dark | system
     Q_PROPERTY(QString themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
     Q_PROPERTY(QString hwdec READ hwdec WRITE setHwdec NOTIFY hwdecChanged)
@@ -69,7 +73,8 @@ class AppSettings : public QObject
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)
 
 public:
-    explicit AppSettings(QObject *parent = nullptr);
+    // No default parent: QML must use create() below, so QML and C++ share one instance.
+    explicit AppSettings(QObject *parent);
 
     // The app has one settings object; QML's singleton is the same instance.
     static AppSettings *instance();
@@ -123,6 +128,10 @@ public:
     void setGameFontScale(double v);
     bool autoPlayWordAudio() const;
     void setAutoPlayWordAudio(bool v);
+    int autoRepeatCount() const;
+    void setAutoRepeatCount(int v);
+    bool offlineDictionary() const;
+    void setOfflineDictionary(bool v);
     QString themeMode() const;
     void setThemeMode(const QString &v);
     QString hwdec() const;
@@ -178,6 +187,11 @@ public:
     Q_INVOKABLE QString recentLabel(const QString &location) const;
     // Small source tag: "Local" file, "Web" direct link, or the source plugin name.
     Q_INVOKABLE QString recentSource(const QString &location) const;
+    // The subtitle track/language the user chose as the translation for one
+    // video (keyed by its source link/path, like watch history), as an opaque
+    // descriptor string Session builds. Empty means automatic translation.
+    QString translationChoice(const QString &location) const;
+    void setTranslationChoice(const QString &location, const QString &choice);
 
 signals:
     void studyLangChanged();
@@ -189,6 +203,8 @@ signals:
     void subtitleScaleChanged();
     void gameFontScaleChanged();
     void autoPlayWordAudioChanged();
+    void autoRepeatCountChanged();
+    void offlineDictionaryChanged();
     void themeModeChanged();
     void hwdecChanged();
     void defaultQualityHeightChanged();

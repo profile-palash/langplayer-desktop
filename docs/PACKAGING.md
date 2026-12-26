@@ -15,10 +15,20 @@ runs all of them when a version tag is pushed.
 
 ## Making a release
 
-1. Update the version in `CMakeLists.txt` (`project(langplayer VERSION x.y.z …)`),
-   `packaging/windows/langplayer.rc`, `packaging/arch/PKGBUILD` and the `<releases>` list in
-   `packaging/linux/io.github.profile_palash.LangPlayer.metainfo.xml`.
-2. Move the **Unreleased** section of `CHANGELOG.md` under the new version.
+1. Update the version everywhere it is written down: `CMakeLists.txt`
+   (`project(langplayer VERSION x.y.z …)`), `packaging/windows/langplayer.rc`
+   (`FILEVERSION`/`PRODUCTVERSION` and the two version strings),
+   `packaging/windows/langplayer.iss` (the example in its header comment),
+   `packaging/arch/PKGBUILD` (`pkgver`), the `<releases>` list and screenshot
+   tag in `packaging/linux/io.github.profile_palash.LangPlayer.metainfo.xml`,
+   and the MSIX four-part version `x.y.z.0` in
+   `packaging/windows/msix/AppxManifest.xml`, `build-msix.ps1`,
+   `build-msix.sh` and `packaging/windows/msix/README.md`. The MSIX version
+   substitution is anchored to the Identity `Version` attribute and the
+   scripts fail if `MinVersion` changes — never let a version edit rewrite
+   `MinVersion="10.0.17763.0"`.
+2. Move the **Unreleased** section of `CHANGELOG.md` under the new version
+   and date, and check every claim in it against the built app.
 3. Commit, then tag and push:
 
    ```sh
@@ -26,16 +36,20 @@ runs all of them when a version tag is pushed.
    git push origin main v0.2.0
    ```
 
-4. The **Release** workflow builds the AppImage, a universal macOS disk image (Apple silicon
-   and Intel) and the Windows zip plus installer, and attaches them to a **draft** release. Check the
-   files, edit the notes, and publish it.
+4. The **Release** workflow builds the AppImage, the .deb, .rpm and pacman packages
+   (each smoke-installed in its own distribution container), a universal macOS disk image
+   (Apple silicon and Intel) and the Windows zip plus installer, and attaches them to a
+   **draft** release. The Microsoft Store MSIX is built separately by the **MSIX** workflow
+   and uploaded to Partner Center by hand. Check the files, edit the notes, and publish it.
+   Before publishing, run a downloaded package and check the features the notes claim —
+   including Google Drive backup buttons, which need the release secret (below).
 
 ## Linux: AppImage
 
 ```sh
-packaging/linux/appimage.sh
+bash packaging/linux/appimage.sh
 # or, with a Qt from the online installer or aqtinstall:
-QMAKE=$HOME/Qt/6.12.1/gcc_64/bin/qmake packaging/linux/appimage.sh
+QMAKE=$HOME/Qt/6.12.1/gcc_64/bin/qmake bash packaging/linux/appimage.sh
 ```
 
 The script downloads [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) and its Qt plugin
@@ -69,10 +83,12 @@ package, copy it, set `sha256sums` (`updpkgsums`), and generate `.SRCINFO`
 /usr/share/metainfo/io.github.profile_palash.LangPlayer.metainfo.xml
 /usr/share/icons/hicolor/scalable/apps/langplayer.svg
 /usr/share/licenses/langplayer/LICENSE
+/usr/share/licenses/langplayer/THIRD-PARTY-NOTICES.txt
+/usr/share/licenses/langplayer/EULA.md
 ```
 
 Runtime dependencies: Qt 6 Base, Qt 6 Declarative (the QtQuick, Controls, Layouts, Shapes and
-Dialogs QML modules), libmpv, zlib. Recommend the Qt Wayland plugin.
+Dialogs QML modules), Qt 6 Speech, Qt 6 Multimedia, libmpv, zlib. Recommend the Qt Wayland plugin.
 
 ## Linux: .deb, .rpm and pacman packages
 
@@ -80,9 +96,9 @@ Build on the distribution the package is for, so it links that distribution's
 Qt 6 and libmpv:
 
 ```sh
-packaging/linux/build-linux-packages.sh deb     # Debian/Ubuntu -> dist/*.deb
-packaging/linux/build-linux-packages.sh rpm     # Fedora        -> dist/*.rpm
-packaging/linux/build-linux-packages.sh pacman  # Arch          -> dist/*.pkg.tar.zst
+bash packaging/linux/build-linux-packages.sh deb     # Debian/Ubuntu -> dist/*.deb
+bash packaging/linux/build-linux-packages.sh rpm     # Fedora        -> dist/*.rpm
+bash packaging/linux/build-linux-packages.sh pacman  # Arch          -> dist/*.pkg.tar.zst
 ```
 
 Each package installs `/usr/bin/langplayer`, the desktop file, icon, metainfo
@@ -90,17 +106,23 @@ and licence, and declares its Qt 6 / libmpv dependencies (the .deb works its
 library dependencies out with `dpkg-shlibdeps`). The release workflow builds
 all three and checks the package contents before publishing.
 
-The Google client secret lives only on the LangPlayer server, never in the
-app binary or release workflows. Closed-source builds must use LGPL
-libmpv/FFmpeg (no x264/x265); packaging/check-lgpl-bundle.sh enforces this
-and requires THIRD-PARTY-NOTICES.txt in every bundle.
+Release builds compile in the Google client secret from the
+`LANGPLAYER_GOOGLE_CLIENT_SECRET` GitHub Actions secret: every packaging
+script passes `-DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET=ON`, so a build
+without the secret fails instead of shipping with Drive backup disabled.
+The secret value itself never appears in the repository or workflow files.
+Closed-source builds must use LGPL libmpv/FFmpeg (no x264/x265);
+packaging/check-lgpl-bundle.sh enforces this and requires
+THIRD-PARTY-NOTICES.txt in every bundle. Note the Linux AppImage and the
+native .deb/.rpm/pacman packages still link the distribution's libmpv/FFmpeg:
+check their licences before treating those builds as closed-source.
 
 ## Windows
 
 From an MSYS2 UCRT64 shell (see [Building](BUILDING.md#windows)):
 
 ```sh
-packaging/windows/deploy.sh
+bash packaging/windows/deploy.sh
 ```
 
 It builds a release, runs `windeployqt6` to copy Qt and the QML modules next to `langplayer.exe`,
@@ -139,7 +161,7 @@ in Partner Center first, then copy the three identity values from
 exactly:
 
 ```powershell
-packaging/windows/deploy.sh   # in MSYS2, makes build-windows/LangPlayer
+bash packaging/windows/deploy.sh   # in MSYS2, makes build-windows/LangPlayer
 .\packaging\windows\msix\build-msix.ps1 `
   -DistDir build-windows\LangPlayer `
   -IdentityName "<Package/Identity/Name>" `
@@ -171,8 +193,8 @@ VideoToolbox hardware decoding) with mpv's API headers:
 
 ```sh
 brew install cmake ninja
-packaging/macos/fetch-libmpv.sh
-QT_ROOT_DIR=~/Qt/6.12.1/macos MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" packaging/macos/deploy.sh
+bash packaging/macos/fetch-libmpv.sh
+QT_ROOT_DIR=~/Qt/6.12.1/macos MPV_ROOT=build-macos/libmpv ARCHS="arm64;x86_64" bash packaging/macos/deploy.sh
 ```
 
 Output: `build-macos/LangPlayer-<version>-macos-universal.dmg`, for macOS 14.4 and newer (Qt 6.12 requires it).
@@ -183,7 +205,7 @@ newer macOS:
 
 ```sh
 brew install qt mpv cmake ninja pkg-config
-packaging/macos/deploy.sh
+bash packaging/macos/deploy.sh
 ```
 
 Output: `build-macos/LangPlayer-<version>-macos-<arm64|x86_64>.dmg`. With Homebrew's full `qt`
@@ -204,14 +226,20 @@ xcrun stapler staple LangPlayer.dmg
 
 ## Licences of bundled libraries
 
-LangPlayer is GPL-3.0-or-later. The packages bundle:
+Versions already released under GPL-3.0-or-later stay under that licence; the
+bundled `EULA.md` covers future closed-source versions, and
+`THIRD-PARTY-NOTICES.txt` ships in every package. The packages bundle:
 
 - **Qt** (LGPL-3.0): dynamically linked, so it can be replaced.
-- **mpv** (GPL-2.0-or-later in the MSYS2, Ubuntu and Homebrew builds, which enable GPL parts;
-  LGPL-2.1-or-later in the universal macOS build) and **FFmpeg**, **libass** and the other
-  libraries mpv uses, under GPL or LGPL.
-- **zlib** (zlib licence).
+- **libmpv/FFmpeg**: LGPL builds (mpv `-Dgpl=false`, FFmpeg without
+  `--enable-gpl`/`--enable-nonfree`, no x264/x265) in the Windows, MSIX and
+  universal macOS packages, enforced by `packaging/check-lgpl-bundle.sh`.
+  The Linux AppImage and native packages link the distribution's
+  libmpv/FFmpeg, which may be GPL builds — a blocker to check before
+  closing the source of those builds.
+- **libass** (ISC), **zlib** (zlib licence), **SQLite** (public domain) and
+  the other libraries mpv uses, under their permissive or LGPL licences.
 
-All are compatible with distributing LangPlayer under the GPL. When you publish binaries, the GPL
-asks you to offer the corresponding source: link to the tagged source on GitHub and to the upstream
+When you publish binaries, offer the corresponding source for the LGPL
+libraries: link to the tagged source on GitHub and to the upstream
 projects' sources in the release notes.

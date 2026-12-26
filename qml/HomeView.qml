@@ -83,17 +83,13 @@ Item {
                         onClicked: home.play()
                         background: Rectangle {
                             radius: 26
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: Theme.accent }
-                                GradientStop { position: 1.0; color: Theme.cyan }
-                            }
+                            color: Theme.text
                             opacity: parent.down ? 0.85 : 1.0
                         }
                         contentItem: RowLayout {
                             spacing: 6
-                            Icon { name: "play"; size: 18; color: "white" }
-                            Label { text: qsTr("Play"); color: "white"; font.bold: true; font.pixelSize: 15 }
+                            Icon { name: "play"; size: 18; color: Theme.bg }
+                            Label { text: qsTr("Play"); color: Theme.bg; font.bold: true; font.pixelSize: 15 }
                         }
                     }
                 }

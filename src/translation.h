@@ -26,6 +26,10 @@ public:
     };
     struct DictResult {
         QString phonetic;
+        // Where the entries came from: an offline pack name, or the online dictionary.
+        // Empty when nothing was found. Saved with the word.
+        QString source;
+        bool offline = false;
         QVector<DictEntry> entries;
     };
     using TranslateCallback = std::function<void(const QString &translation, const QString &error)>;
@@ -43,6 +47,9 @@ public:
     void translateMany(const QStringList &texts, const QString &from, const QString &to, QObject *context,
                        TranslateManyCallback callback);
     void lookup(const QString &word, const QString &lang, QObject *context, LookupCallback callback);
+    // A translation already made and cached, or empty. Never asks a service:
+    // this is what offline dictionary mode may show and save.
+    QString cachedTranslation(const QString &text, const QString &from, const QString &to) const;
 
     // For tests: requests go here instead of the real services.
     void setBaseUrlOverride(const QString &url) { m_baseOverride = url; }
@@ -101,6 +108,9 @@ class WordLookup : public QObject
     Q_PROPERTY(bool translating READ translating NOTIFY changed)
     Q_PROPERTY(bool lookingUp READ lookingUp NOTIFY changed)
     Q_PROPERTY(QString definitionText READ definitionText NOTIFY changed)
+    // Active dictionary source for the word on screen (offline pack name or online).
+    Q_PROPERTY(QString source READ source NOTIFY changed)
+    Q_PROPERTY(bool offline READ offline NOTIFY changed)
     // Why Qt text-to-speech could not speak the last word (empty when it spoke).
     Q_PROPERTY(QString speechError READ speechError NOTIFY speechErrorChanged)
 
@@ -112,6 +122,8 @@ public:
     QString translation() const { return m_translation; }
     QVariantList entries() const { return m_entries; }
     QString definitionText() const;
+    QString source() const { return m_source; }
+    bool offline() const { return m_offline; }
     bool translating() const { return m_translating; }
     bool lookingUp() const { return m_lookingUp; }
     QString speechError() const { return m_speechError; }
@@ -141,6 +153,8 @@ private:
     QString m_phonetic;
     QString m_speechError;
     QString m_translation;
+    QString m_source;
+    bool m_offline = false;
     QVariantList m_entries;
     bool m_translating = false;
     bool m_lookingUp = false;

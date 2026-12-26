@@ -1,3 +1,5 @@
+#include "appsettings.h"
+#include "dictionarypacks.h"
 #include "learning.h"
 #include "session.h"
 #include "wordstore.h"
@@ -57,6 +59,13 @@ private slots:
         QVERIFY(m_window);
         m_session = m_window->findChild<Session *>();
         QVERIFY(m_session);
+        // QML and C++ must share the same Settings/DictionaryPacks singletons,
+        // or a switch flipped in Settings would not reach the C++ side.
+        QCOMPARE(m_engine->singletonInstance<AppSettings *>(QStringLiteral("LangPlayer"), QStringLiteral("Settings")),
+                 AppSettings::instance());
+        QCOMPARE(m_engine->singletonInstance<DictionaryPacks *>(QStringLiteral("LangPlayer"),
+                                                                QStringLiteral("DictionaryPacks")),
+                 DictionaryPacks::instance());
         m_window->resize(1280, 800);
         m_window->show();
         m_window->requestActivate();
@@ -87,9 +96,9 @@ private slots:
         QCOMPARE(seeks.count(), 2);
 
         key(Qt::Key_Q);
-        QVERIFY(m_session->autoPause());
+        QVERIFY(m_session->autoRepeat());
         key(Qt::Key_Q);
-        QVERIFY(!m_session->autoPause());
+        QVERIFY(!m_session->autoRepeat());
 
         key(Qt::Key_X);
         QCOMPARE(m_session->syncOffsetMs(), 100);
@@ -187,9 +196,9 @@ private slots:
         cues << Cue{1, 1000, 2500, "Hello there"};
         m_session->setCuesForTesting(cues);
         QTRY_VERIFY(m_window->property("playerKeys").toBool());
-        const bool before = m_session->autoPause();
+        const bool before = m_session->autoRepeat();
         key(Qt::Key_Q);
-        QCOMPARE(m_session->autoPause(), !before);
+        QCOMPARE(m_session->autoRepeat(), !before);
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
@@ -213,17 +222,77 @@ private slots:
 
         m_window->setProperty("learningOpen", true);
         QVERIFY(!m_window->grabWindow().isNull());
-        const QStringList tabs{QStringLiteral("recall"), QStringLiteral("list"), QStringLiteral("weak"),
+        // The Saved-time filter stays visible on every Practice tab.
+        QQuickItem *rangeBox = m_window->findChild<QQuickItem *>(QStringLiteral("savedRangeBox"));
+        QVERIFY(rangeBox);
+        const QStringList tabs{QStringLiteral("recall"), QStringLiteral("list"), QStringLiteral("stats"),
                                QStringLiteral("match")};
         for (const QString &tab : tabs) {
             QVERIFY(learning->setProperty("tab", tab));
+            QVERIFY(rangeBox->isVisible());
             QVERIFY(!m_window->grabWindow().isNull());
         }
+        // Narrowing Saved to Today keeps today's words; the games and the
+        // list read the same filtered library.
+        game->setRange(QStringLiteral("day"));
+        QTRY_VERIFY(game->library().size() >= 4);
+        QVERIFY(game->matchReady());
+        game->setRange(QStringLiteral("week"));
         QTRY_VERIFY(learning->property("shownRows").toList().size() >= 4);
         QVERIFY(learning->setProperty("detailRow", learning->property("shownRows").toList().constFirst()));
         QVERIFY(learning->setProperty("page", QStringLiteral("detail")));
         QVERIFY(!m_window->grabWindow().isNull());
         QVERIFY(learning->setProperty("page", QStringLiteral("main")));
+        m_window->setProperty("learningOpen", false);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    void wordListDeleteDialog()
+    {
+        QQuickItem *learning = m_window->findChild<QQuickItem *>(QStringLiteral("learningRoot"));
+        QVERIFY(learning);
+        LearningGame *game = learning->findChild<LearningGame *>();
+        QVERIFY(game);
+        m_window->setProperty("learningOpen", true);
+        QVERIFY(learning->setProperty("tab", QStringLiteral("list")));
+        QVERIFY(learning->setProperty("listQuery", QStringLiteral("uiword")));
+        QTRY_COMPARE(learning->property("shownRows").toList().size(), 4);
+        const int allBefore = game->allSavedCount();
+        QVERIFY(allBefore >= 4);
+
+        QQuickItem *deleteButton = m_window->findChild<QQuickItem *>(QStringLiteral("deleteWordsButton"));
+        QVERIFY(deleteButton);
+        QVERIFY(QMetaObject::invokeMethod(deleteButton, "clicked"));
+        QObject *dialog = m_window->findChild<QObject *>(QStringLiteral("deleteDialog"));
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QCOMPARE(learning->property("deleteFilteredIds").toList().size(), 4);
+        QCOMPARE(learning->property("deleteAllIds").toList().size(), allBefore);
+        QCOMPARE(learning->property("deleteChoice").toString(), QStringLiteral("filtered"));
+
+        QObject *confirm = m_window->findChild<QObject *>(QStringLiteral("deleteConfirmButton"));
+        QObject *field = m_window->findChild<QObject *>(QStringLiteral("deleteConfirmField"));
+        QObject *cancel = m_window->findChild<QObject *>(QStringLiteral("deleteCancelButton"));
+        QVERIFY(confirm && field && cancel);
+        // Nothing typed yet: confirm stays disabled, and Cancel removes nothing.
+        QVERIFY(!confirm->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(cancel, "clicked"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(game->allSavedCount(), allBefore);
+        QCOMPARE(learning->property("shownRows").toList().size(), 4);
+
+        // Reopen, type the confirmation, delete only the filtered words.
+        QVERIFY(QMetaObject::invokeMethod(deleteButton, "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(field->setProperty("text", QStringLiteral("delete")));
+        QTRY_VERIFY(confirm->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(confirm, "clicked"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(game->allSavedCount(), allBefore - 4);
+        QTRY_COMPARE(learning->property("shownRows").toList().size(), 0);
+        QVERIFY(learning->property("deleteMessage").toString().contains(QStringLiteral("4")));
+        QVERIFY(!m_window->grabWindow().isNull());
+        QVERIFY(learning->setProperty("listQuery", QString()));
         m_window->setProperty("learningOpen", false);
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }

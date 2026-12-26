@@ -27,7 +27,8 @@ Q_OBJECT QML_NAMED_ELEMENT(DictionaryPacks) QML_SINGLETON Q_PROPERTY(QVariantLis
         QVector<Entry> entries;
         bool found() const { return !entries.isEmpty(); }
     };
-    explicit DictionaryPacks(QObject *parent = nullptr);
+    // No default parent: QML must use create() below, so QML and C++ share one instance.
+    explicit DictionaryPacks(QObject *parent);
     static DictionaryPacks *instance();
     static DictionaryPacks *create(QQmlEngine *, QJSEngine *);
     QVariantList packs() const;

@@ -21,19 +21,25 @@
 - **Every word is clickable.** Click a word in a subtitle for its translation and dictionary
   definitions, without leaving the video.
 - **Move by sentence, not by seconds.** <kbd>A</kbd> goes to the previous subtitle, <kbd>S</kbd>
-  repeats the current one, <kbd>D</kbd> goes to the next. <kbd>Q</kbd> pauses after every line so
-  you can read it.
+  repeats the current one, <kbd>D</kbd> goes to the next. <kbd>Q</kbd> turns on Auto repeat: each line plays
+  3, 5, 10 or 20 times (or keeps repeating), then the video continues.
 - **The whole transcript, right away.** Subtitles embedded in MKV files appear as a scrolling
   transcript next to the video, all of them, as soon as the file opens. This works for files on
   your disk and for files streamed over HTTP from a home server.
 - **Translation line by line.** Press <kbd>T</kbd> to show each line in your language. Google
   Translate and MyMemory work without an account; DeepL, Gemini or any OpenAI-compatible API work
-  with your own key.
+  with your own key. Or pick another subtitle track in the subtitle menu under **Use as
+  translation** and read that instead — LangPlayer remembers it for each video.
 - **Your subtitle files too.** Drop an `.srt`, `.vtt` or `.ass` file on the window. Fix subtitles
   that are early or late with <kbd>Z</kbd> and <kbd>X</kbd>.
 - **A real player underneath.** mpv plays almost any format, with hardware decoding, and the
   keyboard works like mpv's: <kbd>Space</kbd>, arrows, <kbd>[</kbd> <kbd>]</kbd> for speed,
   <kbd>,</kbd> <kbd>.</kbd> for frame steps, <kbd>F</kbd> for fullscreen.
+- **Save words and practise.** Clicked words can be saved, then practised in Practice: Match
+  Game, Context Recall, Word List and Stats, filtered by when you saved them (Today, Week,
+  Month, All).
+- **Works offline if you want.** Download dictionary packs in Settings → Add-ons, then turn on
+  **Use offline dictionary only** so word lookups never ask an online service.
 - **Three layouts.** *Clean* (video and subtitle), *Study* (plus the transcript) and *Cinema* (the
   video edge to edge, subtitles on the picture). <kbd>L</kbd> switches between them.
 
@@ -54,7 +60,8 @@ Download the latest build from the [releases page](https://github.com/profile-pa
 | Fedora | `langplayer-<version>-1.x86_64.rpm` | `sudo dnf install ./langplayer-*.rpm`. |
 | Arch Linux | [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) | `makepkg -si` in that folder. |
 
-Or [build it yourself](docs/BUILDING.md): it takes a C++ compiler, CMake, Qt 6.5+ and libmpv.
+Or [build it yourself](docs/BUILDING.md): it takes a C++ compiler, CMake, Qt 6.5+ (releases
+use Qt 6.12) and libmpv.
 
 ## Quick start
 
@@ -62,7 +69,8 @@ Or [build it yourself](docs/BUILDING.md): it takes a C++ compiler, CMake, Qt 6.5
    (`http://…/movie.mkv`) on the home screen.
 2. Pick the language you are learning (**Study**) and your own (**Native**) at the top.
 3. Press <kbd>J</kbd> until the subtitles in the language you are learning show up.
-4. Click any word you don't know. Press <kbd>T</kbd> for the translation of the whole line.
+4. Click any word you don't know. Press <kbd>T</kbd> for the translation of the whole line, or
+   choose **Use as translation** in the subtitle menu to use another subtitle track instead.
 
 Press <kbd>?</kbd> in the app for every shortcut. The [user guide](docs/USER_GUIDE.md) explains
 everything else.
@@ -74,15 +82,18 @@ everything else.
 | [User guide](docs/USER_GUIDE.md) | Layouts, shortcuts, subtitles, translation, settings |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Black video, missing subtitles, streaming problems |
 | [Building from source](docs/BUILDING.md) | Linux, Windows (MSYS2) and macOS (Homebrew) |
-| [Packaging](docs/PACKAGING.md) | AppImage, Windows zip and installer, macOS app and dmg, Arch package, releases |
+| [Packaging](docs/PACKAGING.md) | AppImage, .deb/.rpm/pacman, Windows zip, installer and Store MSIX, macOS app and dmg, releases |
+| [Plugins](docs/PLUGINS.md) | Building source plugins, dictionary packs and the speech add-on |
 | [Architecture](docs/ARCHITECTURE.md) | How the pieces fit: rendering, the stream tap, the transcript scanner |
 | [Contributing](CONTRIBUTING.md) | Setting up, code style, tests, screenshots |
 
 ## Privacy
 
-LangPlayer has no accounts, analytics or telemetry. It only talks to the internet when you ask it
-to: to play a link, to translate (the text of the subtitle line goes to the translation service you
-picked) and to look up a word (the word goes to Wiktionary or dictionaryapi.dev). Translations are
+LangPlayer is completely free and has no LangPlayer account, analytics or telemetry. It only
+talks to the internet when you ask it to: to play a link, to translate (the text of the subtitle
+line goes to the translation service you picked), to look up a word (the word goes to Wiktionary
+or dictionaryapi.dev, unless you turn on **Use offline dictionary only**), to download add-ons
+you choose, and to back up to your own Google Drive if you sign in for that. Translations are
 cached on your computer. API keys are stored in the app's settings file, in plain text, on your
 computer only.
 

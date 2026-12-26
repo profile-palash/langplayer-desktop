@@ -24,7 +24,7 @@ Popup {
             ["A", qsTr("Previous subtitle")],
             ["S", qsTr("Repeat subtitle")],
             ["D", qsTr("Next subtitle")],
-            ["Q", qsTr("Pause after each subtitle")],
+            ["Q", qsTr("Auto repeat subtitle")],
             ["T", qsTr("Show translation")],
             ["J", qsTr("Next subtitle track")],
             ["V", qsTr("Show / hide subtitles")],
