@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-26
+
 ### Added
 
 - Videos from source plugins now list every audio track and every
@@ -226,7 +228,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.7
 [0.1.6]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.6
 [0.1.5]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.5
 [0.1.4]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.4
