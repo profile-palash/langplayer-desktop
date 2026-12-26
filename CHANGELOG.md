@@ -5,6 +5,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Add-ons now finish setting up right after you install or update them, so
+  the first video you open with one starts faster. You will see a plain
+  "Setting up …" note while that happens; if it cannot finish, the add-on
+  stays installed and setup simply tries again when you first use it.
+  Opening a link through an add-on also gets more time before LangPlayer
+  gives up, so a slow first try is not cut off early.
+
 ## [0.1.8] - 2026-12-27
 
 ### Added

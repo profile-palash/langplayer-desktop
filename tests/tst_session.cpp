@@ -22,6 +22,101 @@ CueList sampleCues()
     return cues;
 }
 
+quint32 crc32Of(const QByteArray &data)
+{
+    quint32 crc = 0xffffffff;
+    for (const char ch : data) {
+        crc ^= quint8(ch);
+        for (int bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xedb88320 & quint32(-qint32(crc & 1)));
+    }
+    return crc ^ 0xffffffff;
+}
+
+// A stored (uncompressed) zip, the shape installFromFile accepts.
+QByteArray makeZip(const QList<QPair<QString, QByteArray>> &files)
+{
+    QByteArray zip;
+    QByteArray central;
+    auto le16 = [](QByteArray &out, quint16 v) {
+        out.append(char(v & 0xff));
+        out.append(char((v >> 8) & 0xff));
+    };
+    auto le32 = [](QByteArray &out, quint32 v) {
+        for (int i = 0; i < 4; ++i)
+            out.append(char((v >> (8 * i)) & 0xff));
+    };
+    for (const auto &[name, contents] : files) {
+        const QByteArray nameUtf8 = name.toUtf8();
+        const quint32 crc = crc32Of(contents);
+        const qsizetype localAt = zip.size();
+        le32(zip, 0x04034b50);
+        le16(zip, 20);
+        le16(zip, 0);
+        le16(zip, 0); // stored
+        le16(zip, 0);
+        le16(zip, 0);
+        le32(zip, crc);
+        le32(zip, quint32(contents.size()));
+        le32(zip, quint32(contents.size()));
+        le16(zip, quint16(nameUtf8.size()));
+        le16(zip, 0);
+        zip += nameUtf8;
+        zip += contents;
+
+        le32(central, 0x02014b50);
+        le16(central, 20);
+        le16(central, 20);
+        le16(central, 0);
+        le16(central, 0);
+        le16(central, 0);
+        le16(central, 0);
+        le32(central, crc);
+        le32(central, quint32(contents.size()));
+        le32(central, quint32(contents.size()));
+        le16(central, quint16(nameUtf8.size()));
+        le16(central, 0);
+        le16(central, 0);
+        le16(central, 0);
+        le16(central, 0);
+        le32(central, 0);
+        le32(central, quint32(localAt));
+        central += nameUtf8;
+    }
+    const qsizetype centralAt = zip.size();
+    zip += central;
+    le32(zip, 0x06054b50);
+    le16(zip, 0);
+    le16(zip, 0);
+    le16(zip, quint16(files.size()));
+    le16(zip, quint16(files.size()));
+    le32(zip, quint32(central.size()));
+    le32(zip, quint32(centralAt));
+    le16(zip, 0);
+    return zip;
+}
+
+bool writeFile(const QString &path, const QByteArray &contents)
+{
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+}
+
+QByteArray pluginManifest(const QString &id, const QString &name, const QString &version, const QString &host)
+{
+    return QStringLiteral(R"({"id":"%1","name":"%2","version":"%3","apiVersion":1,)"
+                          R"("hosts":["%4"],"entry":{"type":"python","file":"main.py"}})")
+        .arg(id, name, version, host)
+        .toUtf8();
+}
+
+bool hasPython()
+{
+    return !QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty() ||
+           !QStandardPaths::findExecutable(QStringLiteral("python")).isEmpty() ||
+           !QStandardPaths::findExecutable(QStringLiteral("py")).isEmpty();
+}
+
 } // namespace
 
 class TestSession : public QObject
@@ -93,6 +188,122 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QCOMPARE(answer.value(QStringLiteral("title")).toString(), QStringLiteral("Test Title"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+    // The plugin may spend ~80 s across its resolve attempts plus a
+    // first-use setup retry; setup after install gets its own five minutes.
+    void pluginTimeoutBudget()
+    {
+        QVERIFY(Plugins::kResolveTimeoutMs >= 120000);
+        QCOMPARE(Plugins::kSetupTimeoutMs, 300000);
+        QVERIFY(Plugins::kSetupTimeoutMs > Plugins::kResolveTimeoutMs);
+    }
+
+    // Installing (and updating) a source plugin runs {"action":"setup"}
+    // right away, with a plain busy status, before first use.
+    void pluginSetupAfterInstallAndUpdate()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Plugin setup needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        const QByteArray mainPy = "import json,os,sys,time\n"
+                                  "req=json.load(sys.stdin)\n"
+                                  "marker=os.path.join(os.path.dirname(os.getcwd()),'setup-actions.txt')\n"
+                                  "open(marker,'a').write(req.get('action','')+'\\n')\n"
+                                  "time.sleep(1)\n"
+                                  "print(json.dumps({'ok':True}))\n";
+        Plugins plugins(nullptr);
+        for (const QString &version : {QStringLiteral("1.0.0"), QStringLiteral("2.0.0")}) {
+            const QString zipPath = dir.filePath(QStringLiteral("test-%1.zip").arg(version));
+            QVERIFY(
+                writeFile(zipPath, makeZip({{QStringLiteral("plugin.json"),
+                                             pluginManifest(QStringLiteral("test.plugin"), QStringLiteral("TestSite"),
+                                                            version, QStringLiteral("example.com"))},
+                                            {QStringLiteral("main.py"), mainPy}})));
+            QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+            // Installed already, setup still running in the background.
+            QVERIFY(plugins.busy());
+            QCOMPARE(plugins.status(), QStringLiteral("Setting up TestSite…"));
+            QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
+            QCOMPARE(plugins.status(), QStringLiteral("Installed TestSite %1.").arg(version));
+        }
+        QFile marker(dir.filePath(QStringLiteral("plugins/setup-actions.txt")));
+        QVERIFY(marker.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(marker.readAll()), QStringLiteral("setup\nsetup\n"));
+        const Plugins::Plugin *matched = plugins.match(QUrl(QStringLiteral("https://example.com/watch?v=1")));
+        QVERIFY(matched);
+        QCOMPARE(matched->version, QStringLiteral("2.0.0"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+    // Setup failure (error answer or crash) never fails the install, and
+    // the plugin's own words — tool names included — never reach the user.
+    void pluginSetupFailureIsNotFatal()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Plugin setup needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        Plugins plugins(nullptr);
+        const QList<QPair<QString, QByteArray>> cases = {
+            {QStringLiteral("fail"), "import json,sys\n"
+                                     "json.load(sys.stdin)\n"
+                                     "print('yt-dlp deno exploded',file=sys.stderr)\n"
+                                     "print(json.dumps({'error':'setup','message':'yt-dlp and deno exploded'}))\n"},
+            {QStringLiteral("crash"), "import sys\n"
+                                      "sys.stdin.read()\n"
+                                      "print('yt-dlp deno exploded',file=sys.stderr)\n"
+                                      "sys.exit(3)\n"},
+        };
+        for (const auto &[id, mainPy] : cases) {
+            const QString zipPath = dir.filePath(id + QStringLiteral(".zip"));
+            QVERIFY(
+                writeFile(zipPath, makeZip({{QStringLiteral("plugin.json"),
+                                             pluginManifest(QStringLiteral("test.") + id, QStringLiteral("TestSite"),
+                                                            QStringLiteral("1.0.0"), id + QStringLiteral(".example"))},
+                                            {QStringLiteral("main.py"), mainPy}})));
+            QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+            QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
+            QCOMPARE(plugins.status(),
+                     QStringLiteral("Installed TestSite 1.0.0. Setup will finish when you first use it."));
+            QVERIFY(!plugins.status().contains(QStringLiteral("yt-dlp")));
+            QVERIFY(!plugins.status().contains(QStringLiteral("deno")));
+            // Still installed and usable: first resolve retries setup.
+            QVERIFY(plugins.match(QUrl(QStringLiteral("https://%1.example/watch").arg(id))));
+        }
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+    // The speech add-on speaks a different protocol: no setup run for it.
+    void pluginSpeechSkipsSetup()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        const QString zipPath = dir.filePath(QStringLiteral("speech.zip"));
+        QVERIFY(writeFile(
+            zipPath,
+            makeZip(
+                {{QStringLiteral("plugin.json"), QByteArray(R"({"id":"test.speech","name":"Speech","version":"1.0.0",)"
+                                                            R"("apiVersion":1,"type":"speech","hosts":[],)"
+                                                            R"("entry":{"type":"executable","file":"tool"}})")},
+                 {QStringLiteral("tool"), QByteArray("#!/bin/sh\ntouch \"$(dirname \"$0\")/../setup-ran.txt\"\n")}})));
+        Plugins plugins(nullptr);
+        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(!plugins.busy());
+        QCOMPARE(plugins.status(), QStringLiteral("Installed Speech 1.0.0."));
+        QTest::qWait(300);
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("plugins/setup-ran.txt"))));
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 

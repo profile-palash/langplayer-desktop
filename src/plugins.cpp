@@ -25,7 +25,6 @@
 namespace {
 Plugins *g_instance = nullptr;
 constexpr int kApiVersion = 1;
-constexpr int kResolveTimeoutMs = 60000;
 constexpr qint64 kMaxOutputBytes = 8 * 1024 * 1024;
 constexpr qint64 kMaxPackageBytes = 64 * 1024 * 1024;
 
@@ -296,6 +295,31 @@ void Plugins::setStatus(const QString &text, bool busy)
 void Plugins::resolve(const Plugin &plugin, const QString &url, int qualityHeight,
                       std::function<void(const QJsonObject &, const QString &)> done)
 {
+    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("resolve")},
+                              {QStringLiteral("url"), url},
+                              {QStringLiteral("qualityHeight"), qualityHeight}};
+    runPlugin(plugin, request, kResolveTimeoutMs, std::move(done));
+}
+
+void Plugins::runSetupAfterInstall(const Plugin &plugin, const QString &version)
+{
+    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("setup")}};
+    runPlugin(plugin, request, kSetupTimeoutMs,
+              [this, name = plugin.name, version](const QJsonObject &json, const QString &error) {
+                  // Non-fatal either way, and plain words only: the plugin's
+                  // own message may name the tools it prepares, which the
+                  // user never needs to see. On failure the first resolve
+                  // retries setup exactly as before this hook existed.
+                  if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
+                      setStatus(tr("Installed %1 %2.").arg(name, version));
+                  else
+                      setStatus(tr("Installed %1 %2. Setup will finish when you first use it.").arg(name, version));
+              });
+}
+
+void Plugins::runPlugin(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
+                        std::function<void(const QJsonObject &, const QString &)> done)
+{
     QString program;
     QStringList args;
     const QString entry = QDir::toNativeSeparators(QDir(plugin.dir).filePath(plugin.entryFile));
@@ -339,7 +363,7 @@ void Plugins::resolve(const Plugin &plugin, const QString &url, int qualityHeigh
         process->deleteLater();
         done(json, error);
     };
-    QTimer::singleShot(kResolveTimeoutMs, process, [process, finish, name = plugin.name] {
+    QTimer::singleShot(timeoutMs, process, [process, finish, name = plugin.name] {
         process->kill();
         finish({}, tr("The %1 plugin took too long.").arg(name));
     });
@@ -362,9 +386,6 @@ void Plugins::resolve(const Plugin &plugin, const QString &url, int qualityHeigh
         finish({}, tr("The %1 plugin could not start.").arg(name));
     });
 
-    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("resolve")},
-                              {QStringLiteral("url"), url},
-                              {QStringLiteral("qualityHeight"), qualityHeight}};
     process->start();
     process->write(QJsonDocument(request).toJson(QJsonDocument::Compact));
     process->closeWriteChannel();
@@ -431,12 +452,31 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
                                 QFileDevice::ExeOther);
     }
     refresh();
-    setStatus(tr("Installed %1 %2.").arg(name, manifest.value(QStringLiteral("version")).toString()));
+    const QString version = manifest.value(QStringLiteral("version")).toString();
+    // Source plugins get a setup run right away, whether this was a first
+    // install (registry or file) or an update: installPackage is the one
+    // path all three share. The speech add-on speaks a different protocol
+    // and has no setup step, so it is done as soon as it is installed.
+    for (const Plugin &installed : m_plugins) {
+        if (installed.id != id)
+            continue;
+        if (installed.type != QStringLiteral("speech") && !installed.hosts.isEmpty()) {
+            setStatus(tr("Setting up %1…").arg(name), true);
+            runSetupAfterInstall(installed, version);
+            return true;
+        }
+        break;
+    }
+    setStatus(tr("Installed %1 %2.").arg(name, version));
     return true;
 }
 
 bool Plugins::installFromFile(const QUrl &url)
 {
+    // One install at a time: a second package landing while setup is still
+    // running would race it and clobber its status.
+    if (m_busy)
+        return false;
     const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxPackageBytes) {
@@ -452,6 +492,8 @@ bool Plugins::installFromFile(const QUrl &url)
 
 void Plugins::removePlugin(const QString &id)
 {
+    if (m_busy)
+        return;
     for (const Plugin &p : m_plugins) {
         if (p.id == id) {
             QDir(p.dir).removeRecursively();
@@ -560,7 +602,8 @@ void Plugins::refreshRegistry()
         const QJsonArray entries =
             QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("plugins")).toArray();
         if (reply->error() != QNetworkReply::NoError || entries.isEmpty()) {
-            if (!m_registryLoaded)
+            // Never clobber an install/setup status that is still running.
+            if (!m_registryLoaded && !m_busy)
                 setStatus(tr("Could not load the add-on list. Check your internet and tap Refresh."));
             return;
         }

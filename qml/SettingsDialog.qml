@@ -1191,6 +1191,7 @@ Dialog {
             Button {
                 text: qsTr("Install from a file…")
                 focusPolicy: Qt.NoFocus
+                enabled: !Plugins.busy
                 onClicked: pluginFileDialog.open()
             }
         }
@@ -1298,6 +1299,7 @@ Dialog {
                     Button {
                         text: qsTr("Remove")
                         focusPolicy: Qt.NoFocus
+                        enabled: !Plugins.busy
                         onClicked: Plugins.removePlugin(pluginRow.modelData.id)
                     }
                 }
