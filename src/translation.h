@@ -111,8 +111,11 @@ class WordLookup : public QObject
     // Active dictionary source for the word on screen (offline pack name or online).
     Q_PROPERTY(QString source READ source NOTIFY changed)
     Q_PROPERTY(bool offline READ offline NOTIFY changed)
-    // Why Qt text-to-speech could not speak the last word (empty when it spoke).
+    // Why the last word could not be spoken (empty when it spoke). Plain
+    // words only, and only set when every voice failed.
     Q_PROPERTY(QString speechError READ speechError NOTIFY speechErrorChanged)
+    // Built-in system voices for Settings: [{name, locale}, ...], sorted.
+    Q_PROPERTY(QVariantList systemVoices READ systemVoices NOTIFY systemVoicesChanged)
 
 public:
     WordLookup(TranslationService *service, QObject *parent = nullptr);
@@ -127,12 +130,15 @@ public:
     bool translating() const { return m_translating; }
     bool lookingUp() const { return m_lookingUp; }
     QString speechError() const { return m_speechError; }
+    QVariantList systemVoices();
 
     Q_INVOKABLE void lookup(const QString &word, const QString &studyLang, const QString &nativeLang);
     Q_INVOKABLE QString wiktionaryUrl() const;
-    // Speaks the current word with Qt text-to-speech; a failure is reported through speechError.
+    // Speaks the current word: an installed voice add-on for the language
+    // first, then the built-in system voice. A failure of both is reported
+    // through speechError.
     Q_INVOKABLE void speak();
-    // Speaks another word (learning screens) with Qt text-to-speech.
+    // Speaks another word (learning screens), same voices as speak().
     Q_INVOKABLE void speakWord(const QString &word, const QString &studyLang);
     // Alias for speak(); kept for existing QML call sites.
     Q_INVOKABLE void playAudio() { speak(); }
@@ -140,12 +146,13 @@ public:
 signals:
     void changed();
     void speechErrorChanged();
+    void systemVoicesChanged();
     // Fired once after a lookup finishes (auto-play speaks the word then).
     void pronunciationReady();
 
 private:
     void setSpeechError(const QString &text);
-    bool speakWithTts();
+    bool speakWithTts(const QString &word, const QString &lang);
 
     TranslationService *m_service;
     QString m_word;
@@ -159,4 +166,6 @@ private:
     bool m_translating = false;
     bool m_lookingUp = false;
     int m_serial = 0;
+    int m_speechSerial = 0;
+    bool m_voicesWatched = false;
 };

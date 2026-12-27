@@ -892,6 +892,67 @@ private slots:
         QSqlDatabase::removeDatabase(QStringLiteral("snap-lang"));
     }
 
+    // A downloaded voice for the language speaks first; when it fails, the
+    // built-in system voice is the fallback and only a plain error (never
+    // the plugin's own words) can reach the user.
+    void voicePluginSpeaksFirstAndFallsBack()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty() &&
+            QStandardPaths::findExecutable(QStringLiteral("python")).isEmpty())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Voice plugin speak needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pluginDir = dir.filePath(QStringLiteral("test.voice"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        const auto write = [](const QString &path, const QByteArray &contents) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+        };
+        const QByteArray manifest =
+            R"({"id":"test.voice","name":"Test Voice","version":"1.0.0","apiVersion":1,"type":"voice",)"
+            R"("hosts":[],"languages":["es"],"entry":{"type":"python","file":"main.py"}})";
+        QVERIFY(write(pluginDir + QStringLiteral("/plugin.json"), manifest));
+        QVERIFY(write(pluginDir + QStringLiteral("/main.py"),
+                      "import json,os,sys\n"
+                      "req=json.load(sys.stdin)\n"
+                      "open(os.path.join(os.getcwd(),'request.json'),'w').write(json.dumps(req))\n"
+                      "print(json.dumps({'ok':True}))\n"));
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+
+        TranslationService service;
+        WordLookup lookup(&service);
+        // Whatever voices this computer has, each is listed name + locale.
+        for (const QVariant &voice : lookup.systemVoices()) {
+            QVERIFY(!voice.toMap().value(QStringLiteral("name")).toString().isEmpty());
+            QVERIFY(!voice.toMap().value(QStringLiteral("locale")).toString().isEmpty());
+        }
+        lookup.speakWord(QStringLiteral("hola"), QStringLiteral("es-MX"));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pluginDir + QStringLiteral("/request.json")), 10000);
+        QTest::qWait(300);
+        QVERIFY(lookup.speechError().isEmpty());
+        QFile request(pluginDir + QStringLiteral("/request.json"));
+        QVERIFY(request.open(QIODevice::ReadOnly));
+        QVERIFY(QString::fromUtf8(request.readAll()).contains(QStringLiteral(R"("lang": "es")")));
+
+        QVERIFY(write(pluginDir + QStringLiteral("/main.py"),
+                      "import json,os,sys\n"
+                      "json.load(sys.stdin)\n"
+                      "open(os.path.join(os.getcwd(),'failed.txt'),'w').write('ran')\n"
+                      "print('secret-tool exploded',file=sys.stderr)\n"
+                      "print(json.dumps({'error':'speak','message':'secret-tool exploded'}))\n"));
+        lookup.speakWord(QStringLiteral("gracias"), QStringLiteral("es"));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pluginDir + QStringLiteral("/failed.txt")), 10000);
+        QTest::qWait(500);
+        // Fallback spoke (no error) or both failed (plain error only).
+        QVERIFY(!lookup.speechError().contains(QStringLiteral("secret-tool")));
+        QVERIFY(lookup.speechError().isEmpty() ||
+                lookup.speechError().startsWith(QStringLiteral("Could not speak this word.")));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
     void vacuumBackupReplaces()
     {
         const QStringList cues{QString(), QString(), QStringLiteral("line"), QString(), QString()};

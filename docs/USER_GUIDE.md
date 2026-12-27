@@ -178,8 +178,11 @@ and a card shows:
 - the translation into your Native language;
 - definitions from Wiktionary in your Study language's entry (for English, from the Free
   Dictionary API);
-- a speaker button that speaks the word with Qt text-to-speech (auto-play can be turned off in
-  Settings → Dictionary);
+- a speaker button that speaks the word (auto-play can be turned off in
+  Settings → Dictionary). The built-in voices on your computer are listed in
+  Settings → Word help, and more voices can be downloaded in Settings → Add-ons
+  under **Voices**. A downloaded voice installed for your Study language speaks
+  first; if it cannot speak, a built-in voice is used instead;
 - buttons to copy the word and to open its full Wiktionary page.
 
 Press <kbd>Space</kbd>, <kbd>A</kbd>, <kbd>S</kbd> or <kbd>D</kbd> (or resume from the controls) to

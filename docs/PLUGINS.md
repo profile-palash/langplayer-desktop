@@ -1,8 +1,11 @@
-# Building a LangPlayer source plugin
+# Building a LangPlayer plugin
 
-A source plugin teaches LangPlayer to open links from one website. LangPlayer
-core stays stable; when a site changes, only its plugin needs an update —
+A source plugin teaches LangPlayer to open links from one website, and a
+voice plugin speaks words in one or more languages. LangPlayer core stays
+stable; when a site or a voice changes, only its plugin needs an update —
 users install/update the plugin without waiting for a LangPlayer release.
+This guide covers source plugins first, then voice add-ons, dictionary
+packs and the speech add-on below.
 
 That is the architecture rule for all of LangPlayer (issue #96, and
 [ARCHITECTURE.md](ARCHITECTURE.md#stable-core-in-main-fast-changing-in-add-ons)):
@@ -77,8 +80,8 @@ should simply retry the preparation. Your setup output is not shown to
 the user, so keep tool names and other internals out of anything you
 would not want on screen anyway. Plugins that do not know the `setup`
 action should answer with the error object above; LangPlayer treats that
-the same as any other setup failure. The speech add-on has no setup step
-(see below).
+the same as any other setup failure. Voice plugins get the same setup run
+(see below); the speech add-on has no setup step.
 
 ## Contract rules
 
@@ -101,8 +104,9 @@ the same as any other setup failure. The speech add-on has no setup step
   and keep stdout under **8 MB**. Print nothing else to stdout (logs go to
   stderr). Aim to answer far sooner: the long limit only covers a plugin
   that needs several attempts, or a first use that retries setup.
-- Your plugin only ever receives the link the user opened. It never receives
-  the user's library, saved words, or account data.
+- Your plugin only ever receives the link the user opened (a voice plugin
+  only the word to speak and its language). It never receives the user's
+  library, saved words, or account data.
 
 ## Package layout
 
@@ -138,7 +142,14 @@ my-plugin/
 - `apiVersion`: the contract version. LangPlayer refuses plugins built for a
   different API version.
 - `hosts`: exact hosts, or `*.example.com` for subdomains (not the bare
-  domain — list both if you want both).
+  domain — list both if you want both). Voice and speech add-ons use
+  `"hosts": []`.
+- `type`: omit it (or use `"source"`) for a source plugin, `"voice"` for a
+  voice add-on, `"speech"` for the speech add-on.
+- `languages`: voice add-ons only — the language codes the voice can speak,
+  e.g. `["en", "es"]`. Base codes are compared, so `"en"` also covers
+  `en-US` words. Omit it (or use `["*"]`) to claim every language; a voice
+  naming the word's language is preferred over a claim-everything voice.
 - `entry.type`: `python` (system Python 3), `node` (system Node), or
   `executable` (a program file in the package, run directly). `entry.file`
   must be a path inside the package. LangPlayer bundles no interpreter; if
@@ -255,6 +266,23 @@ The same `latest.json` shape is used for a first install from the community
 registry: the registry entry's `latestUrl` points at it. Dictionary packs use
 the single-`downloadUrl` form and must publish `sha256`.
 
+A voice add-on's registry entry is a normal plugin entry with its type and
+languages named, so Settings can list it under **Voices**:
+
+```json
+{
+  "id": "org.example.voice-en",
+  "name": "Example English Voice",
+  "help": "Speaks English words.",
+  "author": "Your name",
+  "kind": "plugin",
+  "type": "voice",
+  "languages": ["en"],
+  "official": false,
+  "latestUrl": "https://example.com/voice-en/latest.json"
+}
+```
+
 ## Security rules
 
 Plugins run as the user, like any program they install. LangPlayer warns
@@ -268,7 +296,8 @@ users to only install plugins from people they trust. As an author:
   no phoning home except the requests needed to resolve the user's link.
 - **Cookies/login**: only with the `cookies` permission declared, and only
   cookies the user gives you themselves. Never read browser cookie stores.
-- **Least data**: you receive one link. Do not collect or send user data.
+- **Least data**: you receive one link (or, for a voice, one word and its
+  language). Do not collect or send user data.
 - LangPlayer strips secret-looking environment variables before running your
   plugin and runs it in its own folder with a timeout — do not rely on
   environment secrets or on writing outside your plugin folder (use a cache
@@ -282,6 +311,81 @@ users to only install plugins from people they trust. As an author:
   apiVersion 1 keep working across LangPlayer releases that support it.
 - Additive contract fields may appear; ignore fields you do not know, and
   LangPlayer ignores extra fields you return.
+
+## Voice add-ons
+
+A voice add-on speaks a word when the user taps a word's speaker button (or
+auto-play speaks a clicked word). LangPlayer first uses the built-in voices
+on the computer; a downloaded voice is an alternative that needs no change
+to the app itself, so no voice engine or voice model is ever bundled in
+LangPlayer. When an enabled voice plugin covers the study language,
+LangPlayer asks it first and falls back to a built-in system voice if the
+plugin fails, crashes, answers without `ok`, or takes longer than
+**20 seconds**. The user only sees an error when every voice fails, in
+plain words — your error message is not shown, so keep diagnostics on
+stderr.
+
+Manifest: `"type": "voice"`, `"hosts": []`, and the languages you speak:
+
+```json
+{
+  "id": "org.example.voice-en",
+  "name": "Example English Voice",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "author": "Your name",
+  "type": "voice",
+  "hosts": [],
+  "languages": ["en"],
+  "entry": { "type": "python", "file": "main.py" },
+  "permissions": [],
+  "updateUrl": "https://example.com/voice-en/latest.json"
+}
+```
+
+For each word, LangPlayer runs your entry file and sends one JSON request
+on stdin. `lang` is the base language code (`es` for `es-MX`):
+
+```json
+{ "action": "speak", "text": "hola", "lang": "es" }
+```
+
+Speak the text out loud — through the computer's speakers, finishing before
+you answer — then print one JSON object on stdout and exit:
+
+```json
+{ "ok": true }
+```
+
+On failure, print the usual error object instead (still exit normally) and
+LangPlayer falls back to a built-in voice:
+
+```json
+{ "error": "speak", "message": "This voice is not ready yet." }
+```
+
+Right after install or update, LangPlayer also sends `{ "action": "setup" }`
+with the same five-minute budget as source plugins: download or prepare
+whatever your voice needs there, print `{ "ok": true }`, and exit. Setup
+failure is not fatal; your first `speak` should simply retry preparation,
+but remember a `speak` only gets 20 seconds. A voice with nothing to
+prepare may answer setup with the error object.
+
+Test the contract directly, then package and install it like a source
+plugin (above) and tap a word's speaker button:
+
+```sh
+echo '{"action":"speak","text":"hola","lang":"es"}' | python3 main.py
+echo '{"action":"setup"}' | python3 main.py
+```
+
+A voice plugin only ever receives the word to speak and its language. The
+security rules above apply, with one narrow exception: your setup may
+download the voice files (and the small program that plays them) that your
+voice needs, from the official download links named in your repository,
+checksum-verified, into your own plugin folder — never bundled in
+LangPlayer itself. No daemons (speak and exit — an idle voice must use no
+memory), and no phoning home.
 
 ## Dictionary packs (data only)
 
