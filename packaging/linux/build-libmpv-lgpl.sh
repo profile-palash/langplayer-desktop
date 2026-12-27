@@ -11,7 +11,7 @@ prefix="${1:-$root/build-appimage/lgpl-media}"
 ffmpeg_tag=n7.1.1
 ffmpeg_commit=db69d06eeeab4f46da15030a80d539efb4503ca8
 mpv_tag=v0.40.0
-mpv_commit=287d7cdb78975ae350d7c2a287eae3c2072c93f7
+mpv_commit=e48ac7ce08462f5e33af6ef9deeac6fa87eef01e
 jobs="${JOBS:-$(nproc)}"
 
 for tool in git make meson ninja pkg-config nasm; do
