@@ -27,10 +27,10 @@ Item {
                 const c = cues[i]
                 const x = (c.startMs - from) / strip.spanMs * width
                 const w = Math.max(3, (c.endMs - c.startMs) / strip.spanMs * width - 2)
-                ctx.fillStyle = c.index === strip.session.activeIndex ? Theme.overlayText : Qt.rgba(1, 1, 1, 0.35)
+                ctx.fillStyle = c.index === strip.session.activeIndex ? Theme.cueActive : Theme.cueSegment
                 ctx.fillRect(x, 4, w, height - 8)
             }
-            ctx.fillStyle = Theme.overlayText
+            ctx.fillStyle = Theme.cueActive
             ctx.fillRect(strip.beforeMs / strip.spanMs * width - 1, 0, 2, height)
         }
     }
@@ -38,6 +38,10 @@ Item {
     Connections {
         target: strip.player
         function onPositionChanged() { canvas.requestPaint() }
+    }
+    Connections {
+        target: Theme
+        function onDarkChanged() { canvas.requestPaint() }
     }
     Connections {
         target: strip.session

@@ -11,7 +11,7 @@ Item {
     property Session session
     property MpvItem player
     property bool fullscreen: false
-    readonly property bool menuOpen: subMenu.opened || audioMenu.opened || speedMenu.opened || qualityMenu.opened
+    readonly property bool menuOpen: subMenu.opened || translationMenu.opened || audioMenu.opened || speedMenu.opened || qualityMenu.opened
     readonly property bool hovered: hover.hovered
     readonly property var speeds: [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
 
@@ -63,7 +63,12 @@ Item {
                 iconName: bar.player.paused ? "play" : "pause"
                 iconSize: 26
                 tip: qsTr("Play / pause (Space)")
-                onClicked: bar.player.togglePause()
+                onClicked: {
+                    const wasPlaying = !bar.player.paused
+                    bar.player.togglePause()
+                    if (wasPlaying)
+                        bar.osd(qsTr("Paused · press Space to resume"))
+                }
             }
             IconButton {
                 baseColor: Theme.overlayText
@@ -94,12 +99,22 @@ Item {
             Item { Layout.fillWidth: true }
 
             IconButton {
-                baseColor: Theme.overlayText
+                id: subtitleButton
+                baseColor: Theme.overlayMuted
+                activeColor: Theme.overlayText
                 iconName: "subtitles"
-                text: bar.session.subtitleKey === "off" ? qsTr("Off") : ""
                 active: bar.session.subtitleKey !== "off"
                 tip: qsTr("Subtitles (J cycles, V hides)")
-                onClicked: subMenu.popup(this, -subMenu.width + width, -subMenu.height - 4)
+                onClicked: subMenu.openAbove(subtitleButton)
+            }
+            IconButton {
+                id: translationButton
+                baseColor: Theme.overlayMuted
+                activeColor: Theme.overlayText
+                iconName: "translate"
+                active: bar.session.translateEnabled
+                tip: qsTr("Translation")
+                onClicked: translationMenu.openAbove(translationButton)
             }
             IconButton {
                 baseColor: Theme.overlayText
@@ -151,74 +166,166 @@ Item {
         }
     }
 
-    Menu {
-        id: subMenu
+    // Separate searchable menus for the study subtitle and for the
+    // translation, so a long language list never buries the other choice.
+    component TrackMenu: Popup {
+        id: trackMenu
+
+        property string heading
+        property var options: []
+        property bool translation: false
+        signal chosen(string key)
+        signal footerAction(int index)
+        property var footerLabels: []
+
+        readonly property var filtered: {
+            const q = search.text.trim().toLowerCase()
+            return q.length === 0 ? options
+                                  : options.filter(option => option.label.toLowerCase().includes(q))
+        }
+
+        // Heading, search box, list and footer rows, with the column
+        // spacing between them; the list shrinks first so the footer
+        // rows are never cut off.
+        readonly property int listHeight: Math.max(36, Math.min(360, filtered.length * 36,
+                                                                 600 - 104 - footerLabels.length * 46))
+
+        function openAbove(button) {
+            search.text = ""
+            const pos = button.mapToItem(bar, 0, 0)
+            x = Math.max(8, Math.min(bar.width - width - 8, pos.x + button.width - width))
+            y = pos.y - height - 4
+            open()
+            search.forceActiveFocus()
+        }
+
         width: 460
-        // implicitHeight does not count the Instantiator rows, so size the
-        // menu from the row count: study entries, translation entries and
-        // the six fixed rows, plus the two separators.
-        height: Math.min(600, (bar.session.subtitleOptions.length
-                                + bar.session.subtitleOptions.filter(option => option.canTranslate).length + 6) * 36 + 52)
-        Instantiator {
-            model: bar.session.subtitleOptions
-            delegate: MenuItem {
-                required property var modelData
-                height: 36
-                text: modelData.label
-                checkable: true
-                checked: modelData.active
-                onTriggered: bar.session.selectSubtitle(modelData.key)
+        height: 104 + listHeight + footerLabels.length * 46
+        padding: 8
+        modal: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+        background: Rectangle {
+            color: Theme.panel
+            radius: Theme.radius
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 10
+
+            Label {
+                Layout.preferredHeight: 24
+                verticalAlignment: Text.AlignVCenter
+                text: trackMenu.heading
+                color: Theme.text
+                font.pixelSize: 15
+                font.bold: true
+                Layout.leftMargin: 8
+                Layout.topMargin: 4
             }
-            onObjectAdded: (index, object) => subMenu.insertItem(index, object)
-            onObjectRemoved: (index, object) => subMenu.removeItem(object)
-        }
-        MenuSeparator {}
-        MenuItem {
-            height: 36
-            enabled: false
-            text: qsTr("Use as translation")
-        }
-        MenuItem {
-            height: 36
-            text: qsTr("Automatic (default)")
-            checkable: true
-            checked: bar.session.translationKey === "auto"
-            onTriggered: bar.session.selectTranslation("auto")
-        }
-        Instantiator {
-            model: bar.session.subtitleOptions.filter(option => option.canTranslate)
-            delegate: MenuItem {
-                required property var modelData
-                height: 36
-                text: modelData.label
-                checkable: true
-                checked: modelData.translationActive
-                onTriggered: bar.session.selectTranslation(modelData.key)
+            TextField {
+                id: search
+                Layout.fillWidth: true
+                Layout.preferredHeight: 40
+                leftPadding: 12
+                rightPadding: 12
+                topPadding: 0
+                bottomPadding: 0
+                verticalAlignment: TextInput.AlignVCenter
+                placeholderText: qsTr("Search…")
+                placeholderTextColor: Theme.muted
+                color: Theme.text
+                Material.accent: Theme.accent
+                background: Rectangle {
+                    color: Theme.glass
+                    radius: 8
+                }
             }
-            onObjectAdded: (index, object) => subMenu.insertItem(index + bar.session.subtitleOptions.length + 3, object)
-            onObjectRemoved: (index, object) => subMenu.removeItem(object)
+            ListView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: trackMenu.listHeight
+                clip: true
+                model: trackMenu.filtered
+                delegate: ItemDelegate {
+                    id: trackDelegate
+                    required property var modelData
+                    width: ListView.view.width
+                    height: 36
+                    readonly property bool isChecked: trackMenu.translation ? modelData.translationActive : modelData.active
+                    contentItem: Label {
+                        text: (trackDelegate.isChecked ? "✓  " : "     ") + trackDelegate.modelData.label
+                        color: Theme.text
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+                    background: Rectangle {
+                        color: trackDelegate.hovered ? Theme.glass : "transparent"
+                        radius: 8
+                    }
+                    onClicked: {
+                        trackMenu.chosen(modelData.key)
+                        trackMenu.close()
+                    }
+                }
+                Label {
+                    anchors.centerIn: parent
+                    visible: trackMenu.filtered.length === 0
+                    text: qsTr("No matches")
+                    color: Theme.muted
+                }
+            }
+            Repeater {
+                model: trackMenu.footerLabels
+                delegate: ItemDelegate {
+                    required property string modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    height: 36
+                    contentItem: Label {
+                        text: parent.modelData
+                        color: Theme.text
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        color: parent.hovered ? Theme.glass : "transparent"
+                        radius: 8
+                    }
+                    onClicked: {
+                        trackMenu.close()
+                        trackMenu.footerAction(index)
+                    }
+                }
+            }
         }
-        MenuSeparator {}
-        MenuItem {
-            height: 36
-            text: qsTr("Load subtitle file…")
-            onTriggered: bar.loadSubtitleRequested()
+    }
+
+    TrackMenu {
+        id: subMenu
+        heading: qsTr("Subtitles")
+        options: bar.session.subtitleOptions.slice()
+        footerLabels: [qsTr("Load subtitle file…"), qsTr("Find on OpenSubtitles…"),
+                       qsTr("Generate subtitles (local)…")]
+        onChosen: key => bar.session.selectSubtitle(key)
+        onFooterAction: index => {
+            if (index === 0)
+                bar.loadSubtitleRequested()
+            else if (index === 1)
+                bar.openSubtitlesRequested()
+            else
+                bar.generateSubtitlesRequested()
         }
-        MenuItem {
-            height: 36
-            text: qsTr("Load translation file…")
-            onTriggered: bar.loadTranslationRequested()
-        }
-        MenuItem {
-            height: 36
-            text: qsTr("Find on OpenSubtitles…")
-            onTriggered: bar.openSubtitlesRequested()
-        }
-        MenuItem {
-            height: 36
-            text: qsTr("Generate subtitles (local)…")
-            onTriggered: bar.generateSubtitlesRequested()
-        }
+    }
+
+    TrackMenu {
+        id: translationMenu
+        heading: qsTr("Translation")
+        translation: true
+        options: [{ "key": "auto", "label": qsTr("Automatic (default)"),
+                    "translationActive": bar.session.translationKey === "auto" }]
+                 .concat(bar.session.subtitleOptions.filter(option => option.canTranslate))
+        footerLabels: [qsTr("Load translation file…")]
+        onChosen: key => bar.session.selectTranslation(key)
+        onFooterAction: bar.loadTranslationRequested()
     }
 
     Menu {

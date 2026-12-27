@@ -5,6 +5,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The player controls now have separate clean icon buttons for subtitles
+  and for translation. Each opens its own menu with a search box, so long
+  language lists are easy to filter. Loading a subtitle file, finding one
+  online and generating subtitles stay in the subtitle menu; choosing a
+  subtitle track as the translation, going back to Automatic, and loading
+  a translation file are in the translation menu.
+
 ### Changed
 
 - Add-ons now finish setting up right after you install or update them, so
@@ -13,6 +22,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
   stays installed and setup simply tries again when you first use it.
   Opening a link through an add-on also gets more time before LangPlayer
   gives up, so a slow first try is not cut off early.
+- Pausing now shows a small note in the video: "Paused · move mouse away
+  to resume" for hover pause, and "Paused · press Space to resume" for
+  clicking a word or pausing yourself.
+- Settings is cleaner: the All settings / Add-ons switch is now the same
+  pill as Play / Practice, with no Settings title above it, a Search
+  settings box, grouped sections and plain labels like "I am learning"
+  and "My language".
+- The prompt template box in Settings now wraps long text inside the box
+  with proper padding, instead of overflowing its edge.
+- The part-by-part subtitle flow under the video now stands out in both
+  themes: the individual parts are darker in the light theme and lighter
+  in the dark theme, with the gaps between parts kept.
 
 ## [0.1.8] - 2026-12-27
 

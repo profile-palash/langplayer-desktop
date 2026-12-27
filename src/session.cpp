@@ -1836,8 +1836,10 @@ void Session::lookupWord(const QString &word, int cueIndex)
         m_dictionaryOpen = true;
         emit dictionaryOpenChanged();
     }
-    if (m_player && !m_player->paused())
+    if (m_player && !m_player->paused()) {
         m_player->setPaused(true);
+        emit osd(tr("Paused \u00b7 press Space to resume"));
+    }
     AppSettings *s = AppSettings::instance();
     m_lookup.lookup(word, s->studyLang(), s->nativeLang());
     m_context.explain(word, m_contextLines, s->studyLang(), s->nativeLang());

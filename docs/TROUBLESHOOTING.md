@@ -96,9 +96,9 @@ or pausing stops the replay until playback continues.
 
 ## The translation subtitle is wrong, or shows nothing
 
-If you chose a track under **Use as translation**, it follows that track's own timing, so
+If you chose a track in the translation menu, it follows that track's own timing, so
 it can be empty while the study subtitle is showing, and the other way round. Choose
-**Automatic (default)** in the subtitle menu to go back to automatic translation. The
+**Automatic (default)** in the translation menu to go back to automatic translation. The
 choice is remembered per video.
 
 ## Word lookups find nothing offline

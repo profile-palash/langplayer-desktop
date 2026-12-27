@@ -30,6 +30,10 @@ QtObject {
     // Controls drawn over the video sit on a dark gradient in both themes.
     readonly property color overlayText: "#ffffff"
     readonly property color overlayMuted: "#d0d0d0"
+    // Part-by-part subtitle flow segments under the video: darker parts on
+    // the light background, lighter parts on the dark background.
+    readonly property color cueSegment: dark ? Qt.rgba(1, 1, 1, 0.45) : Qt.rgba(0, 0, 0, 0.38)
+    readonly property color cueActive: dark ? "#ffffff" : "#111111"
     // Faint hover wash for flat pills.
     readonly property color hoverWash: dark ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(0, 0, 0, 0.07)
     // Liquid glass: translucent fills that read on the background and on

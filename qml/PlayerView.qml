@@ -90,6 +90,7 @@ Item {
                     session: view.session
                     subtitlesVisible: view.subtitlesVisible
                     onWordClicked: (word, pos, cue) => view.wordClicked(word, pos, cue)
+                    onPausedByHover: view.showOsd(qsTr("Paused · move mouse away to resume"))
                 }
             }
 

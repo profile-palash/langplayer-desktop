@@ -14,6 +14,7 @@ QtObject {
     // wherever the pointer is, so travelling to it never counts as hover-out.
     readonly property bool inside: textInside || HoverHub.popupOpen
     property bool hoverPaused: false
+    signal pausedByHover()
     property bool hold: false
     // mpv reports pause on a later event, after setPaused returns. One matching report is ours.
     property bool ownChange: false
@@ -51,6 +52,7 @@ QtObject {
             ownTarget = true
             player.paused = true
             hoverPaused = true
+            pausedByHover()
         } else {
             hold = false
             if (!hoverPaused)
