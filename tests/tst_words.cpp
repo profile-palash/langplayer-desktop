@@ -892,7 +892,6 @@ private slots:
         QSqlDatabase::removeDatabase(QStringLiteral("snap-lang"));
     }
 
-
     // A downloaded voice for the language speaks first; when it fails, the
     // built-in system voice is the fallback and only a plain error (never
     // the plugin's own words) can reach the user.

@@ -307,7 +307,6 @@ private slots:
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 
-
     void voiceLanguageMatch()
     {
         QVERIFY(Plugins::languageMatches({QStringLiteral("en")}, QStringLiteral("en-US")));
@@ -369,11 +368,10 @@ private slots:
 
         bool done = false;
         bool spoken = false;
-        plugins.speak(*spanish, QStringLiteral("hola"), QStringLiteral("es-MX"),
-                      [&](bool ok, const QString &) {
-                          spoken = ok;
-                          done = true;
-                      });
+        plugins.speak(*spanish, QStringLiteral("hola"), QStringLiteral("es-MX"), [&](bool ok, const QString &) {
+            spoken = ok;
+            done = true;
+        });
         QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
         QVERIFY(spoken);
         QFile request(dir.filePath(QStringLiteral("z.spanish/request.json")));
@@ -388,11 +386,10 @@ private slots:
                           "import json,sys\njson.load(sys.stdin)\n"
                           "print(json.dumps({'error':'speak','message':'no voice'}))\n"));
         done = spoken = false;
-        plugins.speak(*spanish, QStringLiteral("hola"), QStringLiteral("es"),
-                      [&](bool ok, const QString &error) {
-                          spoken = ok;
-                          done = !error.isEmpty();
-                      });
+        plugins.speak(*spanish, QStringLiteral("hola"), QStringLiteral("es"), [&](bool ok, const QString &error) {
+            spoken = ok;
+            done = !error.isEmpty();
+        });
         QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
         QVERIFY(!spoken);
 
@@ -419,18 +416,16 @@ private slots:
         qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
         const QString zipPath = dir.filePath(QStringLiteral("voice.zip"));
         QVERIFY(writeFile(
-            zipPath,
-            makeZip(
-                {{QStringLiteral("plugin.json"),
-                  QByteArray(R"({"id":"test.voice","name":"Test Voice","version":"1.0.0","apiVersion":1,)"
-                             R"("type":"voice","hosts":[],"languages":["en","es"],)"
-                             R"("entry":{"type":"python","file":"main.py"}})")},
-                 {QStringLiteral("main.py"),
-                  QByteArray("import json,os,sys\n"
-                             "req=json.load(sys.stdin)\n"
-                             "marker=os.path.join(os.path.dirname(os.getcwd()),'voice-actions.txt')\n"
-                             "open(marker,'a').write(req.get('action','')+'\\n')\n"
-                             "print(json.dumps({'ok':True}))\n")}})));
+            zipPath, makeZip({{QStringLiteral("plugin.json"),
+                               QByteArray(R"({"id":"test.voice","name":"Test Voice","version":"1.0.0","apiVersion":1,)"
+                                          R"("type":"voice","hosts":[],"languages":["en","es"],)"
+                                          R"("entry":{"type":"python","file":"main.py"}})")},
+                              {QStringLiteral("main.py"),
+                               QByteArray("import json,os,sys\n"
+                                          "req=json.load(sys.stdin)\n"
+                                          "marker=os.path.join(os.path.dirname(os.getcwd()),'voice-actions.txt')\n"
+                                          "open(marker,'a').write(req.get('action','')+'\\n')\n"
+                                          "print(json.dumps({'ok':True}))\n")}})));
         Plugins plugins(nullptr);
         QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
         QVERIFY(plugins.busy());
@@ -457,10 +452,9 @@ private slots:
         QVERIFY(dir.isValid());
         qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
         const QString registryPath = dir.filePath(QStringLiteral("registry.json"));
-        const QByteArray registryJson =
-            R"({"plugins":[{"id":"test.voice","name":"Test Voice","help":"Speaks words.",)"
-            R"("author":"Tester","kind":"plugin","type":"voice","languages":["en","es"],)"
-            R"("official":true,"latestUrl":"https://example.com/voice/latest.json"}]})";
+        const QByteArray registryJson = R"({"plugins":[{"id":"test.voice","name":"Test Voice","help":"Speaks words.",)"
+                                        R"("author":"Tester","kind":"plugin","type":"voice","languages":["en","es"],)"
+                                        R"("official":true,"latestUrl":"https://example.com/voice/latest.json"}]})";
         QVERIFY(writeFile(registryPath, registryJson));
         qputenv("LANGPLAYER_REGISTRY_URL", QUrl::fromLocalFile(registryPath).toString().toUtf8());
         Plugins plugins(nullptr);
