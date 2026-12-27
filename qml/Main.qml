@@ -303,8 +303,12 @@ ApplicationWindow {
             window.dismissStudyPopups()
             if (resume)
                 window.player.paused = false
-            else
+            else {
+                const wasPlaying = !window.player.paused
                 window.player.togglePause()
+                if (wasPlaying)
+                    playerView.showOsd(qsTr("Paused · press Space to resume"))
+            }
         }
     }
     Shortcut { sequence: "Left"; enabled: window.playerKeys; onActivated: window.seekBy(-5) }

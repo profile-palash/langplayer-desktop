@@ -12,7 +12,8 @@ ToolButton {
     property bool active: false
     property real iconSize: 20
     property color baseColor: Theme.text
-    property color iconColor: active ? Theme.cyan : baseColor
+    property color activeColor: Theme.cyan
+    property color iconColor: active ? activeColor : baseColor
 
     focusPolicy: Qt.NoFocus
     Material.foreground: iconColor

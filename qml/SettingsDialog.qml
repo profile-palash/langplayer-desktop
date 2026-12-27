@@ -33,6 +33,18 @@ Dialog {
             Qt.callLater(() => settingsScroll.contentItem.contentY = Math.max(0, item.y - 12))
     }
     property var sectionItems: ({})
+    property string searchText: ""
+    function pageMatches(page) {
+        const q = searchText.trim().toLowerCase()
+        return q.length === 0 || page.title.toLowerCase().includes(q)
+               || page.info.toLowerCase().includes(q) || page.group.toLowerCase().includes(q)
+    }
+    function firstInGroup(index) {
+        for (let i = 0; i < index; ++i)
+            if (pages[i].group === pages[index].group && pageMatches(pages[i]))
+                return false
+        return true
+    }
     onOpened: {
         Settings.refreshContextModels()
         if (pendingSection.length > 0)
@@ -45,7 +57,8 @@ Dialog {
     height: Math.min(680, parent ? parent.height - 40 : 680)
     modal: true
     focus: true
-    title: qsTr("Settings")
+    // No "Settings" title: the pill switcher at the top is the heading.
+    header: Item { implicitHeight: 0 }
     standardButtons: Dialog.Close
     padding: 0
     clip: true
@@ -53,17 +66,17 @@ Dialog {
     background: Rectangle { color: Theme.bg; radius: 12; border.color: Theme.border }
 
     readonly property var pages: [
-        { id: "languages", icon: "translate", title: qsTr("Languages"), info: qsTr("The language you study and your own language.") },
-        { id: "appearance", icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, or follow your desktop.") },
-        { id: "translation", icon: "translate", title: qsTr("Translation"), info: qsTr("Free translators work without sign-in.") },
-        { id: "ai", icon: "spark", title: qsTr("Extra AI (optional)"), info: qsTr("Optional. Only if you have your own AI service.") },
-        { id: "dictionary", icon: "article", title: qsTr("Dictionary"), info: qsTr("Word meanings and sounds.") },
-        { id: "context", icon: "school", title: qsTr("Word help"), info: qsTr("Extra help under a word meaning.") },
-        { id: "asr", icon: "audio", title: qsTr("Make subtitles"), info: qsTr("Turn speech in a video into subtitles.") },
-        { id: "subtitles", icon: "subtitles", title: qsTr("Subtitles"), info: qsTr("Size and timing of subtitle text.") },
-        { id: "playback", icon: "play", title: qsTr("Video"), info: qsTr("How videos play.") },
-        { id: "backup", icon: "download", title: qsTr("Backup"), info: qsTr("Keep your saved words safe.") },
-        { id: "about", icon: "check", title: qsTr("About"), info: qsTr("Version, updates and links.") }
+        { id: "languages", group: qsTr("Start"), icon: "translate", title: qsTr("Languages"), info: qsTr("The language you study and your own language.") },
+        { id: "appearance", group: qsTr("Start"), icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, or follow your desktop.") },
+        { id: "translation", group: qsTr("Watching"), icon: "translate", title: qsTr("Translation"), info: qsTr("Free translators work without sign-in.") },
+        { id: "asr", group: qsTr("Watching"), icon: "audio", title: qsTr("Make subtitles"), info: qsTr("Turn speech in a video into subtitles.") },
+        { id: "subtitles", group: qsTr("Watching"), icon: "subtitles", title: qsTr("Subtitles"), info: qsTr("Size and timing of subtitle text.") },
+        { id: "playback", group: qsTr("Watching"), icon: "play", title: qsTr("Video"), info: qsTr("How videos play.") },
+        { id: "ai", group: qsTr("Words"), icon: "spark", title: qsTr("Extra AI (optional)"), info: qsTr("Optional. Only if you have your own AI service.") },
+        { id: "dictionary", group: qsTr("Words"), icon: "article", title: qsTr("Dictionary"), info: qsTr("Word meanings and sounds.") },
+        { id: "context", group: qsTr("Words"), icon: "school", title: qsTr("Word help"), info: qsTr("Extra help under a word meaning.") },
+        { id: "backup", group: qsTr("More"), icon: "download", title: qsTr("Backup"), info: qsTr("Keep your saved words safe.") },
+        { id: "about", group: qsTr("More"), icon: "check", title: qsTr("About"), info: qsTr("Version, updates and links.") }
     ]
     // Channel 1 and 2, then every AI API by its custom name.
     readonly property var providers: {
@@ -95,13 +108,49 @@ Dialog {
 
     contentItem: ColumnLayout {
         spacing: 0
-        TabBar {
-            id: settingsTabs
+        // Same pill switcher as Play / Practice in the header.
+        Item {
             Layout.fillWidth: true
-            currentIndex: dialog.currentTab
-            onCurrentIndexChanged: dialog.currentTab = currentIndex
-            TabButton { text: qsTr("All settings") }
-            TabButton { text: qsTr("Add-ons") }
+            Layout.preferredHeight: 52
+            Rectangle {
+                anchors.centerIn: parent
+                width: settingsTabRow.implicitWidth + 8
+                height: 36
+                radius: 18
+                color: Theme.glass
+                Row {
+                    id: settingsTabRow
+                    anchors.centerIn: parent
+                    spacing: 4
+                    Repeater {
+                        model: [{ name: qsTr("All settings"), tab: 0 },
+                                { name: qsTr("Add-ons"), tab: 1 }]
+                        delegate: AbstractButton {
+                            id: settingsTab
+                            required property var modelData
+                            readonly property bool selected: dialog.currentTab === modelData.tab
+                            focusPolicy: Qt.NoFocus
+                            implicitWidth: 150
+                            implicitHeight: 28
+                            onClicked: dialog.currentTab = modelData.tab
+                            background: Rectangle {
+                                radius: 14
+                                color: settingsTab.selected ? Theme.glassStrong
+                                       : settingsTab.hovered ? Theme.hoverWash : "transparent"
+                            }
+                            contentItem: Label {
+                                text: settingsTab.modelData.name
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                color: settingsTab.selected ? Theme.text : Theme.muted
+                                font.pixelSize: 14
+                                font.bold: settingsTab.selected
+                            }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        }
+                    }
+                }
+            }
         }
         StackLayout {
             Layout.fillWidth: true
@@ -116,31 +165,61 @@ Dialog {
                 Layout.leftMargin: 14
                 Layout.topMargin: 18
                 spacing: 2
+                TextField {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 10
+                    placeholderText: qsTr("Search settings…")
+                    placeholderTextColor: Theme.muted
+                    color: Theme.text
+                    leftPadding: 12
+                    rightPadding: 12
+                    topPadding: 0
+                    bottomPadding: 0
+                    verticalAlignment: TextInput.AlignVCenter
+                    onTextChanged: dialog.searchText = text
+                    background: Rectangle { color: Theme.glass; radius: 10 }
+                }
                 Repeater {
                     model: dialog.pages
-                    delegate: AbstractButton {
-                        id: navItem
+                    delegate: ColumnLayout {
+                        id: navGroup
                         required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        spacing: 2
+                        visible: dialog.pageMatches(modelData)
+                        Label {
+                            visible: dialog.firstInGroup(navGroup.index)
+                            text: navGroup.modelData.group
+                            color: Theme.muted
+                            font.pixelSize: 11
+                            font.bold: true
+                            Layout.topMargin: navGroup.index === 0 ? 0 : 10
+                            Layout.leftMargin: 10
+                        }
+                    AbstractButton {
+                        id: navItem
                         Layout.fillWidth: true
                         implicitHeight: 38
                         focusPolicy: Qt.NoFocus
-                        onClicked: dialog.scrollToSection(modelData.id)
+                        onClicked: dialog.scrollToSection(navGroup.modelData.id)
                         background: Rectangle {
                             radius: 10
                             color: navItem.hovered ? Theme.glass : "transparent"
                         }
                         contentItem: RowLayout {
                             spacing: 10
-                            Icon { name: navItem.modelData.icon; size: 18; color: Theme.text }
+                            Icon { name: navGroup.modelData.icon; size: 18; color: Theme.text }
                             Label {
                                 Layout.fillWidth: true
-                                text: navItem.modelData.title
+                                text: navGroup.modelData.title
                                 color: Theme.text
                                 font.pixelSize: 14
                                 elide: Text.ElideRight
                             }
                         }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    }
                     }
                 }
                 Item { Layout.fillHeight: true }
@@ -161,6 +240,7 @@ Dialog {
                     id: sectionCol
                     required property var modelData
                     required property int index
+                    visible: dialog.pageMatches(modelData)
                     Layout.fillWidth: true
                     Layout.leftMargin: 28
                     Layout.rightMargin: 28
@@ -287,7 +367,7 @@ Dialog {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
-                Label { text: qsTr("Study"); color: Theme.muted }
+                Label { text: qsTr("I am learning"); color: Theme.muted }
                 PlainComboBox {
                     id: studyCombo
                     focusPolicy: Qt.NoFocus
@@ -306,7 +386,7 @@ Dialog {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
-                Label { text: qsTr("Native"); color: Theme.muted }
+                Label { text: qsTr("My language"); color: Theme.muted }
                 PlainComboBox {
                     id: nativeCombo
                     focusPolicy: Qt.NoFocus
@@ -337,7 +417,7 @@ Dialog {
                 }
             }
         }
-        Hint { text: qsTr("Study is the language of the subtitles. Native is your own language. Turn Translation on to see a translation under each subtitle.") }
+        Hint { text: qsTr("Subtitles are in the language you are learning. Turn Translation on to see your language under each subtitle.") }
     }
 
     component AppearancePage: PageColumn {
@@ -553,7 +633,15 @@ Dialog {
             id: promptEdit
             Layout.fillWidth: true
             Layout.preferredHeight: 110
-            wrapMode: Text.Wrap
+            // Padding keeps text off the box edge; WrapAnywhere also breaks
+            // long placeholders/words so nothing overflows sideways.
+            leftPadding: 12
+            rightPadding: 12
+            topPadding: 10
+            bottomPadding: 10
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            clip: true
+            color: Theme.text
             text: Settings.contextPrompt
             onEditingFinished: Settings.contextPrompt = text
             background: Rectangle { color: Theme.panel; radius: 6 }
@@ -1082,7 +1170,7 @@ Dialog {
             textFormat: Text.StyledText
             color: Theme.text
             linkColor: Theme.cyan
-            wrapMode: Text.WrapAnywhere
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             onLinkActivated: target => Qt.openUrlExternally(target)
             HoverHandler { cursorShape: Qt.PointingHandCursor }
         }

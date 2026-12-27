@@ -12,10 +12,12 @@ Item {
     property bool subtitlesVisible: true
 
     signal wordClicked(string word, point scenePos, int cueIndex)
+    signal pausedByHover()
 
     HoverPause {
         id: hoverPause
         player: panel.session ? panel.session.player : null
+        onPausedByHover: panel.pausedByHover()
     }
 
     implicitHeight: Math.round(132 * Math.max(1, Settings.subtitleScale))

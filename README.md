@@ -28,8 +28,7 @@
   your disk and for files streamed over HTTP from a home server.
 - **Translation line by line.** Press <kbd>T</kbd> to show each line in your language. Google
   Translate and MyMemory work without an account; DeepL, Gemini or any OpenAI-compatible API work
-  with your own key. Or pick another subtitle track in the subtitle menu under **Use as
-  translation** and read that instead — LangPlayer remembers it for each video.
+  with your own key. Or pick another subtitle track in the translation menu (the translate icon) and read that instead — LangPlayer remembers it for each video.
 - **Your subtitle files too.** Drop an `.srt`, `.vtt` or `.ass` file on the window. Fix subtitles
   that are early or late with <kbd>Z</kbd> and <kbd>X</kbd>.
 - **A real player underneath.** mpv plays almost any format, with hardware decoding, and the
@@ -70,7 +69,8 @@ use Qt 6.12) and libmpv.
 2. Pick the language you are learning (**Study**) and your own (**Native**) at the top.
 3. Press <kbd>J</kbd> until the subtitles in the language you are learning show up.
 4. Click any word you don't know. Press <kbd>T</kbd> for the translation of the whole line, or
-   choose **Use as translation** in the subtitle menu to use another subtitle track instead.
+   choose another subtitle track in the translation menu (the translate icon) instead.
+   Both the subtitle and translation menus have a search box for long language lists.
 
 Press <kbd>?</kbd> in the app for every shortcut. The [user guide](docs/USER_GUIDE.md) explains
 everything else.

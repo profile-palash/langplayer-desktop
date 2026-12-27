@@ -133,8 +133,8 @@ of the subtitle menu. It becomes a track like the others. Files in UTF-8, UTF-16
 legacy encoding all work.
 
 **Using a subtitle track as the translation.** If the video already has subtitles in your
-language, open the subtitle menu on the controls and choose that track or language under
-**Use as translation**. It is shown under the study subtitle by its own timing, the **Translate**
+language, open the translation menu (the translate icon on the controls) and choose that track
+or language. Both menus have a search box, so a long list of languages is easy to filter. It is shown under the study subtitle by its own timing, the **Translate**
 switch still turns it on and off, and LangPlayer remembers your choice for that video.
 Choose **Automatic (default)** to go back to automatic translation. **Load translation file…**
 in the same menu loads a subtitle file directly as the translation.

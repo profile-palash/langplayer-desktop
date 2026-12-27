@@ -21,6 +21,7 @@ Item {
     HoverPause {
         id: hoverPause
         player: mpv
+        onPausedByHover: stage.showOsd(qsTr("Paused · move mouse away to resume"))
     }
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
@@ -64,7 +65,12 @@ Item {
         cursorShape: stage.controlsShown ? Qt.ArrowCursor : Qt.BlankCursor
         onPositionChanged: stage.poke()
         onPressed: stage.forceActiveFocus()
-        onClicked: mpv.togglePause()
+        onClicked: {
+            const wasPlaying = !mpv.paused
+            mpv.togglePause()
+            if (wasPlaying)
+                stage.showOsd(qsTr("Paused · press Space to resume"))
+        }
         onDoubleClicked: stage.toggleFullscreenRequested()
     }
 
