@@ -307,6 +307,174 @@ private slots:
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 
+
+    void voiceLanguageMatch()
+    {
+        QVERIFY(Plugins::languageMatches({QStringLiteral("en")}, QStringLiteral("en-US")));
+        QVERIFY(Plugins::languageMatches({QStringLiteral("pt-BR")}, QStringLiteral("pt")));
+        const QStringList esEn{QStringLiteral("es"), QStringLiteral("en")};
+        QVERIFY(Plugins::languageMatches(esEn, QStringLiteral("es-MX")));
+        QVERIFY(!Plugins::languageMatches({QStringLiteral("en")}, QStringLiteral("es")));
+        QVERIFY(!Plugins::languageMatches({QStringLiteral("en")}, QString()));
+        // No languages named (or "*") claims every language.
+        QVERIFY(Plugins::languageMatches({}, QStringLiteral("fr")));
+        QVERIFY(Plugins::languageMatches({QStringLiteral("*")}, QStringLiteral("fr")));
+        QVERIFY(Plugins::kSpeakTimeoutMs > 0 && Plugins::kSpeakTimeoutMs < Plugins::kResolveTimeoutMs);
+    }
+
+    // Voice plugins claim no hosts; the one naming the language wins over a
+    // claim-everything voice, a disabled voice is skipped, and speak sends
+    // exactly {"action":"speak","text":...,"lang":base}.
+    void voicePluginMatchAndSpeak()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Voice plugin speak needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const auto writePlugin = [&](const QString &id, const QByteArray &manifest, const QByteArray &mainPy) {
+            const QString pluginDir = dir.filePath(id);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QVERIFY(writeFile(pluginDir + QStringLiteral("/plugin.json"), manifest));
+            QVERIFY(writeFile(pluginDir + QStringLiteral("/main.py"), mainPy));
+        };
+        writePlugin(QStringLiteral("a.generic"),
+                    R"({"id":"a.generic","name":"Any Voice","version":"1.0.0","apiVersion":1,"type":"voice",)"
+                    R"("hosts":[],"entry":{"type":"python","file":"main.py"}})",
+                    "import json,sys\njson.load(sys.stdin)\nprint(json.dumps({'ok':True}))\n");
+        writePlugin(QStringLiteral("z.spanish"),
+                    R"({"id":"z.spanish","name":"Spanish Voice","version":"1.0.0","apiVersion":1,"type":"voice",)"
+                    R"("hosts":[],"languages":["es"],"entry":{"type":"python","file":"main.py"}})",
+                    "import json,os,sys\n"
+                    "req=json.load(sys.stdin)\n"
+                    "open(os.path.join(os.getcwd(),'request.json'),'w').write(json.dumps(req))\n"
+                    "print(json.dumps({'ok':True}))\n");
+        // A source plugin is never a voice, whatever it claims.
+        writePlugin(QStringLiteral("m.source"),
+                    R"({"id":"m.source","name":"Site","version":"1.0.0","apiVersion":1,"hosts":["example.com"],)"
+                    R"("languages":["es"],"entry":{"type":"python","file":"main.py"}})",
+                    "import json,sys\njson.load(sys.stdin)\nprint(json.dumps({'ok':True}))\n");
+
+        Plugins plugins(nullptr);
+        const Plugins::Plugin *spanish = plugins.voicePluginFor(QStringLiteral("es-MX"));
+        QVERIFY(spanish);
+        QCOMPARE(spanish->id, QStringLiteral("z.spanish"));
+        QCOMPARE(spanish->languages, QStringList{QStringLiteral("es")});
+        const Plugins::Plugin *french = plugins.voicePluginFor(QStringLiteral("fr"));
+        QVERIFY(french);
+        QCOMPARE(french->id, QStringLiteral("a.generic"));
+
+        bool done = false;
+        bool spoken = false;
+        plugins.speak(*spanish, QStringLiteral("hola"), QStringLiteral("es-MX"),
+                      [&](bool ok, const QString &) {
+                          spoken = ok;
+                          done = true;
+                      });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+        QVERIFY(spoken);
+        QFile request(dir.filePath(QStringLiteral("z.spanish/request.json")));
+        QVERIFY(request.open(QIODevice::ReadOnly));
+        const QJsonObject sent = QJsonDocument::fromJson(request.readAll()).object();
+        QCOMPARE(sent.value(QStringLiteral("action")).toString(), QStringLiteral("speak"));
+        QCOMPARE(sent.value(QStringLiteral("text")).toString(), QStringLiteral("hola"));
+        QCOMPARE(sent.value(QStringLiteral("lang")).toString(), QStringLiteral("es"));
+
+        // An error answer (or no ok) is a failure the caller falls back from.
+        QVERIFY(writeFile(dir.filePath(QStringLiteral("z.spanish/main.py")),
+                          "import json,sys\njson.load(sys.stdin)\n"
+                          "print(json.dumps({'error':'speak','message':'no voice'}))\n"));
+        done = spoken = false;
+        plugins.speak(*spanish, QStringLiteral("hola"), QStringLiteral("es"),
+                      [&](bool ok, const QString &error) {
+                          spoken = ok;
+                          done = !error.isEmpty();
+                      });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+        QVERIFY(!spoken);
+
+        // Disabled in Settings: the claim-everything voice takes over.
+        plugins.setEnabled(QStringLiteral("z.spanish"), false);
+        const Plugins::Plugin *fallback = plugins.voicePluginFor(QStringLiteral("es"));
+        QVERIFY(fallback);
+        QCOMPARE(fallback->id, QStringLiteral("a.generic"));
+        plugins.setEnabled(QStringLiteral("z.spanish"), true);
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+    // Installing a voice add-on runs setup like a source plugin, and the
+    // installed list carries its type and languages for Settings.
+    void voicePluginInstallRunsSetup()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Voice plugin setup needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        const QString zipPath = dir.filePath(QStringLiteral("voice.zip"));
+        QVERIFY(writeFile(
+            zipPath,
+            makeZip(
+                {{QStringLiteral("plugin.json"),
+                  QByteArray(R"({"id":"test.voice","name":"Test Voice","version":"1.0.0","apiVersion":1,)"
+                             R"("type":"voice","hosts":[],"languages":["en","es"],)"
+                             R"("entry":{"type":"python","file":"main.py"}})")},
+                 {QStringLiteral("main.py"),
+                  QByteArray("import json,os,sys\n"
+                             "req=json.load(sys.stdin)\n"
+                             "marker=os.path.join(os.path.dirname(os.getcwd()),'voice-actions.txt')\n"
+                             "open(marker,'a').write(req.get('action','')+'\\n')\n"
+                             "print(json.dumps({'ok':True}))\n")}})));
+        Plugins plugins(nullptr);
+        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(plugins.busy());
+        QCOMPARE(plugins.status(), QStringLiteral("Setting up Test Voice…"));
+        QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
+        QCOMPARE(plugins.status(), QStringLiteral("Installed Test Voice 1.0.0."));
+        QFile marker(dir.filePath(QStringLiteral("plugins/voice-actions.txt")));
+        QVERIFY(marker.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(marker.readAll()), QStringLiteral("setup\n"));
+        QCOMPARE(plugins.plugins().size(), 1);
+        const QVariantMap installed = plugins.plugins().first().toMap();
+        QCOMPARE(installed.value(QStringLiteral("type")).toString(), QStringLiteral("voice"));
+        QCOMPARE(installed.value(QStringLiteral("languages")).toString(), QStringLiteral("en, es"));
+        QVERIFY(plugins.voicePluginFor(QStringLiteral("es")));
+        QVERIFY(!plugins.voicePluginFor(QStringLiteral("fr")));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+    // A registry voice entry is kind "plugin" with type "voice"; both the
+    // type and its languages pass through so Settings can group it.
+    void registryVoiceEntryPassesThrough()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        const QString registryPath = dir.filePath(QStringLiteral("registry.json"));
+        const QByteArray registryJson =
+            R"({"plugins":[{"id":"test.voice","name":"Test Voice","help":"Speaks words.",)"
+            R"("author":"Tester","kind":"plugin","type":"voice","languages":["en","es"],)"
+            R"("official":true,"latestUrl":"https://example.com/voice/latest.json"}]})";
+        QVERIFY(writeFile(registryPath, registryJson));
+        qputenv("LANGPLAYER_REGISTRY_URL", QUrl::fromLocalFile(registryPath).toString().toUtf8());
+        Plugins plugins(nullptr);
+        plugins.refreshRegistry();
+        QTRY_VERIFY_WITH_TIMEOUT(plugins.registryLoaded(), 10000);
+        QCOMPARE(plugins.registry().size(), 1);
+        const QVariantMap entry = plugins.registry().first().toMap();
+        QCOMPARE(entry.value(QStringLiteral("kind")).toString(), QStringLiteral("plugin"));
+        QCOMPARE(entry.value(QStringLiteral("type")).toString(), QStringLiteral("voice"));
+        QCOMPARE(entry.value(QStringLiteral("languages")).toString(), QStringLiteral("en, es"));
+        qunsetenv("LANGPLAYER_REGISTRY_URL");
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
     void activeCueFollowsTime()
     {
         Session s;

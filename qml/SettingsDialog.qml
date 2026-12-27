@@ -524,7 +524,7 @@ Dialog {
 
         SectionTitle { text: qsTr("Pronunciation") }
         Hint {
-            text: qsTr("Words are spoken with Qt text-to-speech.")
+            text: qsTr("Words are spoken by a voice on this computer, or by a downloaded voice from Add-ons when one is installed for your study language. The voices on this computer are listed under Word help below.")
         }
     }
 
@@ -655,6 +655,24 @@ Dialog {
                     Settings.resetContextPrompt()
                     promptEdit.text = Settings.contextPrompt
                 }
+            }
+        }
+        SectionTitle { text: qsTr("Voices") }
+        Hint {
+            text: qsTr("These built-in voices on this computer speak a word when you tap its speaker button. More voices can be downloaded in Add-ons: when one is installed for your study language, LangPlayer uses it first and falls back to a built-in voice if it cannot speak.")
+        }
+        Hint {
+            visible: !host.session || host.session.lookup.systemVoices.length === 0
+            text: qsTr("No built-in voices were found on this computer. A downloaded voice from Add-ons can still speak words.")
+        }
+        Repeater {
+            model: host.session ? host.session.lookup.systemVoices : []
+            delegate: Label {
+                required property var modelData
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.text
+                text: qsTr("%1 · %2").arg(modelData.name).arg(modelData.locale)
             }
         }
     }
@@ -1248,13 +1266,15 @@ Dialog {
         id: pluginsPage
         property string query: ""
         function groupOf(e) {
+            if (e.kind === "voice" || e.type === "voice") return qsTr("Voices")
             if (e.kind === "dictionary") return qsTr("Dictionaries (offline)")
             if (e.kind === "speech" || /speech|subtitle/i.test(e.name + " " + e.help)) return qsTr("Speech")
             return qsTr("Video sources")
         }
         function matches(e) {
             const q = query.trim().toLowerCase()
-            return q.length === 0 || (e.name + " " + e.help + " " + (e.author || "")).toLowerCase().includes(q)
+            return q.length === 0 || (e.name + " " + e.help + " " + (e.author || "") + " " + (e.type || "")
+                                      + " " + (e.languages || "")).toLowerCase().includes(q)
         }
         function installedPlugin(e) {
             return Plugins.plugins.find(pl => pl.id === e.id) || null
@@ -1265,7 +1285,7 @@ Dialog {
         readonly property var otherPlugins: Plugins.plugins.filter(pl =>
             !Plugins.registry.some(e => e.id === pl.id))
         readonly property var groups: {
-            const order = [qsTr("Video sources"), qsTr("Speech"), qsTr("Dictionaries (offline)")]
+            const order = [qsTr("Video sources"), qsTr("Voices"), qsTr("Speech"), qsTr("Dictionaries (offline)")]
             const out = []
             for (const g of order) {
                 const items = Plugins.registry.filter(e => groupOf(e) === g && matches(e))
@@ -1304,6 +1324,8 @@ Dialog {
                 readonly property var plugin: pluginsPage.installedPlugin(modelData)
                 readonly property var pack: modelData.kind === "dictionary" ? pluginsPage.installedPack(modelData) : null
                 readonly property bool done: plugin !== null || pack !== null
+                // What the installed plugin is for: its sites, or a voice's languages.
+                readonly property string pluginFor: plugin ? (plugin.hosts || plugin.languages || plugin.type || "") : ""
                 ColumnLayout { Layout.fillWidth: true; spacing: 2
                     RowLayout { spacing: 8
                         Label { text: addonRow.modelData.name; color: Theme.text; font.bold: true }
@@ -1319,7 +1341,7 @@ Dialog {
                         visible: addonRow.plugin !== null
                         text: addonRow.plugin ? qsTr("By %1 · for %2 · permissions: %3")
                             .arg(addonRow.plugin.author || qsTr("unknown"))
-                            .arg(addonRow.plugin.hosts)
+                            .arg(addonRow.pluginFor)
                             .arg(addonRow.plugin.permissions || qsTr("none")) : ""
                     }
                 }
@@ -1367,6 +1389,7 @@ Dialog {
             delegate: ColumnLayout {
                 id: pluginRow
                 required property var modelData
+                readonly property string pluginFor: modelData.hosts || modelData.languages || modelData.type || ""
                 Layout.fillWidth: true
                 spacing: 4
                 RowLayout {
@@ -1400,7 +1423,7 @@ Dialog {
                 Hint {
                     text: qsTr("By %1 · for %2 · permissions: %3")
                         .arg(pluginRow.modelData.author || qsTr("unknown"))
-                        .arg(pluginRow.modelData.hosts)
+                        .arg(pluginRow.pluginFor)
                         .arg(pluginRow.modelData.permissions || qsTr("none"))
                 }
             }
@@ -1441,8 +1464,9 @@ Dialog {
             Label {
                 width: 400
                 wrapMode: Text.Wrap
-                text: qsTr("A plugin is a program that runs on your computer when you open a link "
-                           + "from its website. Only install it if you trust who made it.")
+                text: qsTr("A plugin is a program that runs on your computer when LangPlayer uses it "
+                           + "— for example to open a link or speak a word. Only install it if you "
+                           + "trust who made it.")
             }
             onAccepted: Plugins.installFromFile(file)
         }

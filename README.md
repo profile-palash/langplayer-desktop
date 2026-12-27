@@ -39,6 +39,10 @@
   Month, All).
 - **Works offline if you want.** Download dictionary packs in Settings → Add-ons, then turn on
   **Use offline dictionary only** so word lookups never ask an online service.
+- **Hear every word.** The speaker button uses the built-in voices on your computer
+  (listed in Settings → Word help). More voices can be downloaded in Settings → Add-ons
+  under **Voices**; an installed voice for your study language speaks first, with a
+  built-in voice as fallback.
 - **Separate subtitle and translation menus.** Clean icon buttons on the controls open
   separate menus, each with a search box for long language lists.
 - **Touchpad gestures.** Tap the video to repeat the subtitle, double tap or
@@ -90,7 +94,7 @@ everything else.
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Black video, missing subtitles, streaming problems |
 | [Building from source](docs/BUILDING.md) | Linux, Windows (MSYS2) and macOS (Homebrew) |
 | [Packaging](docs/PACKAGING.md) | AppImage, .deb/.rpm/pacman, Windows zip, installer and Store MSIX, macOS app and dmg, releases |
-| [Plugins](docs/PLUGINS.md) | Building source plugins, dictionary packs and the speech add-on |
+| [Plugins](docs/PLUGINS.md) | Building source plugins, voice add-ons, dictionary packs and the speech add-on |
 | [Architecture](docs/ARCHITECTURE.md) | How the pieces fit: rendering, the stream tap, the transcript scanner |
 | [Contributing](CONTRIBUTING.md) | Setting up, code style, tests, screenshots |
 

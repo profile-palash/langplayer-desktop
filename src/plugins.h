@@ -12,18 +12,21 @@
 class QJSEngine;
 class QQmlEngine;
 
-// Source plugins: small external programs that turn a link from one site into
-// playable streams, subtitles, a title and quality choices (JSON contract v1).
-// A plugin is a folder under <app data>/plugins/<id>/ with a plugin.json manifest
-// and an entry file (python / node / executable) run as a subprocess: LangPlayer
-// sends one JSON request on stdin and reads one JSON answer on stdout.
+// Plugins: small external programs run as a subprocess with one JSON request
+// on stdin and one JSON answer on stdout (contract v1). Source plugins turn a
+// link from one site into playable streams, subtitles, a title and quality
+// choices. Voice plugins (manifest "type": "voice", "hosts": [], optional
+// "languages": ["en", ...]) speak one word. The speech add-on is separate
+// again and speaks its own protocol (see docs/PLUGINS.md).
+// A plugin is a folder under <app data>/plugins/<id>/ with a plugin.json
+// manifest and an entry file (python / node / executable).
 //
 // Plugins are code running as the user. They are never installed or updated
 // without the user confirming in Settings, and LangPlayer only ever sends a
-// plugin the link the user opened. Right after a source plugin is installed
-// or updated, LangPlayer also sends it {"action":"setup"} so it can prepare
-// itself before first use; setup failure never fails the install, and the
-// first resolve simply tries again.
+// plugin the link the user opened (or, for a voice, the word to speak).
+// Right after a source or voice plugin is installed or updated, LangPlayer
+// also sends it {"action":"setup"} so it can prepare itself before first
+// use; setup failure never fails the install, and first use simply retries.
 class Plugins : public QObject
 {
     Q_OBJECT
@@ -42,6 +45,9 @@ public:
     static constexpr int kResolveTimeoutMs = 180000;
     // Post-install setup gets about five minutes of its own.
     static constexpr int kSetupTimeoutMs = 300000;
+    // Speaking one word should be quick; a voice that hangs falls back to
+    // the built-in system voice instead of leaving the user waiting.
+    static constexpr int kSpeakTimeoutMs = 20000;
 
     struct Plugin {
         QString id;
@@ -49,6 +55,9 @@ public:
         QString version;
         QString author;
         QStringList hosts;
+        // Voice plugins: language codes it can speak ("en", "pt-BR", ...).
+        // Empty means it claims every language.
+        QStringList languages;
         QStringList permissions;
         QString type;
         QString entryType;
@@ -74,6 +83,17 @@ public:
     // Ask a plugin to resolve a link. Callback gets the contract JSON, or an error.
     void resolve(const Plugin &plugin, const QString &url, int qualityHeight,
                  std::function<void(const QJsonObject &, const QString &)> done);
+    // Enabled voice plugin for this language, if any. A plugin naming the
+    // language wins over one claiming every language (empty "languages").
+    const Plugin *voicePluginFor(const QString &lang) const;
+    // Ask a voice plugin to speak text: {"action":"speak","text":...,"lang":base}.
+    // Callback gets true only when the plugin answers {"ok":true}; any other
+    // answer, a crash or a timeout is a failure the caller falls back from.
+    void speak(const Plugin &plugin, const QString &text, const QString &lang,
+               std::function<void(bool, const QString &)> done);
+    // Does a voice plugin's "languages" cover lang? Base codes are compared,
+    // so "en" covers "en-US" and "pt-BR" covers "pt". Empty (or "*") covers all.
+    static bool languageMatches(const QStringList &languages, const QString &lang);
 
     Q_INVOKABLE void refresh();
     // Install a .zip/.lpplugin package (or a plugin folder). Returns false + status on error.

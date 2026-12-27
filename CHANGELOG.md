@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Voices: words are spoken by the built-in voices on your computer, listed
+  in Settings → Word help, and more voices can be downloaded in
+  Settings → Add-ons under **Voices**. When a downloaded voice is installed
+  for your study language it speaks first; if it cannot speak, LangPlayer
+  falls back to a built-in voice.
+
 ## [0.1.9] - 2026-12-27
 
 ### Added

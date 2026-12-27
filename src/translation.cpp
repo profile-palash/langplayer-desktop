@@ -3,6 +3,7 @@
 #include "appsettings.h"
 #include "dictionarypacks.h"
 #include "languages.h"
+#include "plugins.h"
 
 #include <QDir>
 #include <QFile>
@@ -16,6 +17,7 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTextToSpeech>
 #include <QUrl>
@@ -775,6 +777,20 @@ QString speechLangBase(const QString &lang)
     return base.isEmpty() ? QStringLiteral("en") : base;
 }
 
+// The one built-in voice engine, created on first use. Null when this
+// computer has no system text-to-speech at all.
+QTextToSpeech *systemTts()
+{
+    static QTextToSpeech *tts = nullptr;
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        if (!QTextToSpeech::availableEngines().isEmpty())
+            tts = new QTextToSpeech();
+    }
+    return tts;
+}
+
 } // namespace
 
 void WordLookup::setSpeechError(const QString &text)
@@ -783,6 +799,41 @@ void WordLookup::setSpeechError(const QString &text)
         return;
     m_speechError = text;
     emit speechErrorChanged();
+}
+
+QVariantList WordLookup::systemVoices()
+{
+    QVariantList out;
+    QTextToSpeech *tts = systemTts();
+    if (!tts)
+        return out;
+    // Some engines list their voices only once ready; refresh Settings then.
+    if (!m_voicesWatched) {
+        m_voicesWatched = true;
+        connect(tts, &QTextToSpeech::stateChanged, this, [this](QTextToSpeech::State state) {
+            if (state == QTextToSpeech::Ready)
+                emit systemVoicesChanged();
+        });
+    }
+    QSet<QString> seen;
+    for (const QVoice &voice : tts->availableVoices()) {
+        const QString name = voice.name().trimmed();
+        const QString locale = voice.locale().name().replace(u'_', u'-');
+        if (name.isEmpty() || seen.contains(name + u'|' + locale))
+            continue;
+        seen.insert(name + u'|' + locale);
+        out << QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("locale"), locale}};
+    }
+    std::sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {
+        const QVariantMap x = a.toMap();
+        const QVariantMap y = b.toMap();
+        const int byLocale =
+            x.value(QStringLiteral("locale")).toString().compare(y.value(QStringLiteral("locale")).toString());
+        if (byLocale != 0)
+            return byLocale < 0;
+        return x.value(QStringLiteral("name")).toString() < y.value(QStringLiteral("name")).toString();
+    });
+    return out;
 }
 
 void WordLookup::speakWord(const QString &word, const QString &studyLang)
@@ -802,25 +853,40 @@ void WordLookup::speakWord(const QString &word, const QString &studyLang)
 
 void WordLookup::speak()
 {
-    if (m_word.trimmed().isEmpty())
+    const QString word = m_word.trimmed();
+    if (word.isEmpty())
         return;
+    const QString lang = m_lang;
+    const int serial = ++m_speechSerial;
     setSpeechError({});
-    if (!speakWithTts())
-        setSpeechError(tr("Qt text-to-speech is not available on this computer."));
+
+    // A downloaded voice for this language speaks first. It runs as a
+    // separate program and answers in its own time, so the word, language
+    // and serial are captured: a late failure for an old word must not
+    // speak over, or report an error for, the word now on screen.
+    Plugins *plugins = Plugins::instance();
+    if (const Plugins::Plugin *voice = plugins->voicePluginFor(speechLangBase(lang))) {
+        const Plugins::Plugin plugin = *voice;
+        plugins->speak(plugin, word, lang, [this, serial, word, lang](bool spoken, const QString &) {
+            if (serial != m_speechSerial || spoken)
+                return;
+            if (!speakWithTts(word, lang))
+                setSpeechError(tr("Could not speak this word. No voice is available for this language "
+                                  "on this computer."));
+        });
+        return;
+    }
+    if (!speakWithTts(word, lang))
+        setSpeechError(tr("Could not speak this word. No voice is available for this language "
+                          "on this computer."));
 }
 
-bool WordLookup::speakWithTts()
+bool WordLookup::speakWithTts(const QString &word, const QString &lang)
 {
-    static QTextToSpeech *tts = nullptr;
-    static bool tried = false;
-    if (!tried) {
-        tried = true;
-        if (!QTextToSpeech::availableEngines().isEmpty())
-            tts = new QTextToSpeech();
-    }
+    QTextToSpeech *tts = systemTts();
     if (!tts)
         return false;
-    const QLocale locale(speechLangBase(m_lang));
+    const QLocale locale(speechLangBase(lang));
     const QList<QVoice> voices = tts->availableVoices();
     bool matched = false;
     for (const QVoice &voice : voices) {
@@ -833,6 +899,6 @@ bool WordLookup::speakWithTts()
     }
     if (!matched)
         tts->setLocale(locale);
-    tts->say(m_word);
+    tts->say(word);
     return true;
 }
