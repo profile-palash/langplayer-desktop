@@ -112,6 +112,30 @@ dictionary packs are asked. Install a pack for your study language in Settings �
 The **Saved** filter at the top of Practice (Today, Week, Month, All) applies to every
 Practice screen. Widen it to **All**, or save more words, and the game can start.
 
+## The video paused and will not resume
+
+Read the small note in the video: **Paused · move mouse away to resume** means
+your mouse is on the subtitle — move it away and playback continues.
+**Paused · press Space to resume** means a word was clicked or you paused it
+yourself — press <kbd>Space</kbd>. While the dictionary card is open, playback
+stays paused on purpose.
+
+## I cannot find a subtitle or translation language
+
+The subtitle and translation menus are separate icon buttons on the player
+controls, and each has a search box at the top. Type part of the language name
+to filter the list. The same goes for Settings: use **Search settings** at the
+top of **All settings**.
+
+## Touchpad gestures do something I did not expect
+
+Gestures on the video are on by default: tap repeats the subtitle, double tap
+or two-finger tap pauses or resumes, swipe left/right goes to the
+previous/next subtitle, two-finger scroll changes volume and moves 5 seconds,
+and pinch enters or leaves fullscreen. Turn them off in Settings → Video →
+**Touchpad gestures on the video**; then clicking the video pauses and double
+clicking toggles fullscreen, as before.
+
 ## Keyboard shortcuts don't work
 
 Shortcuts are off while a text box has the keyboard focus (the link box on the home screen, the

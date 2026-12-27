@@ -44,27 +44,32 @@
   <url type="bugtracker">https://github.com/profile-palash/langplayer-desktop/issues</url>
   <url type="help">https://github.com/profile-palash/langplayer-desktop/blob/main/docs/USER_GUIDE.md</url>
   <url type="vcs-browser">https://github.com/profile-palash/langplayer-desktop</url>
-  <!-- Screenshot URLs are pinned to the v0.1.8 tag, not the main branch. -->
+  <!-- Screenshot URLs are pinned to the v0.1.9 tag, not the main branch. -->
   <screenshots>
     <screenshot type="default">
       <caption>Study layout with dual subtitles and the transcript</caption>
-      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.8/docs/images/study.png</image>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.9/docs/images/study.png</image>
     </screenshot>
     <screenshot>
       <caption>Cinema layout with dual subtitles over the film</caption>
-      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.8/docs/images/cinema.png</image>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.9/docs/images/cinema.png</image>
     </screenshot>
     <screenshot>
       <caption>Click any word for its translation and dictionary meaning</caption>
-      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.8/docs/images/dictionary.png</image>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.9/docs/images/dictionary.png</image>
     </screenshot>
     <screenshot>
       <caption>Home screen: choose your study and native languages</caption>
-      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.8/docs/images/home.png</image>
+      <image>https://raw.githubusercontent.com/profile-palash/langplayer-desktop/v0.1.9/docs/images/home.png</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.9" date="2026-12-27">
+      <description>
+        <p>Touchpad gestures on the video, separate subtitle and translation icon menus with search, a small paused note that says how to resume, cleaner searchable Settings, and a subtitle flow strip that stands out in light and dark themes.</p>
+      </description>
+    </release>
     <release version="0.1.8" date="2026-12-27">
       <description>
         <p>Auto repeat, use a subtitle track as the translation, offline-dictionary-only word lookups, a Saved filter across all of Practice, deleting saved words, stronger contrast, and history that keeps links and files that fail to open. AppImages can play HTTPS streams.</p>
