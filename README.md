@@ -39,6 +39,10 @@
   Month, All).
 - **Works offline if you want.** Download dictionary packs in Settings → Add-ons, then turn on
   **Use offline dictionary only** so word lookups never ask an online service.
+- **Touchpad gestures.** Tap the video to repeat the subtitle, double tap or
+  two-finger tap to pause, swipe for the previous/next subtitle, scroll for
+  volume and seeking, pinch for fullscreen. On by default; Settings → Video
+  turns them off.
 - **Three layouts.** *Clean* (video and subtitle), *Study* (plus the transcript) and *Cinema* (the
   video edge to edge, subtitles on the picture). <kbd>L</kbd> switches between them.
 

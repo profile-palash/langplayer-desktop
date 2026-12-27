@@ -43,6 +43,8 @@ class AppSettings : public QObject
     Q_PROPERTY(int autoRepeatCount READ autoRepeatCount WRITE setAutoRepeatCount NOTIFY autoRepeatCountChanged)
     // Dictionary lookups use downloaded packs only, with no online dictionary, translation or word help.
     Q_PROPERTY(bool offlineDictionary READ offlineDictionary WRITE setOfflineDictionary NOTIFY offlineDictionaryChanged)
+    // Touchpad gestures on the video (tap, swipe, scroll, pinch). On by default.
+    Q_PROPERTY(bool touchpadGestures READ touchpadGestures WRITE setTouchpadGestures NOTIFY touchpadGesturesChanged)
     // light | dark | system
     Q_PROPERTY(QString themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
     Q_PROPERTY(QString hwdec READ hwdec WRITE setHwdec NOTIFY hwdecChanged)
@@ -132,6 +134,8 @@ public:
     void setAutoRepeatCount(int v);
     bool offlineDictionary() const;
     void setOfflineDictionary(bool v);
+    bool touchpadGestures() const;
+    void setTouchpadGestures(bool v);
     QString themeMode() const;
     void setThemeMode(const QString &v);
     QString hwdec() const;
@@ -205,6 +209,7 @@ signals:
     void autoPlayWordAudioChanged();
     void autoRepeatCountChanged();
     void offlineDictionaryChanged();
+    void touchpadGesturesChanged();
     void themeModeChanged();
     void hwdecChanged();
     void defaultQualityHeightChanged();

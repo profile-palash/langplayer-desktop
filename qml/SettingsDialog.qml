@@ -969,6 +969,12 @@ Dialog {
             Label { text: qsTr("MiB"); color: Theme.muted }
         }
         OptionSwitch {
+            label: qsTr("Touchpad gestures on the video")
+            checked: Settings.touchpadGestures
+            onToggled: on => Settings.touchpadGestures = on
+        }
+        Hint { text: qsTr("Tap repeats the subtitle. Double tap or two-finger tap pauses or resumes. Swipe left or right goes to the previous or next subtitle. Two-finger scroll up or down changes volume, left or right moves 5 seconds. Pinch out for fullscreen, pinch in to leave it. With this off, clicking the video pauses and double clicking toggles fullscreen.") }
+        OptionSwitch {
             label: qsTr("Read MKV subtitles from the bytes being played")
             checked: Settings.streamEngine
             onToggled: on => Settings.streamEngine = on

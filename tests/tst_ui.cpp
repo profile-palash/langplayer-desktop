@@ -176,6 +176,59 @@ private slots:
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
+    void touchpadGestures()
+    {
+        CueList cues;
+        cues << Cue{1, 1000, 2500, "Hello there"} << Cue{2, 4000, 6000, "How are you?"}
+             << Cue{3, 7000, 9000, "Fine thanks"};
+        m_session->setCuesForTesting(cues);
+        m_session->updateTime(1.2);
+        QTRY_COMPARE(m_session->activeIndex(), 0);
+        QVERIFY(AppSettings::instance()->touchpadGestures());
+        QQuickItem *area = m_window->findChild<QQuickItem *>(QStringLiteral("gestureArea"));
+        QVERIFY(area);
+        const QPoint centre = area->mapToScene(QPointF(area->width() / 2, area->height() / 3)).toPoint();
+
+        // One tap repeats the subtitle.
+        QSignalSpy seeks(m_session, &Session::seekRequested);
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, centre);
+        QTRY_VERIFY(seeks.count() >= 1);
+        QCOMPARE(m_session->activeIndex(), 0);
+
+        // Swipe right goes to the next subtitle, swipe left back.
+        QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, centre);
+        for (int i = 1; i <= 6; ++i) {
+            QTest::mouseMove(m_window, centre + QPoint(i * 20, 0));
+            QTest::qWait(30);
+        }
+        QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, centre + QPoint(120, 0));
+        QTRY_COMPARE(m_session->activeIndex(), 1);
+        QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, centre);
+        for (int i = 1; i <= 6; ++i) {
+            QTest::mouseMove(m_window, centre - QPoint(i * 20, 0));
+            QTest::qWait(30);
+        }
+        QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, centre - QPoint(120, 0));
+        QTRY_COMPARE(m_session->activeIndex(), 0);
+
+        // Two-finger tap (right click) pauses and resumes; double tap too.
+        QObject *player = m_window->property("player").value<QObject *>();
+        QVERIFY(player);
+        const bool pausedBefore = player->property("paused").toBool();
+        QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre);
+        QTRY_COMPARE(player->property("paused").toBool(), !pausedBefore);
+        QTest::mouseDClick(m_window, Qt::LeftButton, Qt::NoModifier, centre);
+        QTRY_COMPARE(player->property("paused").toBool(), pausedBefore);
+
+        // Two-finger scroll up raises the volume.
+        const double volumeBefore = player->property("volume").toDouble();
+        QWheelEvent wheel(QPointF(centre), m_window->mapToGlobal(centre), QPoint(), QPoint(0, 120), Qt::NoButton,
+                          Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(m_window, &wheel);
+        QTRY_VERIFY(player->property("volume").toDouble() > volumeBefore);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
     void closeReturnsHome()
     {
         QMetaObject::invokeMethod(m_window, "dismissStudyPopups");

@@ -48,7 +48,15 @@ settings.
 | Study | Everything in Clean, plus the transcript on the right |
 | Cinema | The video filling the window, with subtitles drawn on the picture |
 
-Fullscreen (<kbd>F</kbd>, or double-click the video) always uses the Cinema layout.
+Fullscreen (<kbd>F</kbd>, or pinch out on the touchpad) always uses the Cinema layout.
+
+**Touchpad gestures** on the video are on by default; turn them off in
+Settings → Video. Tap repeats the subtitle. Double tap or two-finger tap
+pauses or resumes. Swipe left or right goes to the previous or next
+subtitle. Two-finger scroll up or down changes volume, and left or right
+moves 5 seconds. Pinch out for fullscreen and pinch in to leave it. With
+gestures off, clicking the video pauses and double clicking toggles
+fullscreen.
 
 **Under the video**, in Clean and Study:
 
