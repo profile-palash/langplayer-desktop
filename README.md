@@ -39,6 +39,8 @@
   Month, All).
 - **Works offline if you want.** Download dictionary packs in Settings → Add-ons, then turn on
   **Use offline dictionary only** so word lookups never ask an online service.
+- **Separate subtitle and translation menus.** Clean icon buttons on the controls open
+  separate menus, each with a search box for long language lists.
 - **Touchpad gestures.** Tap the video to repeat the subtitle, double tap or
   two-finger tap to pause, swipe for the previous/next subtitle, scroll for
   volume and seeking, pinch for fullscreen. On by default; Settings → Video
@@ -70,7 +72,8 @@ use Qt 6.12) and libmpv.
 
 1. Open a video: drag it onto the window, press <kbd>Ctrl</kbd>+<kbd>O</kbd>, or paste a link
    (`http://…/movie.mkv`) on the home screen.
-2. Pick the language you are learning (**Study**) and your own (**Native**) at the top.
+2. Pick the language you are learning (**I am learning**) and your own (**My language**)
+   in Settings. Use **Search settings** there to find any setting quickly.
 3. Press <kbd>J</kbd> until the subtitles in the language you are learning show up.
 4. Click any word you don't know. Press <kbd>T</kbd> for the translation of the whole line, or
    choose another subtitle track in the translation menu (the translate icon) instead.

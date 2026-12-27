@@ -36,9 +36,9 @@ LangPlayer plays everything mpv plays: MKV, MP4, WebM, AVI, MOV, TS, and most co
 
 ## The screen
 
-**The top bar** has the languages (**Study** is the one you are learning, **Native** is yours), the
-**Translate** switch, the layout button, and buttons for opening files, the shortcut list and
-settings.
+**The top bar** has the **Play / Practice** switch, the **Translate** switch, the layout
+button, and buttons for opening files, history, the shortcut list and settings. Your
+languages live in Settings: **I am learning** and **My language**.
 
 **Layouts** (<kbd>L</kbd> or the layout button cycles through them):
 
@@ -60,8 +60,9 @@ fullscreen.
 
 **Under the video**, in Clean and Study:
 
-- **The cue strip** shows the subtitles from 10 seconds ago to 20 seconds ahead as bars. The
-  bright line is now. Click a bar to jump to that subtitle.
+- **The cue strip** shows the subtitles from 10 seconds ago to 20 seconds ahead as separate
+  part-by-part bars (darker in the light theme, lighter in the dark theme). The bright line
+  is now. Click a bar to jump to that subtitle.
 - **The subtitle panel** shows the current line in large text, with its translation underneath
   when **Translate** is on. The buttons on its sides are previous, repeat and next, and **Auto**
   (Auto repeat: play each line a chosen number of times, then continue).
@@ -73,7 +74,13 @@ kept in view; scroll away and it stops following you for a few seconds. Click a 
 there, or click a word in it.
 
 **The controls** on the video appear when you move the mouse and hide again while playing. The
-timeline shows what is buffered in a lighter colour. Click or drag it to seek.
+timeline shows what is buffered in a lighter colour. Click or drag it to seek. Separate
+clean icon buttons open the **subtitle menu** and the **translation menu**; each menu has
+its own search box, so a long language list is easy to filter.
+
+When the video pauses, a small note in the video says how to resume — for example
+**Paused · move mouse away to resume** when your mouse is on the subtitle, or
+**Paused · press Space to resume** after clicking a word or pausing yourself.
 
 ## Keyboard shortcuts
 
@@ -124,7 +131,8 @@ Shortcuts don't fire while you are typing in a text box.
 
 ## Subtitles
 
-Pick a track with <kbd>J</kbd> or the subtitle button on the controls. When a video opens,
+Pick a track with <kbd>J</kbd> or the subtitle icon button on the controls. Type in the
+menu's search box to filter the list. When a video opens,
 LangPlayer picks a track in your **Study** language if there is one.
 
 Where the subtitles come from decides what you get:
@@ -239,7 +247,10 @@ made by LangPlayer; community add-ons come from other people.
 
 ## Settings
 
-Open them with <kbd>Ctrl</kbd>+<kbd>,</kbd> or the gear button.
+Open them with <kbd>Ctrl</kbd>+<kbd>,</kbd> or the gear button. At the top, the
+**All settings / Add-ons** pill switch works like **Play / Practice**. Use
+**Search settings** to find a setting by name; sections are grouped under Start,
+Watching, Words and More, with plain labels like **I am learning** and **My language**.
 
 | Setting | What it does |
 |---|---|
@@ -259,7 +270,7 @@ Open them with <kbd>Ctrl</kbd>+<kbd>,</kbd> or the gear button.
 | Full transcript | Fetches every subtitle when an MKV file opens |
 
 The languages, the layout, the volume and watch history (the newest 200) are remembered too.
-Settings has two tabs: **All settings** (searchable) and **Add-ons**.
+Long text boxes in Settings, like the word-help prompt template, wrap inside the box.
 
 ## Backups
 
