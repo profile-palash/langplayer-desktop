@@ -33,6 +33,15 @@ Popup {
             [qsTr("Click a word"), qsTr("Dictionary, docked above the subtitle")],
             ["G", qsTr("Save word (dictionary open)")]
         ] },
+        { title: qsTr("Touchpad"), keys: [
+            [qsTr("Tap"), qsTr("Repeat subtitle")],
+            [qsTr("Double tap"), qsTr("Play / pause")],
+            [qsTr("Two-finger tap"), qsTr("Play / pause")],
+            [qsTr("Swipe ← / →"), qsTr("Previous / next subtitle")],
+            [qsTr("Scroll ↑ / ↓"), qsTr("Volume up / down")],
+            [qsTr("Scroll ← / →"), qsTr("Back / forward 5 s")],
+            [qsTr("Pinch out / in"), qsTr("Fullscreen / exit")]
+        ] },
         { title: qsTr("App"), keys: [
             ["Ctrl+O", qsTr("Open file")],
             ["Ctrl+W", qsTr("Close video")],

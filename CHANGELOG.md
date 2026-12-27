@@ -7,6 +7,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Touchpad gestures on the video, on by default (Settings → Video to turn
+  them off): tap repeats the subtitle, double tap or two-finger tap pauses
+  or resumes, swipe left/right goes to the previous/next subtitle,
+  two-finger scroll changes volume (up/down) and moves 5 seconds
+  (left/right), and pinch enters or leaves fullscreen. Each gesture shows
+  a small note in the video. With gestures off, clicking the video pauses
+  and double clicking toggles fullscreen, as before.
 - The player controls now have separate clean icon buttons for subtitles
   and for translation. Each opens its own menu with a search box, so long
   language lists are easy to filter. Loading a subtitle file, finding one

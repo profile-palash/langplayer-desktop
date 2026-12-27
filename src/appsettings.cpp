@@ -260,6 +260,12 @@ void AppSettings::setOfflineDictionary(bool v)
     store("dictionary/offlineOnly", v, &AppSettings::offlineDictionaryChanged);
 }
 
+bool AppSettings::touchpadGestures() const { return m_settings.value("playback/touchpadGestures", true).toBool(); }
+void AppSettings::setTouchpadGestures(bool v)
+{
+    store("playback/touchpadGestures", v, &AppSettings::touchpadGesturesChanged);
+}
+
 QString AppSettings::themeMode() const { return m_settings.value("appearance/theme", "system").toString(); }
 void AppSettings::setThemeMode(const QString &v) { store("appearance/theme", v, &AppSettings::themeModeChanged); }
 // clang-format on
@@ -859,6 +865,7 @@ void AppSettings::importJson(const QJsonObject &object)
     emit autoPlayWordAudioChanged();
     emit autoRepeatCountChanged();
     emit offlineDictionaryChanged();
+    emit touchpadGesturesChanged();
     emit hwdecChanged();
     emit streamEngineChanged();
     emit prefetchTranscriptChanged();

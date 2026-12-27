@@ -58,20 +58,123 @@ Item {
         fillMode: Image.PreserveAspectFit
     }
 
-    MouseArea {
+    // Touchpad gestures on the video (Settings → Video, on by default):
+    // tap repeats the subtitle, double tap and two-finger tap (right click)
+    // pause/resume, swipe left/right goes to the previous/next subtitle,
+    // two-finger scroll changes volume (up/down) and seeks (left/right),
+    // pinch enters/exits fullscreen. With gestures off, click pauses and
+    // double click toggles fullscreen, as before. This area sits under the
+    // subtitle words and the control bar, so word clicks and buttons win.
+    Item {
+        id: gestureArea
+        objectName: "gestureArea"
         anchors.fill: parent
-        hoverEnabled: true
-        acceptedButtons: Qt.LeftButton
-        cursorShape: stage.controlsShown ? Qt.ArrowCursor : Qt.BlankCursor
-        onPositionChanged: stage.poke()
-        onPressed: stage.forceActiveFocus()
-        onClicked: {
+
+        property real wheelX: 0
+        property real wheelY: 0
+        property bool swipeDone: false
+        property bool pinchDone: false
+
+        function togglePauseOsd() {
             const wasPlaying = !mpv.paused
             mpv.togglePause()
-            if (wasPlaying)
-                stage.showOsd(qsTr("Paused · press Space to resume"))
+            stage.showOsd(wasPlaying ? qsTr("Paused · press Space to resume") : qsTr("Playing"))
         }
-        onDoubleClicked: stage.toggleFullscreenRequested()
+        function repeatOsd() {
+            mpv.paused = false
+            stage.session.repeatSubtitle()
+            stage.showOsd(qsTr("Repeat subtitle"))
+        }
+        function stepOsd(direction) {
+            mpv.paused = false
+            stage.session.stepSubtitle(direction)
+            stage.showOsd(direction < 0 ? qsTr("Previous subtitle") : qsTr("Next subtitle"))
+        }
+
+        HoverHandler {
+            cursorShape: stage.controlsShown ? Qt.ArrowCursor : Qt.BlankCursor
+            onPointChanged: stage.poke()
+        }
+        TapHandler {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onPressedChanged: if (pressed) stage.forceActiveFocus()
+            onTapped: (eventPoint, button) => {
+                stage.poke()
+                if (!Settings.touchpadGestures && button === Qt.LeftButton)
+                    gestureArea.togglePauseOsd()
+            }
+            onSingleTapped: (eventPoint, button) => {
+                if (!Settings.touchpadGestures)
+                    return
+                if (button === Qt.RightButton)
+                    gestureArea.togglePauseOsd()
+                else
+                    gestureArea.repeatOsd()
+            }
+            onDoubleTapped: (eventPoint, button) => {
+                if (button !== Qt.LeftButton)
+                    return
+                if (Settings.touchpadGestures)
+                    gestureArea.togglePauseOsd()
+                else
+                    stage.toggleFullscreenRequested()
+            }
+        }
+        DragHandler {
+            target: null
+            enabled: Settings.touchpadGestures
+            xAxis.enabled: true
+            yAxis.enabled: false
+            onActiveChanged: if (active) gestureArea.swipeDone = false
+            onTranslationChanged: {
+                if (gestureArea.swipeDone || Math.abs(translation.x) < 60)
+                    return
+                gestureArea.swipeDone = true
+                gestureArea.stepOsd(translation.x < 0 ? -1 : 1)
+            }
+        }
+        WheelHandler {
+            enabled: Settings.touchpadGestures
+            orientation: Qt.Horizontal | Qt.Vertical
+            onWheel: event => {
+                stage.poke()
+                const dx = event.pixelDelta.x !== 0 ? event.pixelDelta.x / 50 : event.angleDelta.x / 120
+                const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y / 50 : event.angleDelta.y / 120
+                gestureArea.wheelX += dx
+                gestureArea.wheelY += dy
+                while (gestureArea.wheelY >= 1 || gestureArea.wheelY <= -1) {
+                    const step = gestureArea.wheelY > 0 ? 1 : -1
+                    gestureArea.wheelY -= step
+                    mpv.volume = Math.max(0, Math.min(130, mpv.volume + step * 5))
+                    mpv.muted = false
+                    stage.showOsd(qsTr("Volume %1%").arg(Math.round(mpv.volume)))
+                }
+                while (gestureArea.wheelX >= 1 || gestureArea.wheelX <= -1) {
+                    const step = gestureArea.wheelX > 0 ? 1 : -1
+                    gestureArea.wheelX -= step
+                    mpv.seekBy(step * 5)
+                    stage.showOsd((step > 0 ? "+" : "") + qsTr("%1 s").arg(step * 5))
+                }
+                event.accepted = true
+            }
+        }
+        PinchHandler {
+            target: null
+            enabled: Settings.touchpadGestures
+            onActiveChanged: if (active) gestureArea.pinchDone = false
+            onActiveScaleChanged: {
+                if (gestureArea.pinchDone)
+                    return
+                if (activeScale > 1.15 && !stage.fullscreen) {
+                    gestureArea.pinchDone = true
+                    stage.showOsd(qsTr("Fullscreen"))
+                    stage.toggleFullscreenRequested()
+                } else if (activeScale < 0.85 && stage.fullscreen) {
+                    gestureArea.pinchDone = true
+                    stage.toggleFullscreenRequested()
+                }
+            }
+        }
     }
 
     Timer {
