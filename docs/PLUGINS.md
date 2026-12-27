@@ -4,6 +4,13 @@ A source plugin teaches LangPlayer to open links from one website. LangPlayer
 core stays stable; when a site changes, only its plugin needs an update —
 users install/update the plugin without waiting for a LangPlayer release.
 
+That is the architecture rule for all of LangPlayer (issue #96, and
+[ARCHITECTURE.md](ARCHITECTURE.md#stable-core-in-main-fast-changing-in-add-ons)):
+**stable + core + needed by everyone stays in main LangPlayer; non-core,
+fast-changing, optional, or big-download functionality is an add-on** in its
+own repository, listed through the community registry, so it can be fixed and
+updated on its own schedule without a LangPlayer release.
+
 This guide is for plugin authors. It describes contract **apiVersion 1**.
 
 ## How it works

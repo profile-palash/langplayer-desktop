@@ -13,6 +13,7 @@ built the way they are.
 - [Clickable words](#clickable-words)
 - [Translation and the dictionary](#translation-and-the-dictionary)
 - [Threads](#threads)
+- [Stable core in main, fast-changing in add-ons](#stable-core-in-main-fast-changing-in-add-ons)
 - [Design decisions](#design-decisions)
 
 ## Overview
@@ -248,6 +249,44 @@ a single transaction over an exact id list snapshot taken when the dialog opens.
 `MkvTap` is shared between the demuxer thread (`feed`), the scanner (`scan`) and the GUI thread
 (`cues`), so its state sits behind one mutex. It is held in a `shared_ptr` whose deleter calls
 `deleteLater`, so the last owner can be any thread.
+
+## Stable core in main, fast-changing in add-ons
+
+The architecture rule (recorded in issue #96):
+
+> **Stable + core + needed by everyone = main LangPlayer.**
+> **Non-core, fast-changing, optional, or big download = add-on.**
+
+Main LangPlayer changes slowly and stays dependable. Anything that can break
+or need an update because an outside website, service, tool, model, or data
+source changed must be updateable **without a LangPlayer release**: a separate
+add-on in its own repository, listed through the community registry (never
+hardcoded), with one-click install/update/remove over HTTPS and SHA-256
+verification.
+
+Decide for every new feature or dependency, in order:
+
+1. Core to playing/studying for every user, and stable (changes rarely, on
+   our schedule)? → main.
+2. Depends on an outside website/service/tool whose behaviour, API, or terms
+   can change at any time? → add-on.
+3. Optional, per-language, or a big download most users will not need? →
+   add-on, downloaded on demand only.
+4. Would an urgent fix otherwise force a whole LangPlayer release? → add-on.
+5. If it stays in main, keep the interface to it a small stable contract, so
+   the fast-changing part can move out later without breaking users.
+
+When unsure, prefer the add-on: main stays simple for a regular user, and the
+add-on can move fast.
+
+Examples: Qt/QML, mpv playback, subtitle parsing and transcript, clickable
+words, saved words/Practice, watch history, Settings, Drive backup, Qt system
+text-to-speech voices, and the add-on registry machinery are main. Video-source
+plugins (sites change often; their tools update weekly), speech-to-text
+(Whisper), natural speak voices (Piper — only Qt system voices are in main),
+and offline dictionary packs are add-ons. Online translation/dictionary/AI
+services are the highest break risk, which is why translation as a plugin type
+is under discussion rather than growing inside main.
 
 ## Design decisions
 
