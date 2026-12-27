@@ -10,7 +10,9 @@ depends=('qt6-base' 'qt6-declarative' 'qt6-speech' 'qt6-multimedia' 'mpv' 'zlib'
 optdepends=('qt6-wayland: native Wayland windows')
 makedepends=('cmake' 'ninja')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+# SHA-256 of the v$pkgver source archive above; update it with every
+# version bump (docs/PACKAGING.md release checklist). Never SKIP.
+sha256sums=('d6a7d8e6201ba7ce158143d1c70c6ab9a93205d99458ff57f1071a9c0ff64c10')
 
 build() {
   cmake -S "langplayer-desktop-$pkgver" -B build -G Ninja \

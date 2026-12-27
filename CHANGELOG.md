@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Playback on Windows now uses the current official mpv LGPL build
+  (0.42) instead of the old 2023 one, so online streams use its newer
+  network code with certificate checking on. The Windows download is
+  larger because of it. Build tools and libraries are pinned to exact
+  verified versions on every platform (docs/DEPENDENCIES.md).
+
 ### Added
 
 - Voices: words are spoken by the built-in voices on your computer, listed

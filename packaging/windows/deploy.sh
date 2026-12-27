@@ -16,13 +16,13 @@ work="$root/build-windows"
 dist="$work/LangPlayer"
 version="$(sed -n '/^project(langplayer/,/)/s/.*VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")"
 
-# LGPL libmpv (media-kit), never the MSYS2 mpv package: its libmpv/FFmpeg
+# LGPL libmpv (official mpv release), never the MSYS2 mpv package: its libmpv/FFmpeg
 # are GPL with x264/x265, which must not ship in the Store/closed builds.
-# MPV_ROOT may point at an already-fetched copy to skip the download.
+# Always fetch and SHA-256-verify the pinned archive, even if a DLL is
+# already sitting there: a stale or swapped copy must never ship silently.
+# (This replaces whatever is in MPV_ROOT.)
 mpv_root="${MPV_ROOT:-$work/libmpv}"
-if [ ! -f "$mpv_root/libmpv-2.dll" ]; then
-  bash "$root/packaging/windows/fetch-libmpv-lgpl.sh" "$mpv_root"
-fi
+bash "$root/packaging/windows/fetch-libmpv-lgpl.sh" "$mpv_root"
 export MPV_ROOT="$mpv_root"
 
 cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF \
@@ -86,7 +86,7 @@ find "$dist" -iname 'qffmpegmediaplugin.dll' -delete
 
 # windeployqt only copies Qt. Everything else the exe and the Qt plugins load comes from the MSYS2
 # prefix: the MinGW runtime, ICU, zlib and Qt's own dependencies. libmpv is
-# the LGPL media-kit DLL copied above; its FFmpeg is statically linked in.
+# the LGPL official-mpv DLL copied above; its FFmpeg is statically linked in.
 #
 # ldd prints the full transitive closure and resolves DLLs through PATH, not
 # the exe's folder. If the MSYS2 mpv package happens to be installed, ldd
