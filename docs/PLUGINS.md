@@ -472,6 +472,20 @@ and exit — an idle add-on must use no memory), and no phoning home beyond
 the translation request itself. The official online add-on lives in its own
 repository: `langplayer-plugin-translate`.
 
+## Context AI add-ons
+
+Separate from translation: a context add-on explains a clicked word in its
+subtitle lines, using an outside AI API (OpenAI-compatible, Gemini,
+Anthropic, or your own). Manifest `"type": "context"`, `"hosts": []`,
+permissions `["network"]`. LangPlayer asks an enabled context add-on first
+and falls back to its built-in Context AI on failure. Request:
+`{"action":"explain","word":...,"lines":[...],"studyLang":...,"nativeLang":...,"prompt":...,"api":{...}}`
+where `api` is the AI API the user chose in Settings (type, model, baseUrl,
+apiKey) — never store or log the key. Answer `{"ok":true,"text":...}`.
+Setup `{"action":"setup"}` may answer `{"ok":true}`. Official add-on:
+`langplayer-plugin-context`. Offline translation is a separate translate
+add-on (`langplayer-plugin-translate-offline`); the engines do not share code.
+
 ## Dictionary packs (data only)
 
 Dictionary packs are separate downloads, never bundled in the app binary, and

@@ -1269,6 +1269,7 @@ Dialog {
         id: pluginsPage
         property string query: ""
         function groupOf(e) {
+            if (e.kind === "context" || e.type === "context") return qsTr("Context AI")
             if (e.kind === "translate" || e.type === "translate") return qsTr("Translation")
             if (e.kind === "voice" || e.type === "voice") return qsTr("Voices")
             if (e.kind === "dictionary") return qsTr("Dictionaries (offline)")
@@ -1289,7 +1290,7 @@ Dialog {
         readonly property var otherPlugins: Plugins.plugins.filter(pl =>
             !Plugins.registry.some(e => e.id === pl.id))
         readonly property var groups: {
-            const order = [qsTr("Video sources"), qsTr("Translation"), qsTr("Voices"), qsTr("Speech"), qsTr("Dictionaries (offline)")]
+            const order = [qsTr("Video sources"), qsTr("Translation"), qsTr("Context AI"), qsTr("Voices"), qsTr("Speech"), qsTr("Dictionaries (offline)")]
             const out = []
             for (const g of order) {
                 const items = Plugins.registry.filter(e => groupOf(e) === g && matches(e))

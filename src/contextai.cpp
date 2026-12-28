@@ -2,6 +2,7 @@
 
 #include "appsettings.h"
 #include "contextprompt.h"
+#include "plugins.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -38,8 +39,6 @@ void ContextAi::finish(int serial, const QString &text, const QString &error)
 void ContextAi::explain(const QString &word, const QStringList &lines, const QString &studyLang,
                         const QString &nativeLang)
 {
-    Q_UNUSED(studyLang);
-    Q_UNUSED(nativeLang);
     const int serial = ++m_serial;
     m_lines = lines;
     m_text.clear();
@@ -47,6 +46,37 @@ void ContextAi::explain(const QString &word, const QStringList &lines, const QSt
     m_busy = true;
     emit changed();
 
+    AppSettings *settings = AppSettings::instance();
+    if (!settings->offlineDictionary()) {
+        if (const Plugins::Plugin *addon = Plugins::instance()->contextPlugin()) {
+            const QString prompt = ContextPrompt::render(settings->contextPrompt(), word, lines);
+            QJsonArray lineArray;
+            for (const QString &line : lines)
+                lineArray << line;
+            const QJsonObject request{{QStringLiteral("action"), QStringLiteral("explain")},
+                                      {QStringLiteral("word"), word},
+                                      {QStringLiteral("lines"), lineArray},
+                                      {QStringLiteral("studyLang"), studyLang},
+                                      {QStringLiteral("nativeLang"), nativeLang},
+                                      {QStringLiteral("prompt"), prompt},
+                                      {QStringLiteral("api"), QJsonObject::fromVariantMap(settings->contextApi())}};
+            Plugins::instance()->explain(*addon, request,
+                                         [this, serial, word, lines](const QString &text, const QString &error) {
+                                             if (serial != m_serial)
+                                                 return;
+                                             if (!text.isEmpty())
+                                                 finish(serial, text, {});
+                                             else
+                                                 explainBuiltIn(serial, word, lines);
+                                         });
+            return;
+        }
+    }
+    explainBuiltIn(serial, word, lines);
+}
+
+void ContextAi::explainBuiltIn(int serial, const QString &word, const QStringList &lines)
+{
     AppSettings *settings = AppSettings::instance();
     if (settings->offlineDictionary()) {
         // Offline dictionary only: word help is an outside service, so it is
