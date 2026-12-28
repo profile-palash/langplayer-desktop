@@ -60,14 +60,15 @@ void ContextAi::explain(const QString &word, const QStringList &lines, const QSt
                                       {QStringLiteral("nativeLang"), nativeLang},
                                       {QStringLiteral("prompt"), prompt},
                                       {QStringLiteral("api"), QJsonObject::fromVariantMap(settings->contextApi())}};
-            Plugins::instance()->explain(*addon, request, [this, serial, word, lines](const QString &text, const QString &error) {
-                if (serial != m_serial)
-                    return;
-                if (!text.isEmpty())
-                    finish(serial, text, {});
-                else
-                    explainBuiltIn(serial, word, lines);
-            });
+            Plugins::instance()->explain(*addon, request,
+                                         [this, serial, word, lines](const QString &text, const QString &error) {
+                                             if (serial != m_serial)
+                                                 return;
+                                             if (!text.isEmpty())
+                                                 finish(serial, text, {});
+                                             else
+                                                 explainBuiltIn(serial, word, lines);
+                                         });
             return;
         }
     }
