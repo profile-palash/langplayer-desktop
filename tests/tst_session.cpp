@@ -662,6 +662,35 @@ private slots:
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 
+    void contextPluginMatchAndExplain()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Context plugin needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const QString pluginDir = dir.filePath(QStringLiteral("ctx"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/plugin.json"),
+                          R"({"id":"ctx","name":"Context","version":"1.0.0","apiVersion":1,"type":"context","hosts":[],"entry":{"type":"python","file":"main.py"}})"));
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/main.py"),
+                          "import json,sys\nreq=json.load(sys.stdin)\nprint(json.dumps({'ok':True,'text':'explains '+req['word']}))\n"));
+        Plugins plugins(nullptr);
+        const Plugins::Plugin *ctx = plugins.contextPlugin();
+        QVERIFY(ctx);
+        bool done = false;
+        QString text;
+        plugins.explain(*ctx, QJsonObject{{QStringLiteral("action"), QStringLiteral("explain")},
+                                          {QStringLiteral("word"), QStringLiteral("hola")}},
+                        [&](const QString &t, const QString &) { text = t; done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+        QCOMPARE(text, QStringLiteral("explains hola"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
     void activeCueFollowsTime()
     {
         Session s;

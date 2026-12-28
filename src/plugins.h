@@ -56,6 +56,7 @@ public:
     // online provider, each with its own timeout); a hang falls back to the
     // built-in providers instead of leaving the line untranslated.
     static constexpr int kTranslateTimeoutMs = 30000;
+    static constexpr int kContextTimeoutMs = 60000;
 
     struct Plugin {
         QString id;
@@ -111,6 +112,9 @@ public:
     // or a timeout is a failure the caller falls back from.
     void translate(const Plugin &plugin, const QString &text, const QString &source, const QString &target,
                    std::function<void(const QString &, const QString &)> done);
+    const Plugin *contextPlugin() const;
+    void explain(const Plugin &plugin, const QJsonObject &request,
+                 std::function<void(const QString &, const QString &)> done);
     // Does a voice plugin's "languages" cover lang? Base codes are compared,
     // so "en" covers "en-US" and "pt-BR" covers "pt". Empty (or "*") covers all.
     static bool languageMatches(const QStringList &languages, const QString &lang);

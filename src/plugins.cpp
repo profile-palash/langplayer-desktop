@@ -249,7 +249,7 @@ void Plugins::refresh()
         // Source plugins claim hosts; speech, voice and translate add-ons
         // claim none.
         const bool noHosts = plugin.type == QStringLiteral("speech") || plugin.type == QStringLiteral("voice") ||
-                             plugin.type == QStringLiteral("translate");
+                             plugin.type == QStringLiteral("translate") || plugin.type == QStringLiteral("context");
         if (!safePluginId(plugin.id) || plugin.name.isEmpty() || (!noHosts && plugin.hosts.isEmpty()) ||
             !safeEntryFile(plugin.entryFile) || json.value(QStringLiteral("apiVersion")).toInt() != kApiVersion)
             continue;
@@ -368,6 +368,26 @@ void Plugins::translate(const Plugin &plugin, const QString &text, const QString
             done(translated, {});
         else
             done({}, error.isEmpty() ? Plugins::tr("The translation add-on could not translate that.") : error);
+    });
+}
+
+const Plugins::Plugin *Plugins::contextPlugin() const
+{
+    for (const Plugin &p : m_plugins)
+        if (p.enabled && p.type == QStringLiteral("context"))
+            return &p;
+    return nullptr;
+}
+
+void Plugins::explain(const Plugin &plugin, const QJsonObject &request,
+                      std::function<void(const QString &, const QString &)> done)
+{
+    runPlugin(plugin, request, kContextTimeoutMs, [done](const QJsonObject &json, const QString &error) {
+        const QString text = json.value(QStringLiteral("text")).toString().trimmed();
+        if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool() && !text.isEmpty())
+            done(text, {});
+        else
+            done({}, error.isEmpty() ? Plugins::tr("The Context AI add-on could not explain that.") : error);
     });
 }
 
@@ -548,7 +568,7 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
             continue;
         if (installed.type != QStringLiteral("speech") &&
             (!installed.hosts.isEmpty() || installed.type == QStringLiteral("voice") ||
-             installed.type == QStringLiteral("translate"))) {
+             installed.type == QStringLiteral("translate") || installed.type == QStringLiteral("context"))) {
             setStatus(tr("Setting up %1…").arg(name), true);
             runSetupAfterInstall(installed, version);
             return true;

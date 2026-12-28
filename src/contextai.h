@@ -33,6 +33,7 @@ signals:
 
 private:
     void finish(int serial, const QString &text, const QString &error);
+    void explainBuiltIn(int serial, const QString &word, const QStringList &lines);
 
     class QNetworkAccessManager *m_nam = nullptr;
     QString m_text;
