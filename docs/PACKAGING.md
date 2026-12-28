@@ -12,6 +12,7 @@ runs all of them when a version tag is pushed.
 - [Windows: Microsoft Store (MSIX)](#windows-microsoft-store-msix)
 - [macOS](#macos)
 - [Licences of bundled libraries](#licences-of-bundled-libraries)
+- [Pinned dependency versions and update cadence](DEPENDENCIES.md)
 
 ## Making a release
 
@@ -19,7 +20,8 @@ runs all of them when a version tag is pushed.
    (`project(langplayer VERSION x.y.z …)`), `packaging/windows/langplayer.rc`
    (`FILEVERSION`/`PRODUCTVERSION` and the two version strings),
    `packaging/windows/langplayer.iss` (the example in its header comment),
-   `packaging/arch/PKGBUILD` (`pkgver`), the `<releases>` list and screenshot
+   `packaging/arch/PKGBUILD` (`pkgver` and the `sha256sums` of the new
+   tag's source archive — never `SKIP`), the `<releases>` list and screenshot
    tag in `packaging/linux/io.github.profile_palash.LangPlayer.metainfo.xml`,
    and the MSIX four-part version `x.y.z.0` in
    `packaging/windows/msix/AppxManifest.xml`, `build-msix.ps1`,
@@ -69,9 +71,9 @@ cd packaging/arch
 makepkg -si
 ```
 
-The PKGBUILD builds the tagged release from GitHub and runs the tests in `check()`. For an AUR
-package, copy it, set `sha256sums` (`updpkgsums`), and generate `.SRCINFO`
-(`makepkg --printsrcinfo > .SRCINFO`).
+The PKGBUILD builds the tagged release from GitHub, verifies it against the pinned
+`sha256sums`, and runs the tests in `check()`. For an AUR package, copy it and generate
+`.SRCINFO` (`makepkg --printsrcinfo > .SRCINFO`).
 
 ## Linux: other distributions
 

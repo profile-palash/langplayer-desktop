@@ -294,6 +294,9 @@ type, issue #98; built-in providers remain only as a fallback for now) are
 add-ons. Online dictionary/AI services are the same break risk and follow
 the same rule rather than growing inside main.
 
+Pinned versions of the playback libraries and build tools, and how often
+they are reviewed, are recorded in [DEPENDENCIES.md](DEPENDENCIES.md).
+
 ## Design decisions
 
 **Why Qt Quick and C++?** mpv's render API is C, and the hard parts (rendering, threading, streaming)
