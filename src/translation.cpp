@@ -66,17 +66,6 @@ QByteArray formEncode(const QList<std::pair<QString, QString>> &items)
     return out;
 }
 
-QString replyError(QNetworkReply *reply, const QJsonDocument &doc)
-{
-    const QJsonObject o = doc.object();
-    QString message = o.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString();
-    if (message.isEmpty())
-        message = o.value(QStringLiteral("message")).toString();
-    if (message.isEmpty())
-        message = reply->errorString();
-    return message;
-}
-
 } // namespace
 
 TranslationService::TranslationService(QObject *parent)
@@ -196,7 +185,18 @@ QString TranslationService::cachedTranslation(const QString &text, const QString
     if (Languages::sameLanguage(from, to))
         return trimmed;
     const QString provider = AppSettings::instance()->translationProvider();
-    return m_cache.value(cacheKey(provider, from, to, trimmed));
+    const QString own = m_cache.value(cacheKey(provider, from, to, trimmed));
+    if (!own.isEmpty())
+        return own;
+    // A translation already shown may have come from a translate add-on
+    // (cached under "addon:<id>"); it stays usable offline and when saving,
+    // even if the add-on was later removed.
+    const QString suffix = u'|' + from + u'|' + to + u'|' + trimmed;
+    for (auto it = m_cache.constBegin(); it != m_cache.constEnd(); ++it) {
+        if (it.key().endsWith(suffix) && !it.value().isEmpty())
+            return it.value();
+    }
+    return {};
 }
 
 void TranslationService::translateMany(const QStringList &texts, const QString &from, const QString &to,
@@ -226,12 +226,16 @@ void TranslationService::translateMany(const QStringList &texts, const QString &
     const QString provider = settings->translationProvider();
     const QVariantMap api = settings->translationApi();
     const QString apiKey = api.value(QStringLiteral("apiKey")).toString();
-    if (provider.startsWith(QStringLiteral("api:")) && api.isEmpty()) {
+    if (provider.startsWith(QStringLiteral("api:")) && api.isEmpty() && m_baseOverride.isEmpty() &&
+        !Plugins::instance()->translatePluginFor(from, to)) {
         deliver(QStringList(trimmed.size(), QString()),
                 tr("The AI API chosen for translation no longer exists (Settings)."));
         return;
     }
-    const bool needsKey = !api.isEmpty();
+    // An installed translate add-on is tried first, so a missing built-in
+    // API key must not block it; the key only matters for the fallback.
+    const bool hasAddon = m_baseOverride.isEmpty() && Plugins::instance()->translatePluginFor(from, to) != nullptr;
+    const bool needsKey = !api.isEmpty() && !hasAddon;
     if (needsKey && apiKey.isEmpty()) {
         deliver(QStringList(trimmed.size(), QString()), tr("This translation provider needs an API key (Settings)."));
         return;
@@ -245,9 +249,11 @@ void TranslationService::translateMany(const QStringList &texts, const QString &
     for (int i = 0; i < trimmed.size(); ++i) {
         if (trimmed[i].isEmpty())
             continue;
-        const QString key = cacheKey(provider, from, to, trimmed[i]);
-        if (const auto it = m_cache.constFind(key); it != m_cache.cend()) {
-            results[i] = *it;
+        // Already-shown translations count, whichever provider or add-on
+        // made them, so a repeated line never costs a second request.
+        const QString cached = cachedTranslation(trimmed[i], from, to);
+        if (!cached.isEmpty()) {
+            results[i] = cached;
         } else {
             missing << trimmed[i];
             missingAt << i;
@@ -342,6 +348,68 @@ void TranslationService::completeJob(Job job, const QStringList &results, const 
 }
 
 void TranslationService::dispatch(Job job)
+{
+    // An installed translate add-on goes first (issue #98): provider fixes
+    // then ship as an add-on update, not a LangPlayer release. The built-in
+    // providers below stay as the fallback for now, so translation keeps
+    // working with no add-on installed. Tests point the built-ins at a
+    // local server (base override), so they never reach an add-on.
+    if (m_baseOverride.isEmpty()) {
+        if (const Plugins::Plugin *addon = Plugins::instance()->translatePluginFor(job.from, job.to)) {
+            dispatchViaAddon(std::move(job), addon->id);
+            return;
+        }
+    }
+    dispatchBuiltin(std::move(job));
+}
+
+void TranslationService::dispatchViaAddon(Job job, const QString &addonId)
+{
+    struct State {
+        Job job;
+        QStringList results;
+        qsizetype at = 0;
+    };
+    auto state = std::make_shared<State>();
+    state->results = QStringList(job.texts.size());
+    state->job = std::move(job);
+    // One line at a time: the contract is a single word or line per run,
+    // and lookahead batches must not spawn a process per line at once.
+    auto step = std::make_shared<std::function<void()>>();
+    *step = [this, state, step, addonId]() {
+        if (state->at >= state->job.texts.size()) {
+            completeJob(std::move(state->job), state->results, QString());
+            return;
+        }
+        const Plugins::Plugin *found = Plugins::instance()->translatePluginFor(state->job.from, state->job.to);
+        if (!found || found->id != addonId) {
+            // Removed or switched off mid-batch: built-ins take the job.
+            dispatchBuiltin(std::move(state->job));
+            return;
+        }
+        const Plugins::Plugin plugin = *found;
+        const qsizetype at = state->at;
+        Plugins::instance()->translate(
+            plugin, state->job.texts[at], state->job.from, state->job.to,
+            [this, state, step, at, addonId](const QString &translated, const QString &error) {
+                if (!error.isEmpty() || translated.isEmpty()) {
+                    // Plain fallback, no error shown: lines already done
+                    // stay cached, the built-in providers redo the job.
+                    dispatchBuiltin(std::move(state->job));
+                    return;
+                }
+                state->results[at] = translated;
+                finishTranslation(
+                    cacheKey(QStringLiteral("addon:") + addonId, state->job.from, state->job.to, state->job.texts[at]),
+                    translated);
+                state->at = at + 1;
+                (*step)();
+            });
+    };
+    (*step)();
+}
+
+void TranslationService::dispatchBuiltin(Job job)
 {
     AppSettings *settings = AppSettings::instance();
     const QString provider = settings->translationProvider();
@@ -494,7 +562,13 @@ void TranslationService::dispatch(Job job)
             return;
         }
         if (reply->error() != QNetworkReply::NoError) {
-            completeJob(std::move(job), QStringList(job.texts.size(), QString()), replyError(reply, doc));
+            // Plain words, whatever the service said: the offline
+            // dictionary and already-shown translations keep working, and
+            // a translation add-on can be installed without an app update.
+            Q_UNUSED(doc);
+            completeJob(std::move(job), QStringList(job.texts.size(), QString()),
+                        tr("Could not translate. Check your internet, or install a translation "
+                           "add-on in Settings → Add-ons."));
             return;
         }
         QStringList results = parse(doc);
@@ -507,7 +581,8 @@ void TranslationService::dispatch(Job job)
         }
         if (!any) {
             completeJob(std::move(job), QStringList(job.texts.size(), QString()),
-                        tr("The translation service returned nothing."));
+                        tr("Could not translate. Check your internet, or install a translation "
+                           "add-on in Settings → Add-ons."));
             return;
         }
         completeJob(std::move(job), results, QString());

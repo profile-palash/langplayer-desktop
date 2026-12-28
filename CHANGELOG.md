@@ -12,6 +12,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Settings → Add-ons under **Voices**. When a downloaded voice is installed
   for your study language it speaks first; if it cannot speak, LangPlayer
   falls back to a built-in voice.
+- Translation add-ons: Settings → Add-ons now has a **Translation** group.
+  When a translation add-on is installed, LangPlayer uses it first to
+  translate words and subtitle lines, so it can be fixed or updated without
+  a LangPlayer update; if it cannot translate, the built-in translator is
+  used instead. The online translation add-on sends the word or line online
+  to translate it. Offline dictionary packs and translations already shown
+  keep working with no add-on installed.
 
 ## [0.1.9] - 2026-12-27
 

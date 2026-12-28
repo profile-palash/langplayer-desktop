@@ -69,7 +69,7 @@ flowchart LR
 | `src/googleauth.*` | Shared Google OAuth session (email + Drive `appDataFolder`) |
 | `src/backup.*` | Scheduled Drive backups of the database, settings and prompt |
 | `src/learning.*` | Practice: Match Game, Context Recall, Word List and Stats over saved words |
-| `src/plugins.*` | Source/speech add-ons: registry, install, update, running a plugin per link |
+| `src/plugins.*` | Source/voice/translate/speech add-ons: registry, install, update, running a plugin per link, word, or line |
 | `src/dictionarypacks.*` | Offline dictionary packs (data only): install, update, lookup |
 | `src/asr.*` | Speech add-on driver: model download, chunked local subtitle generation |
 | `src/opensubtitles.*` | OpenSubtitles search and download |
@@ -207,9 +207,14 @@ wrapping stay correct in every script.
 
 ## Translation and the dictionary
 
-`TranslationService` translates single lines with the provider chosen in Settings (Google's free
-endpoint, MyMemory, DeepL, Gemini, or any OpenAI-compatible API). Results are cached in memory and in
-`translations.json` (the 4,000 most recent, saved at most every two seconds with `QSaveFile`).
+`TranslationService` translates single lines through an installed translate add-on first (plugin
+type `translate`, issue #98; one word or line per run, see [PLUGINS.md](PLUGINS.md)), so a
+provider change ships as an add-on update. The provider chosen in Settings (Google's free
+endpoint, MyMemory, DeepL, Gemini, or any OpenAI-compatible API) remains as the fallback for now
+when no add-on is installed or it fails, until it can move out without breaking users who have no
+add-on. Results are cached in memory and in `translations.json` (the 4,000 most recent, saved at
+most every two seconds with `QSaveFile`); a cached translation stays usable offline and when
+saving a word, whichever provider or add-on made it.
 
 `WordLookup` fills the dictionary card: a translation of the word, plus definitions from a
 downloaded offline pack when one has the word, otherwise dictionaryapi.dev for English and the
@@ -284,9 +289,10 @@ words, saved words/Practice, watch history, Settings, Drive backup, Qt system
 text-to-speech voices, and the add-on registry machinery are main. Video-source
 plugins (sites change often; their tools update weekly), speech-to-text
 (Whisper), natural speak voices (Piper — only Qt system voices are in main),
-and offline dictionary packs are add-ons. Online translation/dictionary/AI
-services are the highest break risk, which is why translation as a plugin type
-is under discussion rather than growing inside main.
+offline dictionary packs, and translation providers (the `translate` plugin
+type, issue #98; built-in providers remain only as a fallback for now) are
+add-ons. Online dictionary/AI services are the same break risk and follow
+the same rule rather than growing inside main.
 
 ## Design decisions
 

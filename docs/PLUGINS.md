@@ -1,11 +1,12 @@
 # Building a LangPlayer plugin
 
-A source plugin teaches LangPlayer to open links from one website, and a
-voice plugin speaks words in one or more languages. LangPlayer core stays
-stable; when a site or a voice changes, only its plugin needs an update —
-users install/update the plugin without waiting for a LangPlayer release.
-This guide covers source plugins first, then voice add-ons, dictionary
-packs and the speech add-on below.
+A source plugin teaches LangPlayer to open links from one website, a voice
+plugin speaks words in one or more languages, and a translate plugin
+translates a word or a subtitle line. LangPlayer core stays stable; when a
+site, a voice, or a translation provider changes, only its plugin needs an
+update — users install/update the plugin without waiting for a LangPlayer
+release. This guide covers source plugins first, then voice and translate
+add-ons, dictionary packs and the speech add-on below.
 
 That is the architecture rule for all of LangPlayer (issue #96, and
 [ARCHITECTURE.md](ARCHITECTURE.md#stable-core-in-main-fast-changing-in-add-ons)):
@@ -80,7 +81,7 @@ should simply retry the preparation. Your setup output is not shown to
 the user, so keep tool names and other internals out of anything you
 would not want on screen anyway. Plugins that do not know the `setup`
 action should answer with the error object above; LangPlayer treats that
-the same as any other setup failure. Voice plugins get the same setup run
+the same as any other setup failure. Voice and translate plugins get the same setup run
 (see below); the speech add-on has no setup step.
 
 ## Contract rules
@@ -105,8 +106,9 @@ the same as any other setup failure. Voice plugins get the same setup run
   stderr). Aim to answer far sooner: the long limit only covers a plugin
   that needs several attempts, or a first use that retries setup.
 - Your plugin only ever receives the link the user opened (a voice plugin
-  only the word to speak and its language). It never receives the user's
-  library, saved words, or account data.
+  only the word to speak and its language; a translate plugin only the word
+  or line to translate and its source/target languages). It never receives
+  the user's library, saved words, or account data.
 
 ## Package layout
 
@@ -142,14 +144,17 @@ my-plugin/
 - `apiVersion`: the contract version. LangPlayer refuses plugins built for a
   different API version.
 - `hosts`: exact hosts, or `*.example.com` for subdomains (not the bare
-  domain — list both if you want both). Voice and speech add-ons use
-  `"hosts": []`.
+  domain — list both if you want both). Voice, translate and speech add-ons
+  use `"hosts": []`.
 - `type`: omit it (or use `"source"`) for a source plugin, `"voice"` for a
-  voice add-on, `"speech"` for the speech add-on.
-- `languages`: voice add-ons only — the language codes the voice can speak,
-  e.g. `["en", "es"]`. Base codes are compared, so `"en"` also covers
-  `en-US` words. Omit it (or use `["*"]`) to claim every language; a voice
-  naming the word's language is preferred over a claim-everything voice.
+  voice add-on, `"translate"` for a translate add-on, `"speech"` for the
+  speech add-on.
+- `languages`: voice and translate add-ons — for a voice, the language codes
+  it can speak, e.g. `["en", "es"]`; for a translator, the codes it can
+  translate between (both the source and the target must be named). Base
+  codes are compared, so `"en"` also covers `en-US`. Omit it (or use
+  `["*"]`) to claim every language; an add-on naming the language(s) is
+  preferred over a claim-everything one.
 - `entry.type`: `python` (system Python 3), `node` (system Node), or
   `executable` (a program file in the package, run directly). `entry.file`
   must be a path inside the package. LangPlayer bundles no interpreter; if
@@ -266,8 +271,9 @@ The same `latest.json` shape is used for a first install from the community
 registry: the registry entry's `latestUrl` points at it. Dictionary packs use
 the single-`downloadUrl` form and must publish `sha256`.
 
-A voice add-on's registry entry is a normal plugin entry with its type and
-languages named, so Settings can list it under **Voices**:
+A voice or translate add-on's registry entry is a normal plugin entry with
+its type and languages named, so Settings can list it under **Voices** or
+**Translation** (a translate entry uses `"type": "translate"`):
 
 ```json
 {
@@ -296,8 +302,11 @@ users to only install plugins from people they trust. As an author:
   no phoning home except the requests needed to resolve the user's link.
 - **Cookies/login**: only with the `cookies` permission declared, and only
   cookies the user gives you themselves. Never read browser cookie stores.
-- **Least data**: you receive one link (or, for a voice, one word and its
-  language). Do not collect or send user data.
+- **Least data**: you receive one link (for a voice, one word and its
+  language; for a translator, one word or line and its languages). An
+  online translator necessarily sends that word or line to its provider —
+  say so plainly in your registry `help` text. Do not collect or send any
+  other user data.
 - LangPlayer strips secret-looking environment variables before running your
   plugin and runs it in its own folder with a timeout — do not rely on
   environment secrets or on writing outside your plugin folder (use a cache
@@ -386,6 +395,82 @@ voice needs, from the official download links named in your repository,
 checksum-verified, into your own plugin folder — never bundled in
 LangPlayer itself. No daemons (speak and exit — an idle voice must use no
 memory), and no phoning home.
+
+## Translate add-ons
+
+A translate add-on translates a clicked word and subtitle lines. Online
+translation providers change behaviour, limits, terms and endpoints without
+notice, so their code lives in the add-on, not in LangPlayer: a provider fix
+ships as an add-on update, with no LangPlayer release. When an enabled
+translate plugin covers the language pair, LangPlayer asks it **first**, one
+word or line per run. If it fails, crashes, answers without `ok`/text, or
+takes longer than **30 seconds**, LangPlayer falls back to its built-in
+providers for now, so translation keeps working with no add-on installed;
+the offline dictionary packs and translations already shown keep working
+either way, and with no provider reachable the user sees one plain message.
+Your error message is not shown, so keep diagnostics on stderr.
+
+Manifest: `"type": "translate"`, `"hosts": []`, and the languages you can
+translate between (omit `languages`, or use `["*"]`, for every language):
+
+```json
+{
+  "id": "org.example.translate",
+  "name": "Example Translator",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "author": "Your name",
+  "type": "translate",
+  "hosts": [],
+  "entry": { "type": "python", "file": "main.py" },
+  "permissions": ["network"],
+  "updateUrl": "https://example.com/translate/latest.json"
+}
+```
+
+For each word or line, LangPlayer runs your entry file and sends one JSON
+request on stdin. `source` and `target` are language codes as LangPlayer
+uses them (`en`, `bn`, `pt-BR`, …):
+
+```json
+{ "action": "translate", "text": "Hello, how are you?", "source": "en", "target": "bn" }
+```
+
+Print one JSON object on stdout and exit:
+
+```json
+{ "ok": true, "text": "…" }
+```
+
+On failure, print the usual error object instead (still exit normally) and
+LangPlayer falls back:
+
+```json
+{ "error": "translate", "message": "Translation is not available right now." }
+```
+
+Never return a provider's warning or quota text as if it were the
+translation — treat it as a failure. Right after install or update,
+LangPlayer also sends `{ "action": "setup" }` with the same five-minute
+budget as source plugins; an add-on with nothing to prepare may answer
+`{ "ok": true }` at once. Setup failure is not fatal.
+
+Test the contract directly, then package and install it like a source
+plugin (above), click a word, and watch a subtitle line translate:
+
+```sh
+echo '{"action":"translate","text":"hello","source":"en","target":"es"}' | python3 main.py
+echo '{"action":"setup"}' | python3 main.py
+```
+
+An online translate add-on sends the word or line to its provider over
+HTTPS, with a timeout, and nothing else; say that in your registry `help`
+text so users can choose. An offline translate add-on downloads only the
+language pair the user needs, shows the size before downloading, and works
+offline after that. The security rules above apply: no daemons (translate
+and exit — an idle add-on must use no memory), and no phoning home beyond
+the translation request itself. The official online add-on lives in its own
+repository: `langplayer-plugin-translate`.
 
 ## Dictionary packs (data only)
 
