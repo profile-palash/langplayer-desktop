@@ -25,6 +25,12 @@ mpv_root="${MPV_ROOT:-$work/libmpv}"
 bash "$root/packaging/windows/fetch-libmpv-lgpl.sh" "$mpv_root"
 export MPV_ROOT="$mpv_root"
 
+# Bundled Python for add-ons (issue #113): every official add-on is a
+# Python entry point and a normal Windows PC has no Python. Always fetch
+# and SHA-256-verify the pinned official embeddable package, like libmpv.
+python_root="$work/python"
+bash "$root/packaging/windows/fetch-python-embed.sh" "$python_root"
+
 cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF \
   -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="${LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET:-OFF}" \
   -DMPV_ROOT="$mpv_root"
@@ -124,6 +130,13 @@ done
 # that unused GPL/FFmpeg stack from the completed bundle; playback uses the
 # self-contained LGPL libmpv-2.dll copied above.
 bash "$root/packaging/windows/prune-gpl-media.sh" "$dist"
+
+# Bundled Python goes in after the ldd walk and pruning, so the walk can
+# never treat python/*.exe|dll as seeds and drag MSYS2 DLLs in behind
+# them. The plugin runner prefers python/python.exe beside the exe.
+mkdir -p "$dist/python"
+cp -R "$python_root/." "$dist/python/"
+test -f "$dist/python/python.exe"
 
 cp "$root/LICENSE" "$dist/LICENSE.txt"
 cp "$root/THIRD-PARTY-NOTICES.txt" "$root/EULA.md" "$dist/"

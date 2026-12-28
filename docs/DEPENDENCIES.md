@@ -16,6 +16,7 @@ Last reviewed: 2026-12-28 (issue #99).
 | Linux AppImage | mpv v0.40.0 / FFmpeg n7.1.1, built by us, LGPL only (`-Dgpl=false`, `--disable-gpl --disable-nonfree`) | `packaging/linux/build-libmpv-lgpl.sh` | exact commits `e48ac7ce…` (mpv) and `db69d06e…` (FFmpeg); build fails if a tag moves |
 | Windows zip/installer/MSIX | mpv v0.42.0 official LGPL build (FFmpeg inside it, libcurl network backend, TLS verify on by default) | `packaging/windows/fetch-libmpv-lgpl.sh` | `libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip`, SHA-256 `8e5f7743…`, verified every run; embedded FFmpeg config asserted free of `--enable-gpl`/x264/x265/dvdnav |
 | macOS universal dmg | mpv 0.36 / FFmpeg 6 (2023), media-kit universal build — **known stale, kept for now** (see below) | `packaging/macos/fetch-libmpv.sh` | `libmpv-libs_v0.7.3_macos-universal-video-full.tar.gz`, SHA-256 `f570695d…`, plus per-header SHA-256 |
+| Windows zip/installer/MSIX | Python 3.13.17 official embeddable runtime for add-ons (issue #113) | `packaging/windows/fetch-python-embed.sh` | `python-3.13.17-embed-amd64.zip` from python.org, SHA-256 `9e35319b…`, verified every run; ~11 MB zip / ~22 MB extracted in `python/` beside the exe |
 | Linux .deb/.rpm/pacman | the distribution's own Qt/libmpv, by design | `packaging/linux/build-linux-packages.sh` | distro release pinned (`debian:trixie`, `fedora:42`); Arch is rolling on purpose (below) |
 
 ### Windows size note

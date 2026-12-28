@@ -178,6 +178,15 @@ jobs:
       # package is GPL and must not be what CI links either.
       - name: Fetch LGPL libmpv
         run: bash packaging/windows/fetch-libmpv-lgpl.sh
+      # Bundled Python for add-ons (issue #113): fetch the pinned official
+      # embeddable package and prove the shipped python.exe runs an
+      # add-on entry point, so a Windows PC without Python still works.
+      - name: Fetch bundled Python and run an add-on entry
+        run: |
+          bash packaging/windows/fetch-python-embed.sh
+          ./build-windows/python/python.exe --version
+          printf 'import json,sys; json.load(sys.stdin); print(json.dumps({"ok": True}))' > "$RUNNER_TEMP/addon-entry.py"
+          echo '{"action":"setup"}' | ./build-windows/python/python.exe "$RUNNER_TEMP/addon-entry.py" | grep -q '"ok": true'
       - name: Build
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \

@@ -430,7 +430,17 @@ void Plugins::runPlugin(const Plugin &plugin, const QJsonObject &request, int ti
     QStringList args;
     const QString entry = QDir::toNativeSeparators(QDir(plugin.dir).filePath(plugin.entryFile));
     if (plugin.entryType == u"python") {
-        program = QStandardPaths::findExecutable(QStringLiteral("python3"));
+        // Windows builds bundle the official Python embeddable runtime in
+        // python/ beside the exe (issue #113): a normal Windows PC has no
+        // Python, and an add-on cannot download it -- it needs Python just
+        // to start. Prefer the bundled, tested version over whatever the
+        // system happens to have.
+        const QString bundled =
+            QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("python/python.exe"));
+        if (QFileInfo::exists(bundled))
+            program = bundled;
+        if (program.isEmpty())
+            program = QStandardPaths::findExecutable(QStringLiteral("python3"));
         if (program.isEmpty())
             program = QStandardPaths::findExecutable(QStringLiteral("python"));
         if (program.isEmpty())

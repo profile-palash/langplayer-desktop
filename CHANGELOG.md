@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: add-ons now work on a PC with no Python installed. LangPlayer
+  bundles the official Python runtime for add-ons, so installing the
+  YouTube add-on no longer says Python is not installed. The Windows
+  download grows by about 11 MB.
+
 ## [0.1.10] - 2026-12-28
 
 ### Changed

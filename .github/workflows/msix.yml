@@ -64,6 +64,16 @@ jobs:
           if (-not $proc.WaitForExit(60000)) { $proc.Kill(); throw 'langplayer.exe did not exit' }
           if ($proc.ExitCode -ne 0) { throw "langplayer.exe exited with $($proc.ExitCode)" }
           if (-not (Test-Path $shot) -or (Get-Item $shot).Length -eq 0) { throw 'no screenshot: app did not draw its window' }
+          # Bundled Python (issue #113): the packaged python.exe must run
+          # an add-on entry point on a PC with no Python installed.
+          $py = 'build-windows\LangPlayer\python\python.exe'
+          if (-not (Test-Path $py)) { throw 'bundled python/python.exe missing from package' }
+          & $py --version
+          $entry = Join-Path $env:RUNNER_TEMP 'addon-entry.py'
+          Set-Content -Path $entry -Value 'import json,sys; json.load(sys.stdin); print(json.dumps({"ok": True}))'
+          $out = '{"action":"setup"}' | & $py $entry
+          if ($out -notmatch '"ok": true') { throw "bundled Python add-on entry failed: $out" }
+          Write-Host 'Bundled Python ran an add-on entry point'
       - name: Generate tile assets
         shell: pwsh
         run: |
