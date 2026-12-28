@@ -45,10 +45,12 @@
   built-in voice as fallback.
 - **Separate subtitle and translation menus.** Clean icon buttons on the controls open
   separate menus, each with a search box for long language lists.
-- **Touchpad gestures.** Tap the video to repeat the subtitle, double tap or
-  two-finger tap to pause, swipe for the previous/next subtitle, scroll for
-  volume and seeking, pinch for fullscreen. On by default; Settings → Video
-  turns them off.
+- **Touchpad gestures.** Tap the video to pause or resume, two-finger tap to
+  repeat the subtitle, swipe for the previous/next subtitle, scroll for
+  volume and seeking, pinch or double tap for fullscreen. On by default;
+  Settings → Video turns them off. With the mouse, drag left or right for
+  the previous/next subtitle; click pauses or resumes and double click
+  toggles fullscreen.
 - **Three layouts.** *Clean* (video and subtitle), *Study* (plus the transcript) and *Cinema* (the
   video edge to edge, subtitles on the picture). <kbd>L</kbd> switches between them.
 

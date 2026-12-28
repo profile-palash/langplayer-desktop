@@ -59,12 +59,16 @@ Item {
     }
 
     // Touchpad gestures on the video (Settings → Video, on by default):
-    // tap repeats the subtitle, double tap and two-finger tap (right click)
-    // pause/resume, swipe left/right goes to the previous/next subtitle,
-    // two-finger scroll changes volume (up/down) and seeks (left/right),
-    // pinch enters/exits fullscreen. With gestures off, click pauses and
-    // double click toggles fullscreen, as before. This area sits under the
-    // subtitle words and the control bar, so word clicks and buttons win.
+    // tap pauses/resumes, two-finger tap (right button from the touchpad)
+    // repeats the subtitle, double tap toggles fullscreen, and swipe
+    // left/right goes to the previous/next subtitle. Two-finger scroll
+    // changes volume (up/down) and seeks (left/right); pinch enters/exits
+    // fullscreen. Mouse drag left/right also goes to the previous/next
+    // subtitle; otherwise the mouse just clicks to pause/resume and double
+    // clicks for fullscreen, and mouse right click and wheel do nothing
+    // here. With gestures off, a touchpad tap also just
+    // pauses/resumes. This area sits under the subtitle words and the
+    // control bar, so word clicks and buttons win.
     Item {
         id: gestureArea
         objectName: "gestureArea"
@@ -95,33 +99,38 @@ Item {
             cursorShape: stage.controlsShown ? Qt.ArrowCursor : Qt.BlankCursor
             onPointChanged: stage.poke()
         }
+        // Mouse: classic click pause/resume, double click fullscreen.
         TapHandler {
+            acceptedDevices: PointerDevice.Mouse
+            acceptedButtons: Qt.LeftButton
+            onPressedChanged: if (pressed) stage.forceActiveFocus()
+            onTapped: {
+                stage.poke()
+                gestureArea.togglePauseOsd()
+            }
+            onDoubleTapped: stage.toggleFullscreenRequested()
+        }
+        // Touchpad (and touchscreen): tap pause/resume, two-finger tap
+        // repeat, double tap fullscreen.
+        TapHandler {
+            acceptedDevices: PointerDevice.TouchPad | PointerDevice.TouchScreen
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onPressedChanged: if (pressed) stage.forceActiveFocus()
-            onTapped: (eventPoint, button) => {
-                stage.poke()
-                if (!Settings.touchpadGestures && button === Qt.LeftButton)
-                    gestureArea.togglePauseOsd()
-            }
+            onTapped: stage.poke()
             onSingleTapped: (eventPoint, button) => {
-                if (!Settings.touchpadGestures)
-                    return
-                if (button === Qt.RightButton)
-                    gestureArea.togglePauseOsd()
-                else
+                if (Settings.touchpadGestures && button === Qt.RightButton)
                     gestureArea.repeatOsd()
+                else if (button === Qt.LeftButton)
+                    gestureArea.togglePauseOsd()
             }
             onDoubleTapped: (eventPoint, button) => {
-                if (button !== Qt.LeftButton)
-                    return
-                if (Settings.touchpadGestures)
-                    gestureArea.togglePauseOsd()
-                else
+                if (button === Qt.LeftButton)
                     stage.toggleFullscreenRequested()
             }
         }
         DragHandler {
             target: null
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.TouchScreen
             enabled: Settings.touchpadGestures
             xAxis.enabled: true
             yAxis.enabled: false
@@ -134,6 +143,7 @@ Item {
             }
         }
         WheelHandler {
+            acceptedDevices: PointerDevice.TouchPad
             enabled: Settings.touchpadGestures
             orientation: Qt.Horizontal | Qt.Vertical
             onWheel: event => {

@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Touchpad gestures changed: tap pauses or resumes, two-finger tap repeats
+  the subtitle, and swipe left/right goes to the previous/next subtitle.
+  Double tap toggles fullscreen. Mouse drag left/right also goes to the
+  previous/next subtitle; mouse click still pauses or resumes and double
+  click toggles fullscreen.
+
 ## [0.1.10] - 2026-12-28
 
 ### Changed
