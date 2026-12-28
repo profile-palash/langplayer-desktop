@@ -15,11 +15,34 @@ version="$(sed -n '/^project(langplayer/,/)/s/.*VERSION \([0-9.]*\).*/\1/p' "$ro
 export QMAKE="${QMAKE:-$(command -v qmake6 || command -v qmake)}"
 
 mkdir -p "$tools"
-fetch() {
-  [ -x "$tools/$1" ] || { curl -fsSL -o "$tools/$1" "$2" && chmod +x "$tools/$1"; }
+# Pinned exact releases + SHA-256 (docs/DEPENDENCIES.md). Never the moving
+# "continuous" builds: the same source must package with the same tools.
+# The hash is verified on every run, including for a cached copy; a cached
+# file that does not match is downloaded again and verified again.
+check_sha256() { # file expected
+  local actual
+  actual="$(sha256sum "$1" | cut -d' ' -f1)"
+  [ "$actual" = "$2" ]
 }
-fetch linuxdeploy "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
-fetch linuxdeploy-plugin-qt "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage"
+fetch() { # name url sha256
+  if [ -x "$tools/$1" ] && check_sha256 "$tools/$1" "$3"; then
+    return 0
+  fi
+  curl -fsSL -o "$tools/$1.tmp" "$2"
+  if ! check_sha256 "$tools/$1.tmp" "$3"; then
+    echo "error: SHA-256 mismatch for $1 (expected $3)" >&2
+    rm -f "$tools/$1.tmp"
+    exit 1
+  fi
+  mv "$tools/$1.tmp" "$tools/$1"
+  chmod +x "$tools/$1"
+}
+fetch linuxdeploy \
+  "https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage" \
+  c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
+fetch linuxdeploy-plugin-qt \
+  "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-x86_64.AppImage" \
+  15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724
 
 media_prefix="$work/lgpl-media"
 bash "$root/packaging/linux/build-libmpv-lgpl.sh" "$media_prefix"

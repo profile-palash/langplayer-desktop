@@ -288,6 +288,9 @@ and offline dictionary packs are add-ons. Online translation/dictionary/AI
 services are the highest break risk, which is why translation as a plugin type
 is under discussion rather than growing inside main.
 
+Pinned versions of the playback libraries and build tools, and how often
+they are reviewed, are recorded in [DEPENDENCIES.md](DEPENDENCIES.md).
+
 ## Design decisions
 
 **Why Qt Quick and C++?** mpv's render API is C, and the hard parts (rendering, threading, streaming)

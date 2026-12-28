@@ -7,6 +7,10 @@ Closed-source releases must not ship GPL libmpv/FFmpeg builds and must not
 include x264, x265, or other GPL-only components. Playback does not need them.
 libass - ISC. libplacebo, harfbuzz, freetype (FTL option), fribidi,
 fontconfig, dav1d, opus - respective permissive/LGPL licences.
+The Windows libmpv build (official mpv LGPL release) also statically
+includes libcurl, libbluray, libaom, SVT-AV1, libvpx, libjxl, LAME and
+other libraries under their permissive/LGPL licences; its LICENSE.LGPL
+ships in the mpv release archive (docs/DEPENDENCIES.md).
 zlib - zlib licence. SQLite - public domain. OpenSSL - Apache-2.0 if bundled.
 ICU - Unicode licence if bundled. Material Symbols icons - Apache-2.0.
 Dictionary packs and plugins keep their own licences and attribution.

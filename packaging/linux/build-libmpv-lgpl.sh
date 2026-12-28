@@ -5,8 +5,13 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$root/build-appimage/lgpl-media-src"
 prefix="${1:-$root/build-appimage/lgpl-media}"
-ffmpeg_tag="${FFMPEG_TAG:-n7.1.1}"
-mpv_tag="${MPV_TAG:-v0.40.0}"
+# Pinned exact commits (docs/DEPENDENCIES.md). Tags are kept for reading;
+# the build fails if a tag ever points at a different commit. No environment
+# override: updating playback libraries is a deliberate, reviewed change.
+ffmpeg_tag=n7.1.1
+ffmpeg_commit=db69d06eeeab4f46da15030a80d539efb4503ca8
+mpv_tag=v0.40.0
+mpv_commit=e48ac7ce08462f5e33af6ef9deeac6fa87eef01e
 jobs="${JOBS:-$(nproc)}"
 
 for tool in git make meson ninja pkg-config nasm; do
@@ -15,8 +20,17 @@ done
 
 rm -rf "$work"
 mkdir -p "$work"
-git clone --depth 1 --branch "$ffmpeg_tag" https://github.com/FFmpeg/FFmpeg.git "$work/ffmpeg"
-git clone --depth 1 --branch "$mpv_tag" https://github.com/mpv-player/mpv.git "$work/mpv"
+clone_pinned() { # url tag commit dir
+  git clone --depth 1 --branch "$2" "$1" "$4"
+  local head
+  head="$(git -C "$4" rev-parse HEAD)"
+  if [ "$head" != "$3" ]; then
+    echo "error: $2 resolved to $head, expected pinned commit $3" >&2
+    exit 1
+  fi
+}
+clone_pinned https://github.com/FFmpeg/FFmpeg.git "$ffmpeg_tag" "$ffmpeg_commit" "$work/ffmpeg"
+clone_pinned https://github.com/mpv-player/mpv.git "$mpv_tag" "$mpv_commit" "$work/mpv"
 
 (
   cd "$work/ffmpeg"
