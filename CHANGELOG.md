@@ -20,6 +20,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Settings → Add-ons under **Voices**. When a downloaded voice is installed
   for your study language it speaks first; if it cannot speak, LangPlayer
   falls back to a built-in voice.
+- Offline translation and Context AI are separate add-ons too: offline
+  translation downloads only the languages you need and then works without
+  internet; Context AI explains a word in its line using an AI service you
+  choose, and that add-on receives the API key you selected for it.
 - Translation add-ons: Settings → Add-ons now has a **Translation** group.
   When a translation add-on is installed, LangPlayer uses it first to
   translate words and subtitle lines, so it can be fixed or updated without

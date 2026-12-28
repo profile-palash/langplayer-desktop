@@ -211,6 +211,7 @@ jobs:
     runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/')
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
@@ -226,11 +227,20 @@ jobs:
               exit 1
             fi
           done
+      - name: Release notes and checksums
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 tools/release_preflight.py --version "${TAG#v}" --notes-out release-notes.md
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          python3 tools/release_preflight.py --dist dist
+          ls -lh dist/
       - name: Publish desktop release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           draft: false
-          generate_release_notes: true
+          body_path: release-notes.md
           files: dist/*
       - name: Publish matching release to public homepage repo
         env:
@@ -240,14 +250,14 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${GH_TOKEN}" ]; then
-            echo "HOMEPAGE_RELEASE_TOKEN is not set; skipping mirror to $TARGET_REPO"
-            exit 0
+            echo "HOMEPAGE_RELEASE_TOKEN is not set" >&2
+            exit 1
           fi
           if gh release view "$TAG" --repo "$TARGET_REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --repo "$TARGET_REPO" --clobber
-            gh release edit "$TAG" --repo "$TARGET_REPO" --draft=false --latest
+            gh release edit "$TAG" --repo "$TARGET_REPO" --draft=false --latest --notes-file release-notes.md
           else
-            gh release create "$TAG" dist/*               --repo "$TARGET_REPO"               --title "$TAG"               --generate-notes               --latest
+            gh release create "$TAG" dist/*               --repo "$TARGET_REPO"               --title "$TAG"               --notes-file release-notes.md               --latest
           fi
 
       # Keep the homepage download buttons pointed at the latest release files.
@@ -262,8 +272,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${GH_TOKEN}" ]; then
-            echo "HOMEPAGE_RELEASE_TOKEN is not set; skipping homepage download data"
-            exit 0
+            echo "HOMEPAGE_RELEASE_TOKEN is not set" >&2
+            exit 1
           fi
           latest="$(gh api "repos/$TARGET_REPO/releases/latest" --jq .tag_name)"
           gh release view "$latest" --repo "$TARGET_REPO" \

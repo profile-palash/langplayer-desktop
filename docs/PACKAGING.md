@@ -129,8 +129,8 @@ bash packaging/windows/deploy.sh
 
 It builds a release, runs `windeployqt6` to copy Qt and the QML modules next to `langplayer.exe`,
 fetches the pinned LGPL libmpv from
-[media-kit/libmpv-win32-video-build](https://github.com/media-kit/libmpv-win32-video-build)
-(mpv 0.36, FFmpeg 6, `-Dgpl=false`, `--disable-gpl --disable-nonfree`; checksum-verified by
+the official mpv LGPL build
+(mpv 0.42, `-Dgpl=false`; checksum-verified by
 `packaging/windows/fetch-libmpv-lgpl.sh`) instead of the MSYS2 mpv package, whose
 libmpv/FFmpeg are GPL with x264/x265. The single self-contained `libmpv-2.dll` is copied
 next to the exe first, then every other DLL the program needs (MinGW runtime, ICU, …) is

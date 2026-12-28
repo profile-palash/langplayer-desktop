@@ -80,6 +80,7 @@ private:
         QString fileName;
         QString url;
         qint64 bytes = 0;
+        QString sha256;
     };
 
     static const QList<ModelInfo> &catalog();

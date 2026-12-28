@@ -664,6 +664,10 @@ void Plugins::checkUpdate(const QString &id)
         QNetworkRequest downloadRequest{QUrl(download)};
         downloadRequest.setTransferTimeout(60000);
         QNetworkReply *package = nam->get(downloadRequest);
+        connect(package, &QNetworkReply::downloadProgress, package, [package](qint64 got, qint64) {
+            if (got > kMaxPackageBytes)
+                package->abort();
+        });
         connect(package, &QNetworkReply::finished, this, [this, nam, package, plugin, sha] {
             package->deleteLater();
             nam->deleteLater();
@@ -735,7 +739,11 @@ void Plugins::refreshRegistry()
                 {QStringLiteral("languages"),
                  jsonStrings(e.value(QStringLiteral("languages")).toArray()).join(QStringLiteral(", "))},
                 {QStringLiteral("official"), e.value(QStringLiteral("official")).toBool()},
-                {QStringLiteral("latestUrl"), e.value(QStringLiteral("latestUrl")).toString()}});
+                {QStringLiteral("latestUrl"), e.value(QStringLiteral("latestUrl")).toString()},
+                {QStringLiteral("minAppVersion"), e.value(QStringLiteral("minAppVersion")).toString()},
+                {QStringLiteral("compatible"), e.value(QStringLiteral("minAppVersion")).toString().isEmpty() ||
+                                                   !versionNewer(e.value(QStringLiteral("minAppVersion")).toString(),
+                                                                 QCoreApplication::applicationVersion())}});
         }
         m_registryLoaded = true;
         emit changed();
@@ -746,6 +754,12 @@ void Plugins::installFromRegistry(const QString &key)
 {
     if (m_busy)
         return;
+    for (const QVariant &v : m_registry)
+        if (v.toMap().value(QStringLiteral("key")).toString() == key &&
+            !v.toMap().value(QStringLiteral("compatible"), true).toBool()) {
+            setStatus(tr("Update LangPlayer first to use this add-on."));
+            return;
+        }
     QString url;
     for (const QVariant &v : m_registry)
         if (v.toMap().value(QStringLiteral("key")).toString() == key)
@@ -770,6 +784,10 @@ void Plugins::installFromRegistry(const QString &key)
             return;
         }
         QNetworkReply *package = nam->get(QNetworkRequest{QUrl(download)});
+        connect(package, &QNetworkReply::downloadProgress, package, [package](qint64 got, qint64) {
+            if (got > kMaxPackageBytes)
+                package->abort();
+        });
         connect(package, &QNetworkReply::finished, this, [this, nam, package, info] {
             package->deleteLater();
             nam->deleteLater();
