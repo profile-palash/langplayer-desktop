@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-28
+
 ### Changed
 
 - Playback on Windows now uses the current official mpv LGPL build
@@ -343,7 +345,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.10...HEAD
+[0.1.10]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.10
 [0.1.9]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.9
 [0.1.8]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.8
 [0.1.7]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.7
