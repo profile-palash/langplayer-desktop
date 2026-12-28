@@ -994,7 +994,7 @@ Dialog {
             checked: Settings.touchpadGestures
             onToggled: on => Settings.touchpadGestures = on
         }
-        Hint { text: qsTr("Tap repeats the subtitle. Double tap or two-finger tap pauses or resumes. Swipe left or right goes to the previous or next subtitle. Two-finger scroll up or down changes volume, left or right moves 5 seconds. Pinch out for fullscreen, pinch in to leave it. With this off, clicking the video pauses and double clicking toggles fullscreen.") }
+        Hint { text: qsTr("Touchpad only: tap pauses or resumes, two-finger tap repeats the subtitle, swipe left or right goes to the previous or next subtitle, double tap toggles fullscreen. Two-finger scroll up or down changes volume, left or right moves 5 seconds. Pinch out for fullscreen, pinch in to leave it. With the mouse, drag left or right for the previous or next subtitle; click pauses or resumes and double click toggles fullscreen.") }
         OptionSwitch {
             label: qsTr("Read MKV subtitles from the bytes being played")
             checked: Settings.streamEngine

@@ -51,12 +51,12 @@ languages live in Settings: **I am learning** and **My language**.
 Fullscreen (<kbd>F</kbd>, or pinch out on the touchpad) always uses the Cinema layout.
 
 **Touchpad gestures** on the video are on by default; turn them off in
-Settings → Video. Tap repeats the subtitle. Double tap or two-finger tap
-pauses or resumes. Swipe left or right goes to the previous or next
-subtitle. Two-finger scroll up or down changes volume, and left or right
-moves 5 seconds. Pinch out for fullscreen and pinch in to leave it. With
-gestures off, clicking the video pauses and double clicking toggles
-fullscreen.
+Settings → Video. Tap pauses or resumes. Two-finger tap repeats the
+subtitle. Swipe left or right goes to the previous or next subtitle. Double
+tap toggles fullscreen. Two-finger scroll up or down changes volume, and
+left or right moves 5 seconds. Pinch out for fullscreen and pinch in to
+leave it. With the mouse, drag left or right for the previous or next
+subtitle; click pauses or resumes and double click toggles fullscreen.
 
 **Under the video**, in Clean and Study:
 

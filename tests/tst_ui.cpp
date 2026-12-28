@@ -189,13 +189,16 @@ private slots:
         QVERIFY(area);
         const QPoint centre = area->mapToScene(QPointF(area->width() / 2, area->height() / 3)).toPoint();
 
-        // One tap repeats the subtitle.
-        QSignalSpy seeks(m_session, &Session::seekRequested);
+        // Mouse click pauses, and clicking again resumes.
+        QObject *player = m_window->property("player").value<QObject *>();
+        QVERIFY(player);
+        const bool pausedBefore = player->property("paused").toBool();
         QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, centre);
-        QTRY_VERIFY(seeks.count() >= 1);
-        QCOMPARE(m_session->activeIndex(), 0);
+        QTRY_COMPARE(player->property("paused").toBool(), !pausedBefore);
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, centre);
+        QTRY_COMPARE(player->property("paused").toBool(), pausedBefore);
 
-        // Swipe right goes to the next subtitle, swipe left back.
+        // Mouse drag right goes to the next subtitle, drag left back.
         QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, centre);
         for (int i = 1; i <= 6; ++i) {
             QTest::mouseMove(m_window, centre + QPoint(i * 20, 0));
@@ -211,21 +214,19 @@ private slots:
         QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, centre - QPoint(120, 0));
         QTRY_COMPARE(m_session->activeIndex(), 0);
 
-        // Two-finger tap (right click) pauses and resumes; double tap too.
-        QObject *player = m_window->property("player").value<QObject *>();
-        QVERIFY(player);
-        const bool pausedBefore = player->property("paused").toBool();
+        // Mouse right click does not repeat the subtitle.
+        QSignalSpy seeks(m_session, &Session::seekRequested);
         QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre);
-        QTRY_COMPARE(player->property("paused").toBool(), !pausedBefore);
-        QTest::mouseDClick(m_window, Qt::LeftButton, Qt::NoModifier, centre);
-        QTRY_COMPARE(player->property("paused").toBool(), pausedBefore);
+        QTest::qWait(100);
+        QCOMPARE(seeks.count(), 0);
 
-        // Two-finger scroll up raises the volume.
+        // Mouse wheel does not change the volume.
         const double volumeBefore = player->property("volume").toDouble();
         QWheelEvent wheel(QPointF(centre), m_window->mapToGlobal(centre), QPoint(), QPoint(0, 120), Qt::NoButton,
                           Qt::NoModifier, Qt::NoScrollPhase, false);
         QCoreApplication::sendEvent(m_window, &wheel);
-        QTRY_VERIFY(player->property("volume").toDouble() > volumeBefore);
+        QTest::qWait(100);
+        QCOMPARE(player->property("volume").toDouble(), volumeBefore);
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
