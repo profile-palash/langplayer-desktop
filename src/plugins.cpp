@@ -246,8 +246,10 @@ void Plugins::refresh()
         plugin.updateUrl = json.value(QStringLiteral("updateUrl")).toString();
         plugin.dir = dir.filePath();
         plugin.enabled = !disabled.contains(plugin.id);
-        // Source plugins claim hosts; speech and voice add-ons claim none.
-        const bool noHosts = plugin.type == QStringLiteral("speech") || plugin.type == QStringLiteral("voice");
+        // Source plugins claim hosts; speech, voice and translate add-ons
+        // claim none.
+        const bool noHosts = plugin.type == QStringLiteral("speech") || plugin.type == QStringLiteral("voice") ||
+                             plugin.type == QStringLiteral("translate");
         if (!safePluginId(plugin.id) || plugin.name.isEmpty() || (!noHosts && plugin.hosts.isEmpty()) ||
             !safeEntryFile(plugin.entryFile) || json.value(QStringLiteral("apiVersion")).toInt() != kApiVersion)
             continue;
@@ -332,6 +334,40 @@ void Plugins::speak(const Plugin &plugin, const QString &text, const QString &la
             done(true, {});
         else
             done(false, error);
+    });
+}
+
+const Plugins::Plugin *Plugins::translatePluginFor(const QString &source, const QString &target) const
+{
+    const Plugin *anyLanguage = nullptr;
+    for (const Plugin &p : m_plugins) {
+        if (!p.enabled || p.type != QStringLiteral("translate"))
+            continue;
+        const bool claimsAll = p.languages.isEmpty() || p.languages.contains(QStringLiteral("*"));
+        if (!claimsAll && languageMatches(p.languages, source) && languageMatches(p.languages, target))
+            return &p;
+        if (claimsAll && !anyLanguage)
+            anyLanguage = &p;
+    }
+    return anyLanguage;
+}
+
+void Plugins::translate(const Plugin &plugin, const QString &text, const QString &source, const QString &target,
+                        std::function<void(const QString &, const QString &)> done)
+{
+    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("translate")},
+                              {QStringLiteral("text"), text},
+                              {QStringLiteral("source"), source},
+                              {QStringLiteral("target"), target}};
+    runPlugin(plugin, request, kTranslateTimeoutMs, [done](const QJsonObject &json, const QString &error) {
+        // Only an explicit ok with real text counts as a translation;
+        // anything else lets the caller fall back to the built-in
+        // providers, so a broken add-on never blanks a line.
+        const QString translated = json.value(QStringLiteral("text")).toString().trimmed();
+        if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool() && !translated.isEmpty())
+            done(translated, {});
+        else
+            done({}, error.isEmpty() ? Plugins::tr("The translation add-on could not translate that.") : error);
     });
 }
 
@@ -503,7 +539,7 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
     }
     refresh();
     const QString version = manifest.value(QStringLiteral("version")).toString();
-    // Source and voice plugins get a setup run right away, whether this was
+    // Source, voice and translate plugins get a setup run right away, whether this was
     // a first install (registry or file) or an update: installPackage is
     // the one path all three share. The speech add-on speaks a different
     // protocol and has no setup step, so it is done as soon as installed.
@@ -511,7 +547,8 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
         if (installed.id != id)
             continue;
         if (installed.type != QStringLiteral("speech") &&
-            (!installed.hosts.isEmpty() || installed.type == QStringLiteral("voice"))) {
+            (!installed.hosts.isEmpty() || installed.type == QStringLiteral("voice") ||
+             installed.type == QStringLiteral("translate"))) {
             setStatus(tr("Setting up %1…").arg(name), true);
             runSetupAfterInstall(installed, version);
             return true;
@@ -671,8 +708,9 @@ void Plugins::refreshRegistry()
                 {QStringLiteral("help"), e.value(QStringLiteral("help")).toString()},
                 {QStringLiteral("author"), e.value(QStringLiteral("author")).toString()},
                 {QStringLiteral("kind"), e.value(QStringLiteral("kind")).toString(QStringLiteral("plugin"))},
-                // A voice add-on is kind "plugin" with type "voice" (and the
-                // languages it speaks); pass both through for grouping.
+                // A voice or translate add-on is kind "plugin" with type
+                // "voice"/"translate" (and its languages); pass both
+                // through for grouping.
                 {QStringLiteral("type"), e.value(QStringLiteral("type")).toString()},
                 {QStringLiteral("languages"),
                  jsonStrings(e.value(QStringLiteral("languages")).toArray()).join(QStringLiteral(", "))},

@@ -1,6 +1,7 @@
 #include "appsettings.h"
 #include "plugins.h"
 #include "session.h"
+#include "translation.h"
 
 #include <QDir>
 #include <QFile>
@@ -465,6 +466,198 @@ private slots:
         QCOMPARE(entry.value(QStringLiteral("kind")).toString(), QStringLiteral("plugin"));
         QCOMPARE(entry.value(QStringLiteral("type")).toString(), QStringLiteral("voice"));
         QCOMPARE(entry.value(QStringLiteral("languages")).toString(), QStringLiteral("en, es"));
+        qunsetenv("LANGPLAYER_REGISTRY_URL");
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+    // Translate plugins claim no hosts; the one naming both languages wins
+    // over a claim-everything add-on, a disabled one is skipped, and
+    // translate sends exactly
+    // {"action":"translate","text":...,"source":...,"target":...} and only
+    // accepts {"ok":true,"text":...}.
+    void translatePluginMatchAndTranslate()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Translate plugin needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const auto writePlugin = [&](const QString &id, const QByteArray &manifest, const QByteArray &mainPy) {
+            const QString pluginDir = dir.filePath(id);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QVERIFY(writeFile(pluginDir + QStringLiteral("/plugin.json"), manifest));
+            QVERIFY(writeFile(pluginDir + QStringLiteral("/main.py"), mainPy));
+        };
+        writePlugin(QStringLiteral("a.generic"),
+                    R"({"id":"a.generic","name":"Any Translator","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"translate","hosts":[],"entry":{"type":"python","file":"main.py"}})",
+                    "import json,sys\njson.load(sys.stdin)\nprint(json.dumps({'ok':True,'text':'generic'}))\n");
+        writePlugin(QStringLiteral("z.spanish"),
+                    R"({"id":"z.spanish","name":"Spanish Translator","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"translate","hosts":[],"languages":["en","es"],)"
+                    R"("entry":{"type":"python","file":"main.py"}})",
+                    "import json,os,sys\n"
+                    "req=json.load(sys.stdin)\n"
+                    "open(os.path.join(os.getcwd(),'request.json'),'w').write(json.dumps(req))\n"
+                    "print(json.dumps({'ok':True,'text':'hola'}))\n");
+        // A voice plugin is never a translator, whatever it claims.
+        writePlugin(QStringLiteral("m.voice"),
+                    R"({"id":"m.voice","name":"Voice","version":"1.0.0","apiVersion":1,"type":"voice",)"
+                    R"("hosts":[],"languages":["en","es"],"entry":{"type":"python","file":"main.py"}})",
+                    "import json,sys\njson.load(sys.stdin)\nprint(json.dumps({'ok':True,'text':'voice'}))\n");
+
+        Plugins plugins(nullptr);
+        const Plugins::Plugin *spanish = plugins.translatePluginFor(QStringLiteral("en"), QStringLiteral("es-MX"));
+        QVERIFY(spanish);
+        QCOMPARE(spanish->id, QStringLiteral("z.spanish"));
+        const Plugins::Plugin *french = plugins.translatePluginFor(QStringLiteral("en"), QStringLiteral("fr"));
+        QVERIFY(french);
+        QCOMPARE(french->id, QStringLiteral("a.generic"));
+        QVERIFY(Plugins::kTranslateTimeoutMs > 0 && Plugins::kTranslateTimeoutMs < Plugins::kResolveTimeoutMs);
+
+        bool done = false;
+        QString translated;
+        QString error;
+        plugins.translate(*spanish, QStringLiteral("hello"), QStringLiteral("en"), QStringLiteral("es"),
+                          [&](const QString &text, const QString &err) {
+                              translated = text;
+                              error = err;
+                              done = true;
+                          });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(translated, QStringLiteral("hola"));
+        QFile request(dir.filePath(QStringLiteral("z.spanish/request.json")));
+        QVERIFY(request.open(QIODevice::ReadOnly));
+        const QJsonObject sent = QJsonDocument::fromJson(request.readAll()).object();
+        QCOMPARE(sent.value(QStringLiteral("action")).toString(), QStringLiteral("translate"));
+        QCOMPARE(sent.value(QStringLiteral("text")).toString(), QStringLiteral("hello"));
+        QCOMPARE(sent.value(QStringLiteral("source")).toString(), QStringLiteral("en"));
+        QCOMPARE(sent.value(QStringLiteral("target")).toString(), QStringLiteral("es"));
+
+        // An error answer, and ok with no text, are failures the caller
+        // falls back from -- never an empty translation on screen.
+        for (const QByteArray &mainPy :
+             {QByteArray("import json,sys\njson.load(sys.stdin)\n"
+                         "print(json.dumps({'error':'translate','message':'no provider'}))\n"),
+              QByteArray("import json,sys\njson.load(sys.stdin)\nprint(json.dumps({'ok':True,'text':'  '}))\n")}) {
+            QVERIFY(writeFile(dir.filePath(QStringLiteral("z.spanish/main.py")), mainPy));
+            done = false;
+            translated.clear();
+            error.clear();
+            plugins.translate(*spanish, QStringLiteral("hello"), QStringLiteral("en"), QStringLiteral("es"),
+                              [&](const QString &text, const QString &err) {
+                                  translated = text;
+                                  error = err;
+                                  done = true;
+                              });
+            QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+            QVERIFY(translated.isEmpty());
+            QVERIFY(!error.isEmpty());
+        }
+
+        // Disabled in Settings: the claim-everything add-on takes over.
+        plugins.setEnabled(QStringLiteral("z.spanish"), false);
+        const Plugins::Plugin *fallback = plugins.translatePluginFor(QStringLiteral("en"), QStringLiteral("es"));
+        QVERIFY(fallback);
+        QCOMPARE(fallback->id, QStringLiteral("a.generic"));
+        plugins.setEnabled(QStringLiteral("z.spanish"), true);
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+    // Installing a translate add-on runs setup like a voice add-on, the
+    // installed list carries its type and languages for Settings, and the
+    // translation service uses it first and caches the result as an
+    // already-shown translation.
+    void translatePluginInstallAndServiceFirst()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Translate plugin setup needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        const QString zipPath = dir.filePath(QStringLiteral("translate.zip"));
+        QVERIFY(writeFile(
+            zipPath, makeZip({{QStringLiteral("plugin.json"),
+                               QByteArray(R"({"id":"test.translate","name":"Test Translator","version":"1.0.0",)"
+                                          R"("apiVersion":1,"type":"translate","hosts":[],"languages":["en","bn"],)"
+                                          R"("entry":{"type":"python","file":"main.py"}})")},
+                              {QStringLiteral("main.py"),
+                               QByteArray("import json,os,sys\n"
+                                          "req=json.load(sys.stdin)\n"
+                                          "marker=os.path.join(os.path.dirname(os.getcwd()),'translate-actions.txt')\n"
+                                          "open(marker,'a').write(req.get('action','')+'\\n')\n"
+                                          "if req.get('action')=='translate':\n"
+                                          "    print(json.dumps({'ok':True,'text':'addon:'+req['text']}))\n"
+                                          "else:\n"
+                                          "    print(json.dumps({'ok':True}))\n")}})));
+        Plugins plugins(nullptr);
+        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(plugins.busy());
+        QCOMPARE(plugins.status(), QStringLiteral("Setting up Test Translator…"));
+        QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
+        QCOMPARE(plugins.status(), QStringLiteral("Installed Test Translator 1.0.0."));
+        QCOMPARE(plugins.plugins().size(), 1);
+        const QVariantMap installed = plugins.plugins().first().toMap();
+        QCOMPARE(installed.value(QStringLiteral("type")).toString(), QStringLiteral("translate"));
+        QCOMPARE(installed.value(QStringLiteral("languages")).toString(), QStringLiteral("en, bn"));
+
+        // The service consults the shared Plugins instance.
+        Plugins::instance()->refresh();
+        TranslationService service;
+        bool done = false;
+        QStringList results;
+        QString error;
+        const QString line = QStringLiteral("a line only the add-on knows %1").arg(dir.path());
+        const QString line2 = QStringLiteral("second line %1").arg(dir.path());
+        service.translateMany({line, line2}, QStringLiteral("en"), QStringLiteral("bn"), &service,
+                              [&](const QStringList &texts, const QString &err) {
+                                  results = texts;
+                                  error = err;
+                                  done = true;
+                              });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(results, QStringList({QStringLiteral("addon:") + line, QStringLiteral("addon:") + line2}));
+        // Already shown: usable offline / when saving, no new request.
+        QCOMPARE(service.cachedTranslation(line, QStringLiteral("en"), QStringLiteral("bn")),
+                 QStringLiteral("addon:") + line);
+        QFile marker(dir.filePath(QStringLiteral("plugins/translate-actions.txt")));
+        QVERIFY(marker.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(marker.readAll()), QStringLiteral("setup\ntranslate\ntranslate\n"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
+    }
+
+    // A registry translate entry is kind "plugin" with type "translate";
+    // both the type and its languages pass through so Settings can group it
+    // under Translation.
+    void registryTranslateEntryPassesThrough()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        const QString registryPath = dir.filePath(QStringLiteral("registry.json"));
+        const QByteArray registryJson =
+            R"({"plugins":[{"id":"test.translate","name":"Test Translator","help":"Translates lines.",)"
+            R"("author":"Tester","kind":"plugin","type":"translate","languages":["en","bn"],)"
+            R"("official":true,"latestUrl":"https://example.com/translate/latest.json"}]})";
+        QVERIFY(writeFile(registryPath, registryJson));
+        qputenv("LANGPLAYER_REGISTRY_URL", QUrl::fromLocalFile(registryPath).toString().toUtf8());
+        Plugins plugins(nullptr);
+        plugins.refreshRegistry();
+        QTRY_VERIFY_WITH_TIMEOUT(plugins.registryLoaded(), 10000);
+        QCOMPARE(plugins.registry().size(), 1);
+        const QVariantMap entry = plugins.registry().first().toMap();
+        QCOMPARE(entry.value(QStringLiteral("kind")).toString(), QStringLiteral("plugin"));
+        QCOMPARE(entry.value(QStringLiteral("type")).toString(), QStringLiteral("translate"));
+        QCOMPARE(entry.value(QStringLiteral("languages")).toString(), QStringLiteral("en, bn"));
         qunsetenv("LANGPLAYER_REGISTRY_URL");
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }

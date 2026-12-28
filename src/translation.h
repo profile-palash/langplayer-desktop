@@ -12,8 +12,12 @@
 
 #include <functional>
 
-// Sentence translation (free providers or your own API key) and dictionary lookups, with an
-// on-disk cache so a repeated line never costs a second request.
+// Sentence translation and dictionary lookups, with an on-disk cache so a
+// repeated line never costs a second request. An installed translate add-on
+// (plugin type "translate", issue #98) is tried first, so provider changes
+// ship as an add-on update; the built-in providers (free, or your own API
+// key) remain as the fallback when no add-on is installed or it fails, until
+// they can move out without breaking users who have no add-on.
 class TranslationService : public QObject
 {
     Q_OBJECT
@@ -79,6 +83,10 @@ private:
     void enqueue(Job job);
     void pump();
     void dispatch(Job job);
+    // One job through the installed translate add-on, one line at a time.
+    // Any failure falls back to the built-in providers for the whole job.
+    void dispatchViaAddon(Job job, const QString &addonId);
+    void dispatchBuiltin(Job job);
     void completeJob(Job job, const QStringList &results, const QString &error);
     void scheduleRetry(Job job, int retryAfterMs);
     QStringList parseNumbered(const QString &body, int expected) const;

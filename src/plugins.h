@@ -16,14 +16,18 @@ class QQmlEngine;
 // on stdin and one JSON answer on stdout (contract v1). Source plugins turn a
 // link from one site into playable streams, subtitles, a title and quality
 // choices. Voice plugins (manifest "type": "voice", "hosts": [], optional
-// "languages": ["en", ...]) speak one word. The speech add-on is separate
-// again and speaks its own protocol (see docs/PLUGINS.md).
+// "languages": ["en", ...]) speak one word. Translate plugins (manifest
+// "type": "translate", "hosts": [], optional "languages") translate one word
+// or line: the fast-changing provider code lives in the add-on, not in main
+// (issue #98). The speech add-on is separate again and speaks its own
+// protocol (see docs/PLUGINS.md).
 // A plugin is a folder under <app data>/plugins/<id>/ with a plugin.json
 // manifest and an entry file (python / node / executable).
 //
 // Plugins are code running as the user. They are never installed or updated
 // without the user confirming in Settings, and LangPlayer only ever sends a
-// plugin the link the user opened (or, for a voice, the word to speak).
+// plugin the link the user opened (for a voice, the word to speak; for a
+// translate add-on, the word or line to translate and its languages).
 // Right after a source or voice plugin is installed or updated, LangPlayer
 // also sends it {"action":"setup"} so it can prepare itself before first
 // use; setup failure never fails the install, and first use simply retries.
@@ -48,6 +52,10 @@ public:
     // Speaking one word should be quick; a voice that hangs falls back to
     // the built-in system voice instead of leaving the user waiting.
     static constexpr int kSpeakTimeoutMs = 20000;
+    // One word or line through a translate add-on (it may try more than one
+    // online provider, each with its own timeout); a hang falls back to the
+    // built-in providers instead of leaving the line untranslated.
+    static constexpr int kTranslateTimeoutMs = 30000;
 
     struct Plugin {
         QString id;
@@ -56,7 +64,9 @@ public:
         QString author;
         QStringList hosts;
         // Voice plugins: language codes it can speak ("en", "pt-BR", ...).
-        // Empty means it claims every language.
+        // Translate plugins: language codes it can translate between; both
+        // the source and the target must be named. Empty (or "*") means it
+        // claims every language.
         QStringList languages;
         QStringList permissions;
         QString type;
@@ -91,6 +101,16 @@ public:
     // answer, a crash or a timeout is a failure the caller falls back from.
     void speak(const Plugin &plugin, const QString &text, const QString &lang,
                std::function<void(bool, const QString &)> done);
+    // Enabled translate plugin for this language pair, if any. A plugin
+    // naming both languages wins over one claiming every language.
+    const Plugin *translatePluginFor(const QString &source, const QString &target) const;
+    // Ask a translate plugin to translate text:
+    // {"action":"translate","text":...,"source":...,"target":...}. Callback
+    // gets the translation only when the plugin answers
+    // {"ok":true,"text":...} with non-empty text; any other answer, a crash
+    // or a timeout is a failure the caller falls back from.
+    void translate(const Plugin &plugin, const QString &text, const QString &source, const QString &target,
+                   std::function<void(const QString &, const QString &)> done);
     // Does a voice plugin's "languages" cover lang? Base codes are compared,
     // so "en" covers "en-US" and "pt-BR" covers "pt". Empty (or "*") covers all.
     static bool languageMatches(const QStringList &languages, const QString &lang);

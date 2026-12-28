@@ -470,6 +470,9 @@ Dialog {
             text: qsTr("Channel 1 and Channel 2 are the free translators. They need no sign-in.")
         }
         Hint {
+            text: qsTr("If a translation add-on is installed in Add-ons, LangPlayer uses it first, so it can be fixed or updated without a LangPlayer update. If it cannot translate, the translator above is used instead. An online add-on sends the word or line online to translate it.")
+        }
+        Hint {
             text: qsTr("The other choices are the AI APIs you added under AI APIs, listed by name.")
         }
         Hint {
@@ -1266,6 +1269,7 @@ Dialog {
         id: pluginsPage
         property string query: ""
         function groupOf(e) {
+            if (e.kind === "translate" || e.type === "translate") return qsTr("Translation")
             if (e.kind === "voice" || e.type === "voice") return qsTr("Voices")
             if (e.kind === "dictionary") return qsTr("Dictionaries (offline)")
             if (e.kind === "speech" || /speech|subtitle/i.test(e.name + " " + e.help)) return qsTr("Speech")
@@ -1285,7 +1289,7 @@ Dialog {
         readonly property var otherPlugins: Plugins.plugins.filter(pl =>
             !Plugins.registry.some(e => e.id === pl.id))
         readonly property var groups: {
-            const order = [qsTr("Video sources"), qsTr("Voices"), qsTr("Speech"), qsTr("Dictionaries (offline)")]
+            const order = [qsTr("Video sources"), qsTr("Translation"), qsTr("Voices"), qsTr("Speech"), qsTr("Dictionaries (offline)")]
             const out = []
             for (const g of order) {
                 const items = Plugins.registry.filter(e => groupOf(e) === g && matches(e))
@@ -1324,8 +1328,9 @@ Dialog {
                 readonly property var plugin: pluginsPage.installedPlugin(modelData)
                 readonly property var pack: modelData.kind === "dictionary" ? pluginsPage.installedPack(modelData) : null
                 readonly property bool done: plugin !== null || pack !== null
-                // What the installed plugin is for: its sites, or a voice's languages.
-                readonly property string pluginFor: plugin ? (plugin.hosts || plugin.languages || plugin.type || "") : ""
+                // What the installed plugin is for: its sites, or its languages.
+                readonly property string pluginFor: plugin ? (plugin.hosts || plugin.languages
+                    || ((plugin.type === "translate" || plugin.type === "voice") ? qsTr("all languages") : plugin.type) || "") : ""
                 ColumnLayout { Layout.fillWidth: true; spacing: 2
                     RowLayout { spacing: 8
                         Label { text: addonRow.modelData.name; color: Theme.text; font.bold: true }
@@ -1465,7 +1470,7 @@ Dialog {
                 width: 400
                 wrapMode: Text.Wrap
                 text: qsTr("A plugin is a program that runs on your computer when LangPlayer uses it "
-                           + "— for example to open a link or speak a word. Only install it if you "
+                           + "— for example to open a link, speak a word, or translate a line. Only install it if you "
                            + "trust who made it.")
             }
             onAccepted: Plugins.installFromFile(file)
