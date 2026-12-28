@@ -242,8 +242,11 @@ it again.
 ## Add-ons
 
 Settings → **Add-ons** lists extra features you can add: source plugins (open links from a
-website), the speech add-on (make subtitles from speech on this computer) and offline
-dictionary packs (word meanings without internet). Install, update, switch off or remove
+website), Voices, Translation (online or offline), Context AI, the speech add-on
+(make subtitles from speech on this computer) and offline dictionary packs (word
+meanings without internet). Online translation and Context AI send the word or line
+online; Context AI also receives the AI API key you selected. Offline translation
+and dictionary packs work without internet after download. Install, update, switch off or remove
 each add-on there, or install one from a file with **Install from a file…**. Only install
 add-ons you trust: plugins are programs that run on your computer. Official add-ons are
 made by LangPlayer; community add-ons come from other people.

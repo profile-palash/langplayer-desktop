@@ -5,6 +5,7 @@
 #include "plugins.h"
 #include "streamregistry.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -71,13 +72,21 @@ const QList<AsrEngine::ModelInfo> &AsrEngine::catalog()
     // Quantized ggml models from the official whisper.cpp Hugging Face repo.
     static const QList<ModelInfo> list = {
         {QStringLiteral("tiny"), QStringLiteral("Tiny (fast, ~31 MiB q5)"), QStringLiteral("ggml-tiny-q5_1.bin"),
-         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin"), 31'000'000},
+         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"
+                        "ggml-tiny-q5_1.bin"),
+         32152673, QStringLiteral("818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7")},
         {QStringLiteral("base"), QStringLiteral("Base (default, ~57 MiB q5)"), QStringLiteral("ggml-base-q5_1.bin"),
-         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin"), 57'000'000},
+         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"
+                        "ggml-base-q5_1.bin"),
+         59707625, QStringLiteral("422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898")},
         {QStringLiteral("small"), QStringLiteral("Small (~181 MiB q5)"), QStringLiteral("ggml-small-q5_1.bin"),
-         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin"), 181'000'000},
+         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"
+                        "ggml-small-q5_1.bin"),
+         190085487, QStringLiteral("ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb")},
         {QStringLiteral("medium"), QStringLiteral("Medium (~514 MiB q5)"), QStringLiteral("ggml-medium-q5_0.bin"),
-         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin"), 514'000'000},
+         QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"
+                        "ggml-medium-q5_0.bin"),
+         539212467, QStringLiteral("19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f")},
     };
     return list;
 }
@@ -246,9 +255,16 @@ void AsrEngine::startDownload(const ModelInfo &info)
             emit failed(reply->errorString());
             return;
         }
+        const QByteArray bytes = reply->readAll();
+        if (bytes.size() != info.bytes ||
+            QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) != info.sha256) {
+            setError(tr("Model download did not match its checksum. Try again."));
+            emit failed(m_errorText);
+            return;
+        }
         const QString path = modelPath(info.id);
         QSaveFile file(path);
-        if (!file.open(QIODevice::WriteOnly) || file.write(reply->readAll()) < 0 || !file.commit()) {
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) < 0 || !file.commit()) {
             setError(tr("Couldn't save model to %1").arg(path));
             emit failed(m_errorText);
             return;

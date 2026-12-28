@@ -42,7 +42,7 @@ recorded here rather than hidden.
 
 Both libmpv instances are created with `ytdl=no`
 (`src/mpvitem.cpp`, `src/asr.cpp`): mpv never shells out to a
-youtube-dl/yt-dlp found on the system. A past mpv advisory around the
+a downloader found on the system. A past mpv advisory around the
 `ytdl_hook` therefore does not affect LangPlayer, and video-source add-ons
 resolve streams themselves. `tests/check_pinned_dependencies.sh` fails CI
 if either `ytdl=no` disappears.

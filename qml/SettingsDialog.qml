@@ -1342,6 +1342,7 @@ Dialog {
                             color: Theme.muted; font.pixelSize: 11
                         }
                     }
+                    Hint { visible: addonRow.modelData.compatible === false; text: qsTr("Needs a newer LangPlayer (%1).").arg(addonRow.modelData.minAppVersion) }
                     Hint { text: addonRow.modelData.help + (addonRow.modelData.author ? qsTr("  ·  by %1").arg(addonRow.modelData.author) : "") }
                     Hint {
                         visible: addonRow.plugin !== null
@@ -1365,7 +1366,7 @@ Dialog {
                 Button {
                     visible: !addonRow.done
                     text: qsTr("Install")
-                    enabled: !Plugins.busy && !DictionaryPacks.busy
+                    enabled: !Plugins.busy && !DictionaryPacks.busy && addonRow.modelData.compatible !== false
                     focusPolicy: Qt.NoFocus
                     onClicked: addonRow.modelData.kind === "dictionary" ? DictionaryPacks.installFromLatestUrl(addonRow.modelData.latestUrl)
                                                                 : Plugins.installFromRegistry(addonRow.modelData.key)
