@@ -25,8 +25,8 @@ jobs:
             desktop-file-utils appstream pkg-config python3-venv libegl1 libxkbcommon-x11-0 \
             libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 \
             libxcb-randr0 libxcb-render-util0 libxcb-image0 libxcb-xkb1
-      - uses: actions/checkout@v7
-      - uses: jurplel/install-qt-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: '6.12.1'
           modules: 'qtspeech qtmultimedia qttasktree'
@@ -56,6 +56,7 @@ jobs:
           # Scripts are invoked as `bash <script>` in the workflows, so this does
           # not require the executable bit, which pushes through some tools lose.
           find packaging -name '*.sh' -print0 | sort -z | xargs -0 -r -n1 bash -n
+          bash tests/check_pinned_dependencies.sh
           test -f packaging/linux/build-linux-packages.sh
           test -f packaging/linux/appimage.sh
 
@@ -63,7 +64,7 @@ jobs:
     name: Linux AppImage HTTPS smoke
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -133,36 +134,55 @@ jobs:
 
   macos:
     name: macOS
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v7
-      - name: Install dependencies
-        run: brew install qt mpv ninja pkg-config
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Same pinned Qt + libmpv as the release build, not floating Homebrew
+      # qt/mpv: CI must test what ships (docs/DEPENDENCIES.md).
+      - name: Install build tools
+        run: brew install ninja pkg-config
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.12.1'
+          modules: 'qtspeech qtmultimedia qttasktree'
+          cache: true
+      - name: Fetch libmpv
+        run: bash packaging/macos/fetch-libmpv.sh
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DMPV_ROOT="$PWD/build-macos/libmpv"
           cmake --build build
       - name: Test
-        run: QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure --no-tests=error
+        run: |
+          DYLD_LIBRARY_PATH="$PWD/build-macos/libmpv/lib" QT_QPA_PLATFORM=offscreen \
+            ctest --test-dir build --output-on-failure --no-tests=error
 
   windows:
     name: Windows (MSYS2 UCRT64)
-    runs-on: windows-latest
+    runs-on: windows-2025
     defaults:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v7
-      - uses: msys2/setup-msys2@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         with:
           msystem: UCRT64
           update: true
           install: zip
           pacboy: >-
-            toolchain:p cmake:p ninja:p qt6-base:p qt6-declarative:p qt6-speech:p qt6-tools:p mpv:p zlib:p
+            toolchain:p cmake:p ninja:p qt6-base:p qt6-declarative:p qt6-speech:p qt6-tools:p zlib:p
+      # Same pinned LGPL libmpv as the release/MSIX builds; the MSYS2 mpv
+      # package is GPL and must not be what CI links either.
+      - name: Fetch LGPL libmpv
+        run: bash packaging/windows/fetch-libmpv-lgpl.sh
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DMPV_ROOT="$PWD/build-windows/libmpv"
           cmake --build build
       - name: Test
-        run: QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure --no-tests=error
+        run: |
+          PATH="$PWD/build-windows/libmpv:$PATH" QT_QPA_PLATFORM=offscreen \
+            ctest --test-dir build --output-on-failure --no-tests=error
