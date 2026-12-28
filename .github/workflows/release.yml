@@ -31,7 +31,7 @@ jobs:
     name: Linux AppImage
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -40,7 +40,7 @@ jobs:
             libfuse2 libxkbcommon-x11-0 \
             libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libegl1 libgl1-mesa-dev \
             libspeechd2 libva-dev
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: '6.12.1'
           modules: 'qtspeech qtmultimedia qttasktree'
@@ -50,7 +50,7 @@ jobs:
           LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
           LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET: 'ON'
         run: QMAKE="$QT_ROOT_DIR/bin/qmake" bash packaging/linux/appimage.sh
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: appimage
           path: build-appimage/LangPlayer-*.AppImage
@@ -80,7 +80,7 @@ jobs:
             image: archlinux:latest
             install: pacman -Syu --noconfirm cmake ninja gcc qt6-base qt6-declarative qt6-speech qt6-multimedia mpv zlib zstd git
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install dependencies
         run: ${{ matrix.install }}
       - name: Build ${{ matrix.format }} package
@@ -112,7 +112,7 @@ jobs:
           if grep -q 'not found' /tmp/ldd.txt; then
             grep 'not found' /tmp/ldd.txt >&2; exit 1
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: linux-package-${{ matrix.format }}
           if-no-files-found: error
@@ -125,13 +125,13 @@ jobs:
   # Native distro packages (.deb / .rpm / Arch .pkg.tar.zst) from one staged install.
   macos:
     name: macOS universal
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install build tools
         run: brew install ninja
       # 6.9 rather than 6.8: open-source 6.8.3 still links the AGL framework, which current Xcode lacks.
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: '6.12.1'
           modules: 'qtspeech qtmultimedia qttasktree'
@@ -159,29 +159,29 @@ jobs:
             test -s "$RUNNER_TEMP/$cpu.png"
             echo "$cpu: started, loaded the interface and drew it"
           done
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: macos
           path: build-macos/LangPlayer-*.dmg
 
   windows:
     name: Windows
-    runs-on: windows-latest
+    runs-on: windows-2025
     defaults:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v7
-      - uses: msys2/setup-msys2@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         with:
           msystem: UCRT64
           update: true
           install: zip
           pacboy: >-
-            toolchain:p cmake:p ninja:p qt6-base:p qt6-declarative:p qt6-speech:p qt6-tools:p mpv:p zlib:p
+            toolchain:p cmake:p ninja:p qt6-base:p qt6-declarative:p qt6-speech:p qt6-tools:p zlib:p
       - name: Install Inno Setup
         shell: pwsh
-        run: choco install innosetup --no-progress -y
+        run: choco install innosetup --version=6.7.1 --no-progress -y
       - name: Build portable zip and installer
         env:
           LANGPLAYER_GOOGLE_CLIENT_SECRET: ${{ secrets.LANGPLAYER_GOOGLE_CLIENT_SECRET }}
@@ -198,7 +198,7 @@ jobs:
           if ($proc.ExitCode -ne 0) { throw "langplayer.exe exited with $($proc.ExitCode)" }
           if (-not (Test-Path $shot) -or (Get-Item $shot).Length -eq 0) { throw 'no screenshot: app did not draw its window' }
           Write-Host 'Windows package started, loaded the interface and drew it'
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows
           path: |
@@ -208,10 +208,10 @@ jobs:
   publish:
     name: Publish release
     needs: [appimage, linux-packages, macos, windows]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/')
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
           merge-multiple: true
@@ -227,7 +227,7 @@ jobs:
             fi
           done
       - name: Publish desktop release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           draft: false
           generate_release_notes: true
