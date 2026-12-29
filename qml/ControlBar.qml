@@ -160,9 +160,11 @@ Item {
             IconButton {
                 objectName: "videoFitButton"
                 baseColor: Theme.overlayText
-                text: Settings.videoFit === "fill" ? qsTr("Fill")
-                      : Settings.videoFit === "unscaled" ? qsTr("Original") : qsTr("Fit")
-                tip: qsTr("Video size: Fit, Fill, or Original size centred")
+                iconName: Settings.videoFit === "fill" ? "videoFill"
+                          : Settings.videoFit === "unscaled" ? "videoOriginal" : "videoFit"
+                tip: Settings.videoFit === "fill" ? qsTr("Video size: Fill — crop the edges")
+                     : Settings.videoFit === "unscaled" ? qsTr("Video size: Original size, centred")
+                     : qsTr("Video size: Fit — whole picture")
                 onClicked: fitMenu.popup(this, width - fitMenu.width, -fitMenu.implicitHeight - 4)
             }
             IconButton {
