@@ -293,7 +293,7 @@ Item {
         objectName: "subtitleLoading"
         x: 16
         y: 60
-        visible: stage.session.subtitleLoadingLabel.length > 0
+        visible: stage.session.subtitleLoadingText.length > 0
         radius: 6
         color: Qt.rgba(0, 0, 0, 0.7)
         width: loadingLabel.implicitWidth + 52
@@ -313,7 +313,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             color: "white"
             font.pixelSize: 15
-            text: qsTr("Loading subtitles: %1…").arg(stage.session.subtitleLoadingLabel)
+            text: stage.session.subtitleLoadingText
         }
     }
 

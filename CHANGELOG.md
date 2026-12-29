@@ -16,6 +16,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
   by the YouTube add-on even when the video was opened before the
   add-on was updated, and picking another track while one is still
   downloading is no longer overridden when the first one arrives.
+- Auto-generated YouTube subtitles that YouTube serves directly
+  through its caption playlist load directly, and auto-translated
+  tracks YouTube refuses to download now fail sooner with a clear
+  warning instead of a long silent wait.
 
 ## [0.1.11] - 2026-12-29
 

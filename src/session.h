@@ -89,6 +89,9 @@ class Session : public QObject
     // player shows this until the track loads or fails instead of a
     // notice that disappears after a moment (issue #123).
     Q_PROPERTY(QString subtitleLoadingLabel READ subtitleLoadingLabel NOTIFY tracksChanged)
+    // Full loading notice for the player pill and footer:
+    // "Loading subtitles: <track>…" until it loads or fails.
+    Q_PROPERTY(QString subtitleLoadingText READ subtitleLoadingText NOTIFY tracksChanged)
 
 public:
     explicit Session(QObject *parent = nullptr);
@@ -131,6 +134,7 @@ public:
     QString translationKey() const { return m_translationKey; }
     QString translationLabel() const;
     QString subtitleLoadingLabel() const;
+    QString subtitleLoadingText() const;
 
     // A path, a file:// URL or an http(s) URL.
     Q_INVOKABLE void open(const QString &input);
@@ -231,6 +235,12 @@ private:
         // The plugin must download this track itself; a plain app
         // fetch of its URL can return an empty body.
         bool impersonate = false;
+        // Auto-translated track: the site translated its original
+        // auto captions into this language on demand. That download
+        // can be refused while the original captions work, so it is
+        // tried once and then fails clearly (issue #123).
+        bool translated = false;
+        QString sourceLanguage;
     };
 
     void onTracks();

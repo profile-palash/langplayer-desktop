@@ -90,7 +90,7 @@ with:
 
 ```json
 { "action": "subtitle", "url": "https://www.youtube.com/watch?v=…",
-  "language": "en", "auto": false }
+  "language": "en", "auto": false, "translated": false }
 ```
 
 Download that one track (uploaded when `auto` is false, auto-generated
@@ -105,6 +105,19 @@ You have **120 seconds**. On failure print the error object with one
 plain sentence. Plugins that do not know the `subtitle` action simply
 answer with the error object; LangPlayer then shows its usual
 "Couldn't load those subtitles" message, exactly as before.
+
+An auto-generated track the site translated on demand from its
+original auto captions (for example YouTube's Auto-generated Bangla
+from English) should carry `"translated": true` and
+`"sourceLanguage": "en"` (the original language) on its subtitle
+entry, and the subtitle request then carries `"translated": true`.
+That on-demand translated download can be refused even though the
+original auto captions work, so a plugin may try it once only and
+then fail clearly instead of leaving the user waiting through
+repeated refused downloads. If the track also has an HLS caption
+playlist entry, return that URL: its segments are served directly
+in that language. Older plugins that return neither field keep
+working exactly as before.
 
 ## Contract rules
 
