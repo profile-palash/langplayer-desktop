@@ -4,6 +4,7 @@
 #include "session.h"
 #include "wordstore.h"
 
+#include <QFile>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -29,6 +30,23 @@ private:
     QList<QQmlError> m_warnings;
 
     void key(int k, Qt::KeyboardModifiers mods = Qt::NoModifier) { QTest::keyClick(m_window, Qt::Key(k), mods); }
+
+    void collectItems(QQuickItem *root, const QString &name, QList<QQuickItem *> &out) const
+    {
+        if (!root)
+            return;
+        if (root->objectName() == name)
+            out << root;
+        for (QQuickItem *child : root->childItems())
+            collectItems(child, name, out);
+    }
+
+    QList<QQuickItem *> visualChildren(QObject *root, const QString &name) const
+    {
+        QList<QQuickItem *> out;
+        collectItems(root ? root->property("contentItem").value<QQuickItem *>() : nullptr, name, out);
+        return out;
+    }
 
     QStringList openPopups() const
     {
@@ -256,6 +274,112 @@ private slots:
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
+    void historyPlayKeepsShortcuts()
+    {
+        // Two history entries backed by real (empty) files so open()
+        // reaches the player instead of the file-not-found path.
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+        const QString first = dir + QStringLiteral("/langplayer-history-one.mp4");
+        const QString second = dir + QStringLiteral("/langplayer-history-two.mp4");
+        for (const QString &path : {first, second}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("x");
+        }
+        AppSettings::instance()->addRecent(first);
+        AppSettings::instance()->addRecent(second);
+
+        QMetaObject::invokeMethod(m_window, "dismissStudyPopups");
+        if (m_session->hasMedia())
+            key(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(!m_session->hasMedia());
+        QTRY_VERIFY(m_window->property("typing").toBool());
+
+        QObject *dialog = m_window->findChild<QObject *>(QStringLiteral("historyDialog"));
+        QVERIFY(dialog);
+        // From home the link field has focus, so history opens from its
+        // top-bar button (H is for when not typing).
+        QQuickItem *historyButton = m_window->findChild<QQuickItem *>(QStringLiteral("historyButton"));
+        QVERIFY(historyButton);
+        QVERIFY(QMetaObject::invokeMethod(historyButton, "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+
+        // Search typing still works while the popup is open.
+        QQuickItem *search = m_window->findChild<QQuickItem *>(QStringLiteral("historySearchField"));
+        QVERIFY(search);
+        const QPoint searchCentre = search->mapToScene(QPointF(search->width() / 2, search->height() / 2)).toPoint();
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, searchCentre);
+        for (const QChar c : QStringLiteral("history"))
+            QTest::keyClick(m_window, c.toLatin1());
+        key(Qt::Key_Minus);
+        for (const QChar c : QStringLiteral("one"))
+            QTest::keyClick(m_window, c.toLatin1());
+        QTRY_COMPARE(dialog->property("query").toString(), QStringLiteral("history-one"));
+
+        QQuickItem *entry = nullptr;
+        QTRY_VERIFY([&] {
+            for (QQuickItem *item : visualChildren(dialog, QStringLiteral("historyEntry"))) {
+                if (item->isVisible() && item->width() > 0)
+                    entry = item;
+            }
+            return entry != nullptr;
+        }());
+        const QPoint entryCentre = entry->mapToScene(QPointF(entry->width() / 2, entry->height() / 2)).toPoint();
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, entryCentre);
+
+        // The dialog-close focus restore must not hand keys back to the
+        // home link box (#125).
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_VERIFY(m_session->hasMedia());
+        QTRY_VERIFY(m_window->property("playerKeys").toBool());
+        QVERIFY(!m_window->property("typing").toBool());
+        const bool before = m_session->autoRepeat();
+        key(Qt::Key_Q);
+        QCOMPARE(m_session->autoRepeat(), !before);
+
+        // Same while another video is already playing.
+        key(Qt::Key_H);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        entry = nullptr;
+        QTRY_VERIFY([&] {
+            for (QQuickItem *item : visualChildren(dialog, QStringLiteral("historyEntry"))) {
+                if (item->isVisible() && item->width() > 0 && item->property("modelData").toString() == second)
+                    entry = item;
+            }
+            return entry != nullptr;
+        }());
+        const QPoint secondCentre = entry->mapToScene(QPointF(entry->width() / 2, entry->height() / 2)).toPoint();
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, secondCentre);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_COMPARE(m_session->location(), second);
+        QTRY_VERIFY(m_window->property("playerKeys").toBool());
+        QVERIFY(!m_window->property("typing").toBool());
+        key(Qt::Key_Q);
+        QCOMPARE(m_session->autoRepeat(), before);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    void videoFitButtonCycles()
+    {
+        if (!m_session->hasMedia()) {
+            CueList cues;
+            cues << Cue{1, 1000, 2500, "Hello there"};
+            m_session->setCuesForTesting(cues);
+        }
+        QVERIFY(m_session->hasMedia());
+        QQuickItem *button = m_window->findChild<QQuickItem *>(QStringLiteral("videoFitButton"));
+        QVERIFY(button);
+        QVERIFY(m_window->findChild<QQuickItem *>(QStringLiteral("volumeSlider")));
+        AppSettings::instance()->setVideoFit(QStringLiteral("fit"));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(AppSettings::instance()->videoFit(), QStringLiteral("fill"));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(AppSettings::instance()->videoFit(), QStringLiteral("unscaled"));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(AppSettings::instance()->videoFit(), QStringLiteral("fit"));
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
     void learningScreenRenders()
     {
         WordStore *store = WordStore::instance();
@@ -276,6 +400,10 @@ private slots:
 
         m_window->setProperty("learningOpen", true);
         QVERIFY(!m_window->grabWindow().isNull());
+        QQuickItem *copyright = m_window->findChild<QQuickItem *>(QStringLiteral("practiceCopyright"));
+        QVERIFY(copyright);
+        QVERIFY(copyright->isVisible());
+        QVERIFY(copyright->property("text").toString().contains(QStringLiteral("LangPlayer. Md Palash Hossain.")));
         // The Saved-time filter stays visible on every Practice tab.
         QQuickItem *rangeBox = m_window->findChild<QQuickItem *>(QStringLiteral("savedRangeBox"));
         QVERIFY(rangeBox);

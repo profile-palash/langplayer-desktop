@@ -5,6 +5,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Playing a video from Watch history no longer leaves the keyboard in
+  the home video link box: Space, A, S, D and the other player shortcuts
+  control the video straight away, whether history was opened from home
+  or while another video was already playing.
+
+### Changed
+
+- The player sound bar is light in light mode, like the other player
+  controls. The video size button is now one click to switch between
+  Fit, Fill and Original, with just its icon changing — no menu.
+- Practice now shows the same small copyright line at the bottom centre
+  as the home screen and player.
+
 ## [0.1.12] - 2026-12-29
 
 ### Fixed

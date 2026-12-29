@@ -619,6 +619,9 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 24
+        // Reserve the footer line so Practice content never sits under
+        // the copyright label below (#127).
+        anchors.bottomMargin: 40
         spacing: 16
 
         // Practice header: tabs on the first row with the language and the
@@ -2330,6 +2333,17 @@ Item {
 
             }
         }
+    }
+
+    // Same small centred copyright footer as home and the player (#127).
+    Label {
+        objectName: "practiceCopyright"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 14
+        text: qsTr("© %1 LangPlayer. Md Palash Hossain.").arg(new Date().getFullYear())
+        color: Theme.muted
+        font.pixelSize: 12
     }
 
     // Delete saved words: choose filtered or all, see the exact count, type

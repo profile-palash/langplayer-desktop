@@ -109,6 +109,7 @@ ToolBar {
                 onClicked: bar.cycleLayoutRequested()
             }
             IconButton {
+                objectName: "historyButton"
                 iconName: "schedule"
                 tip: qsTr("Watch history (H)")
                 onClicked: bar.historyRequested()

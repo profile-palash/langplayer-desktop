@@ -53,6 +53,20 @@ ApplicationWindow {
         }
     }
 
+    // History playback starts after the history dialog closes (see
+    // HistoryDialog.onClosed), so its focus restore cannot hand the
+    // keyboard back to the home link box. Focus the player again on the
+    // next turn for the already-playing case; when media appears later
+    // (plugin resolve), onMediaChanged above does the same (#125).
+    function playFromHistory(location) {
+        learningOpen = false
+        appSession.open(location)
+        Qt.callLater(() => {
+            if (appSession.hasMedia && !learningOpen)
+                playerView.forceActiveFocus()
+        })
+    }
+
     function toggleFullscreen() {
         if (fullscreen)
             showNormal()
@@ -256,7 +270,9 @@ ApplicationWindow {
 
     HistoryDialog {
         id: historyDialog
+        objectName: "historyDialog"
         session: appSession
+        onPlayRequested: location => window.playFromHistory(location)
     }
 
     SignInDialog {
