@@ -113,6 +113,7 @@ Rectangle {
                         source: row.cueText
                         color: Theme.text
                         font.pixelSize: 15
+                        clickEnabled: false
                         onWordClicked: (word, pos) => panel.wordClicked(word, pos, row.index)
                     }
                     Label {

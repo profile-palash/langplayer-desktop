@@ -17,6 +17,10 @@ ToolButton {
 
     focusPolicy: Qt.NoFocus
     Material.foreground: iconColor
+    background: Rectangle {
+        radius: height / 2
+        color: control.active ? Theme.glassStrong : control.hovered ? Theme.hoverWash : "transparent"
+    }
 
     contentItem: Row {
         spacing: 6

@@ -1982,7 +1982,15 @@ void Session::generateSubtitlesLocal(int audioTrackId)
     // A source plugin's separate audio stream is what ASR should decode;
     // m_location is only the page link. Otherwise prefer lpstream:// so ASR
     // uses the same HTTP Range path as the main player.
-    if (!m_pluginAudioUrl.isEmpty())
+    if (audioTrackId < 0 && !m_pluginAudios.isEmpty()) {
+        // Plugin (e.g. YouTube) audio tracks are separate streams with
+        // negative ids; decode the chosen stream, not the page link.
+        const int index = -1 - audioTrackId;
+        if (index >= 0 && index < m_pluginAudios.size())
+            path = m_pluginAudios[index].url;
+        else if (!m_pluginAudioUrl.isEmpty())
+            path = m_pluginAudioUrl;
+    } else if (!m_pluginAudioUrl.isEmpty())
         path = m_pluginAudioUrl;
     else if (!m_streamUri.isEmpty())
         path = m_streamUri;
@@ -1994,7 +2002,9 @@ void Session::generateSubtitlesLocal(int audioTrackId)
         start = 0;
     const double duration = m_player ? m_player->duration() : 0;
     int aid = audioTrackId;
-    if (aid <= 0 && m_player)
+    if (aid < 0)
+        aid = 0; // separate plugin audio stream: its only track is auto
+    else if (aid == 0 && m_player && m_pluginAudios.isEmpty())
         aid = m_player->audioId();
     m_asrExternalIndex = -1;
     AppSettings *s = AppSettings::instance();
