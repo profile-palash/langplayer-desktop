@@ -10,9 +10,10 @@ Item {
     objectName: "learningRoot"
 
     signal backRequested()
+    signal settingsRequested()
 
     property Session session
-    property string tab: "match" // match, recall, list, weak
+    property string tab: "list" // match, recall, game:<id>, list, stats
     property string page: "main" // main, detail
     property var detailRow: null
     property string listQuery: ""
@@ -48,6 +49,8 @@ Item {
     readonly property bool recallPage: page === "main" && tab === "recall"
     readonly property bool listPage: page === "main" && (tab === "list")
     readonly property bool statsPage: page === "main" && tab === "stats"
+    readonly property bool genericPage: page === "main" && tab.startsWith("game:")
+    readonly property string genericGameId: genericPage ? tab.slice(5) : ""
     readonly property bool detailPage: page === "detail"
 
     LearningGame {
@@ -91,15 +94,36 @@ Item {
         return status === "new" ? Theme.muted : Theme.text
     }
 
+    function tabAvailable(name) {
+        if (name === "list" || name === "stats")
+            return true
+        if (name === "match")
+            return game.games.some(g => g.kind === "match")
+        if (name === "recall")
+            return game.games.some(g => g.kind === "recall")
+        if (name.startsWith("game:"))
+            return game.games.some(g => g.id === name.slice(5))
+        return false
+    }
     function ensureGames() {
         if (view.cueWordId >= 0 && !view.cueWord())
             view.cueWordId = -1
-        if (view.tab === "match" && game.matchReady && !game.roundActive)
+        if (!view.tabAvailable(view.tab))
+            view.tab = game.games.length > 0 ? view.gameTabId(game.games[0]) : "list"
+        if (view.tab === "match" && game.matchReady && !game.roundActive && !game.gameBusy)
             game.startRound()
-        if (view.tab === "recall" && game.recallReady && !game.recallActive && !game.recallComplete)
+        if (view.tab === "recall" && game.recallReady && !game.recallActive && !game.recallComplete && !game.gameBusy)
             game.startRecall()
+        // Read tab directly: the genericPage binding can still be stale
+        // inside onTabChanged, which left a first click on a game tab blank.
+        if (view.page === "main" && view.tab.startsWith("game:") && !game.genericActive
+                && !game.gameBusy && game.gameError.length === 0)
+            game.startGame(view.tab.slice(5))
         view.refreshRows()
         view.syncDetail()
+    }
+    function gameTabId(g) {
+        return g.kind === "match" ? "match" : g.kind === "recall" ? "recall" : "game:" + g.id
     }
 
     function refreshRows() {
@@ -380,32 +404,32 @@ Item {
 
     component LearningTabs: Row {
         id: tabs
-        property string current: "match"
+        property string current: "list"
         property int savedCount: 0
+        property var games: []
         signal picked(string name)
         spacing: 6
 
         function styleFill(name) { return tabs.current === name ? Theme.glassStrong : Theme.glass }
         function styleLine(name) { return "transparent" }
         function styleText(name) { return Theme.text }
-
-        PillButton {
-            text: qsTr("Match Game")
-            iconName: "puzzle"
-            fill: tabs.styleFill("match")
-            lineColor: tabs.styleLine("match")
-            labelColor: tabs.styleText("match")
-            bold: tabs.current === "match"
-            onClicked: tabs.picked("match")
+        function tabId(g) {
+            return g.kind === "match" ? "match" : g.kind === "recall" ? "recall" : "game:" + g.id
         }
-        PillButton {
-            text: qsTr("Context Recall")
-            iconName: "article"
-            fill: tabs.styleFill("recall")
-            lineColor: tabs.styleLine("recall")
-            labelColor: tabs.styleText("recall")
-            bold: tabs.current === "recall"
-            onClicked: tabs.picked("recall")
+
+        Repeater {
+            model: tabs.games
+            delegate: PillButton {
+                required property var modelData
+                objectName: "gameTab_" + modelData.id
+                text: modelData.tab || modelData.name
+                iconName: modelData.kind === "match" ? "puzzle" : modelData.kind === "recall" ? "article" : "spark"
+                fill: tabs.styleFill(tabs.tabId(modelData))
+                lineColor: tabs.styleLine(tabs.tabId(modelData))
+                labelColor: tabs.styleText(tabs.tabId(modelData))
+                bold: tabs.current === tabs.tabId(modelData)
+                onClicked: tabs.picked(tabs.tabId(modelData))
+            }
         }
         PillButton {
             text: qsTr("Word List")
@@ -639,6 +663,7 @@ Item {
                 LearningTabs {
                     visible: view.page === "main"
                     current: view.tab
+                    games: game.games
                     savedCount: game.totalSaved
                     onPicked: name => view.tab = name
                 }
@@ -720,7 +745,7 @@ Item {
                 Item { Layout.fillWidth: true }
                 Row {
                     // Game interface only: Match Game and Context Recall.
-                    visible: view.matchPage || view.recallPage
+                    visible: view.matchPage || view.recallPage || view.genericPage
                     spacing: 6
                     Label {
                         text: qsTr("Text")
@@ -1324,7 +1349,9 @@ Item {
                 color: Theme.muted
                 font.pixelSize: 16
                 verticalAlignment: Text.AlignTop
-                text: game.allSavedCount === 0
+                text: game.gameBusy ? qsTr("Making a round…")
+                      : game.gameError.length > 0 ? game.gameError
+                      : game.allSavedCount === 0
                       ? qsTr("No saved words yet. Click a word in a subtitle and choose Save word.")
                       : game.poolCount < 4
                         ? qsTr("Only %1 saved word(s) in %2. Choose a wider Saved filter above — All shows %3.")
@@ -1339,7 +1366,9 @@ Item {
                 color: Theme.muted
                 font.pixelSize: 16
                 verticalAlignment: Text.AlignTop
-                text: game.allSavedCount === 0
+                text: game.gameBusy ? qsTr("Making a round…")
+                      : game.gameError.length > 0 ? game.gameError
+                      : game.allSavedCount === 0
                       ? qsTr("No saved words yet. Click a word in a subtitle and choose Save word.")
                       : game.poolCount < 4
                         ? qsTr("Only %1 saved word(s) in %2. Choose a wider Saved filter above — All shows %3.")
@@ -1586,6 +1615,26 @@ Item {
                 anchors.fill: parent
                 visible: view.listPage
                 spacing: 12
+
+                RowLayout {
+                    visible: game.games.length === 0
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("Games are add-ons. Install Match Game or Context Recall in Settings → Add-ons → Games.")
+                        color: Theme.muted
+                        font.pixelSize: 14
+                    }
+                    PillButton {
+                        objectName: "installGamesButton"
+                        text: qsTr("Add-ons")
+                        fill: Theme.glass
+                        labelColor: Theme.text
+                        onClicked: view.settingsRequested()
+                    }
+                }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -1841,6 +1890,190 @@ Item {
 
                         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: view.openDetail(row.modelData) }
+                    }
+                }
+            }
+
+            ColumnLayout {
+                objectName: "genericGamePage"
+                anchors.fill: parent
+                visible: view.genericPage
+                spacing: 14
+
+                Label {
+                    visible: game.gameBusy
+                    text: qsTr("Making a round…")
+                    color: Theme.muted
+                    font.pixelSize: 16
+                }
+                Label {
+                    visible: !game.gameBusy && game.gameError.length > 0
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: game.gameError
+                    color: Theme.text
+                    font.pixelSize: 16
+                }
+                Rectangle {
+                    objectName: "genericGameCard"
+                    visible: game.genericActive
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    radius: Theme.radius
+                    color: Theme.glass
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 22
+                        spacing: 14
+                        Label {
+                            text: game.genericTitle
+                            color: Theme.muted
+                            font.pixelSize: 13
+                            font.bold: true
+                        }
+                        Label {
+                            visible: game.genericQuestion.length > 0
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: game.genericQuestion
+                            color: Theme.text
+                            font.pixelSize: view.scaled(24)
+                            font.bold: true
+                        }
+                        Label {
+                            visible: game.genericCue.length > 0
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: "\"" + game.genericCue + "\""
+                            color: Theme.muted
+                            font.pixelSize: view.scaled(15)
+                        }
+                        ColumnLayout {
+                            visible: game.genericKind === "choices"
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Repeater {
+                                model: game.genericChoices
+                                delegate: AbstractButton {
+                                    id: genericChoice
+                                    required property var modelData
+                                    required property int index
+                                    Layout.fillWidth: true
+                                    implicitHeight: 56
+                                    focusPolicy: Qt.NoFocus
+                                    hoverEnabled: true
+                                    readonly property bool picked: index === game.genericPick
+                                    onClicked: game.pickGeneric(index)
+                                    background: Rectangle {
+                                        radius: 10
+                                        color: genericChoice.picked ? Theme.glassStrong : Theme.glass
+                                        border.width: genericChoice.picked ? 2 : 0
+                                        border.color: Theme.text
+                                    }
+                                    contentItem: Label {
+                                        text: genericChoice.modelData.text
+                                        color: Theme.text
+                                        font.pixelSize: view.scaled(15)
+                                        wrapMode: Text.Wrap
+                                        verticalAlignment: Text.AlignVCenter
+                                        leftPadding: 14
+                                        rightPadding: 14
+                                    }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                }
+                            }
+                        }
+                        RowLayout {
+                            visible: game.genericKind === "input"
+                            Layout.fillWidth: true
+                            spacing: 10
+                            TextField {
+                                id: genericInput
+                                Layout.fillWidth: true
+                                implicitHeight: 46
+                                placeholderText: qsTr("Type your answer")
+                                color: Theme.text
+                                font.pixelSize: view.scaled(16)
+                                enabled: !game.genericRevealed
+                                onAccepted: game.answerGeneric(text)
+                                background: Rectangle { radius: 10; color: Theme.glass }
+                            }
+                            PillButton {
+                                text: qsTr("Check")
+                                fill: Theme.text
+                                bold: true
+                                labelColor: Theme.bg
+                                enabled: !game.genericRevealed && genericInput.text.trim().length > 0
+                                onClicked: game.answerGeneric(genericInput.text)
+                            }
+                        }
+                        ColumnLayout {
+                            visible: game.genericKind === "statistics"
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Repeater {
+                                model: game.genericStats
+                                delegate: RowLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 12
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Label { text: modelData.label; color: Theme.text; font.pixelSize: view.scaled(15); font.bold: true }
+                                        Label {
+                                            visible: (modelData.detail || "").length > 0
+                                            text: modelData.detail
+                                            color: Theme.muted
+                                            font.pixelSize: 13
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+                                    Label { text: modelData.value; color: Theme.text; font.pixelSize: view.scaled(18); font.bold: true }
+                                }
+                            }
+                        }
+                        Label {
+                            visible: game.genericRevealed
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: game.genericCorrect ? qsTr("Correct ✓") : qsTr("Not quite ✕")
+                            color: Theme.text
+                            font.pixelSize: view.scaled(17)
+                            font.bold: true
+                        }
+                        Label {
+                            visible: game.genericRevealed && game.genericMessage.length > 0
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: game.genericMessage
+                            color: Theme.muted
+                            font.pixelSize: view.scaled(14)
+                        }
+                        Item { Layout.fillHeight: true }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Item { Layout.fillWidth: true }
+                            PillButton {
+                                visible: game.genericKind === "choices" && !game.genericRevealed
+                                text: qsTr("Confirm")
+                                fill: Theme.text
+                                bold: true
+                                labelColor: Theme.bg
+                                enabled: game.genericPick >= 0
+                                onClicked: game.confirmGeneric()
+                            }
+                            PillButton {
+                                visible: game.genericKind === "statistics" || game.genericRevealed
+                                text: game.genericKind === "statistics" ? qsTr("Refresh") : qsTr("Next round")
+                                fill: Theme.text
+                                bold: true
+                                labelColor: Theme.bg
+                                enabled: !game.gameBusy
+                                onClicked: { genericInput.text = ""; game.startGame(view.genericGameId) }
+                            }
+                        }
                     }
                 }
             }

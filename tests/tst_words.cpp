@@ -6,11 +6,13 @@
 #include "contextprompt.h"
 #include "googleauth.h"
 #include "learning.h"
+#include "plugins.h"
 #include "translation.h"
 #include "wordstore.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QSet>
@@ -42,6 +44,118 @@ private slots:
         QFile::remove(AppPaths::wordsDatabasePath());
         QVERIFY(WordStore::instance()->openDatabase());
     }
+
+    // Fixture word-game add-ons (#135): Match, Context Recall and a
+    // community example (choices/input/statistics) sharing one contract.
+    void installGamePlugins(QTemporaryDir &dir)
+    {
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const QByteArray mainPy = R"GAME(import json, sys
+req = json.loads(sys.stdin.read() or "{}")
+if req.get("action") == "setup":
+    print(json.dumps({"ok": True})); raise SystemExit
+words = req.get("words") or []
+settings = req.get("settings") or {}
+avoid = set(req.get("avoidIds") or [])
+def meaning(w, mode="mixed"):
+    ai = (w.get("aiContextDefinition") or "").strip()
+    dic = (w.get("dictDefinition") or "").strip()
+    if mode == "ai": return (ai, "ai") if ai else ("", "")
+    if mode == "dictionary": return (dic, "dictionary") if dic else ("", "")
+    return (ai, "ai") if ai else ((dic, "dictionary") if dic else ("", ""))
+pool = []
+for w in words:
+    m, src = meaning(w, settings.get("meaningSource", "mixed") if req.get("game") == "match" else "mixed")
+    if m: pool.append((w, m, src))
+pool.sort(key=lambda item: item[0]["id"] in avoid)
+game = req.get("game")
+if game == "match":
+    pairs, seen = [], set()
+    for w, m, src in pool:
+        if m in seen: continue
+        seen.add(m)
+        pairs.append({"id": w["id"], "word": w["word"], "meaning": m, "source": src,
+                      "cue": (w.get("cues") or ["", "", "", "", ""])[2]})
+        if len(pairs) == 4: break
+    print(json.dumps({"ok": len(pairs) == 4, "kind": "match", "pairs": pairs,
+                      "message": "not enough"}))
+elif game == "recall":
+    cards = []
+    for w, m, src in pool[:4]:
+        choices = [{"id": w["id"], "text": m, "correct": True}]
+        for other, om, _ in pool:
+            if other["id"] != w["id"] and om != m and all(c["text"] != om for c in choices):
+                choices.append({"id": other["id"], "text": om, "correct": False})
+            if len(choices) == 3: break
+        cards.append({"id": w["id"], "choices": choices})
+    print(json.dumps({"ok": len(cards) == 4, "kind": "recall", "cards": cards, "message": "not enough"}))
+else:
+    mode = settings.get("mode", "choices")
+    if mode == "statistics" or not pool:
+        print(json.dumps({"ok": True, "kind": "statistics", "title": "Example stats",
+                          "rows": [{"label": "Saved words", "value": str(len(words)), "detail": "fixture v2" if settings.get("marker") else ""}]}))
+    elif mode == "input":
+        w, m, src = pool[0]
+        print(json.dumps({"ok": True, "kind": "input", "wordId": w["id"],
+                          "question": "Type the word for: " + m, "cue": (w.get("cues") or [""]*5)[2],
+                          "answers": [w["word"]]}))
+    else:
+        w, m, src = pool[0]
+        choices = [{"id": "a", "text": m}]
+        for i, (other, om, _) in enumerate(pool[1:4]):
+            choices.append({"id": chr(98 + i), "text": om})
+        print(json.dumps({"ok": True, "kind": "choices", "wordId": w["id"],
+                          "question": "What does " + w["word"] + " mean?",
+                          "cue": (w.get("cues") or [""]*5)[2], "choices": choices,
+                          "answerId": "a", "explanation": m}))
+)GAME";
+        const auto writePlugin = [&](const QString &id, const QByteArray &manifest) {
+            const QString pluginDir = dir.filePath(id);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QFile manifestFile(pluginDir + QStringLiteral("/plugin.json"));
+            QVERIFY(manifestFile.open(QIODevice::WriteOnly));
+            QCOMPARE(manifestFile.write(manifest), manifest.size());
+            QFile entryFile(pluginDir + QStringLiteral("/main.py"));
+            QVERIFY(entryFile.open(QIODevice::WriteOnly));
+            QCOMPARE(entryFile.write(mainPy), mainPy.size());
+        };
+        writePlugin(QStringLiteral("org.langplayer.game.match"),
+                    R"({"id":"org.langplayer.game.match","name":"Match Game","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"word-game","hosts":[],"game":{"kind":"match","tab":"Match Game"},)"
+                    R"("settings":[{"key":"meaningSource","label":"Meanings from","type":"choice","default":"mixed",)"
+                    R"("options":[{"value":"mixed","label":"Mixed"},{"value":"ai","label":"AI"},)"
+                    R"({"value":"dictionary","label":"Dictionary"}]}],)"
+                    R"("entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("org.langplayer.game.context-recall"),
+                    R"({"id":"org.langplayer.game.context-recall","name":"Context Recall","version":"1.0.0",)"
+                    R"("apiVersion":1,"type":"word-game","hosts":[],)"
+                    R"("game":{"kind":"recall","tab":"Context Recall"},)"
+                    R"("entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("org.langplayer.game.example"),
+                    R"({"id":"org.langplayer.game.example","name":"Example Game","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"word-game","hosts":[],"game":{"kind":"choices","tab":"Example Game"},)"
+                    R"("settings":[{"key":"mode","label":"Mode","type":"choice","default":"choices",)"
+                    R"("options":[{"value":"choices","label":"Choices"},{"value":"input","label":"Input"},)"
+                    R"({"value":"statistics","label":"Statistics"}]}],)"
+                    R"("entry":{"type":"python","file":"main.py"}})");
+        Plugins::instance()->refresh();
+        Plugins::instance()->setEnabled(QStringLiteral("org.langplayer.game.match"), true);
+        Plugins::instance()->setEnabled(QStringLiteral("org.langplayer.game.context-recall"), true);
+        Plugins::instance()->setEnabled(QStringLiteral("org.langplayer.game.example"), true);
+        // Settings persist between test runs; start from defaults.
+        Plugins::instance()->setPluginSetting(QStringLiteral("org.langplayer.game.match"),
+                                              QStringLiteral("meaningSource"), QStringLiteral("mixed"));
+        Plugins::instance()->setPluginSetting(QStringLiteral("org.langplayer.game.example"), QStringLiteral("mode"),
+                                              QStringLiteral("choices"));
+    }
+
+    void removeGamePlugins()
+    {
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
+    }
+
+    void cleanup() { removeGamePlugins(); }
 
     void saveUpdatesSameContext()
     {
@@ -324,6 +438,9 @@ private slots:
 
     void learningMatchAndRecall()
     {
+        QTemporaryDir pluginDir;
+        QVERIFY(pluginDir.isValid());
+        installGamePlugins(pluginDir);
         WordStore *store = WordStore::instance();
         for (int i = 0; i < 4; ++i) {
             const QString word = QStringLiteral("w%1").arg(i);
@@ -348,7 +465,7 @@ private slots:
         QVERIFY(game.matchReady());
         QVERIFY(game.recallReady());
         game.startRound();
-        QVERIFY(game.roundActive());
+        QTRY_VERIFY2_WITH_TIMEOUT(game.roundActive(), qPrintable(game.gameError()), 20000);
         QCOMPARE(game.roundNumber(), 1);
         QCOMPARE(game.words().size(), 4);
         QCOMPARE(game.meanings().size(), 4);
@@ -442,7 +559,7 @@ private slots:
 
         const int scoreBeforeRecall = game.score();
         game.startRecall();
-        QVERIFY(game.recallActive());
+        QTRY_VERIFY2_WITH_TIMEOUT(game.recallActive(), qPrintable(game.gameError()), 20000);
         QCOMPARE(game.recallCount(), 4);
         QCOMPARE(game.recallChoices().size(), 3);
         QCOMPARE(game.recallCard().value(QStringLiteral("cues")).toStringList().size(), 5);
@@ -498,6 +615,77 @@ private slots:
         }
     }
 
+    // Issue #135: games are add-ons, core is the Practice host.
+    void gamePluginsHostContract()
+    {
+        AppSettings::instance()->setStudyLang(QStringLiteral("en"));
+        saveWords(QStringLiteral("gameword"), 6);
+        LearningGame game;
+        game.setRange(QStringLiteral("all"));
+        // No game add-on: no tabs, no ready games, plain error.
+        QVERIFY(game.games().isEmpty());
+        QVERIFY(!game.matchReady());
+        QVERIFY(!game.recallReady());
+        game.startRound();
+        QVERIFY(!game.roundActive());
+        QVERIFY(game.gameError().contains(QStringLiteral("Match Game")));
+
+        QTemporaryDir pluginDir;
+        QVERIFY(pluginDir.isValid());
+        installGamePlugins(pluginDir);
+        QCOMPARE(game.games().size(), 3);
+        QVERIFY(game.matchReady());
+        QVERIFY(game.recallReady());
+
+        // Generic choices round, result recorded by core.
+        game.startGame(QStringLiteral("org.langplayer.game.example"));
+        QTRY_VERIFY2_WITH_TIMEOUT(game.genericActive(), qPrintable(game.gameError()), 20000);
+        QCOMPARE(game.genericKind(), QStringLiteral("choices"));
+        QCOMPARE(game.genericChoices().size(), 4);
+        const int attemptsBefore = game.attempts();
+        game.pickGeneric(0); // fixture answerId "a" is first
+        game.confirmGeneric();
+        QVERIFY(game.genericRevealed());
+        QVERIFY(game.genericCorrect());
+        QCOMPARE(game.attempts(), attemptsBefore + 1);
+
+        // Settings schema drives the same add-on: input, then statistics.
+        Plugins::instance()->setPluginSetting(QStringLiteral("org.langplayer.game.example"), QStringLiteral("mode"),
+                                              QStringLiteral("input"));
+        game.startGame(QStringLiteral("org.langplayer.game.example"));
+        QTRY_VERIFY(game.genericActive() && game.genericKind() == QStringLiteral("input"));
+        // Fixture asks for the first filtered word.
+        game.answerGeneric(QStringLiteral("gameword0"));
+        QVERIFY(game.genericRevealed());
+        Plugins::instance()->setPluginSetting(QStringLiteral("org.langplayer.game.example"), QStringLiteral("mode"),
+                                              QStringLiteral("statistics"));
+        game.startGame(QStringLiteral("org.langplayer.game.example"));
+        QTRY_VERIFY(game.genericActive() && game.genericKind() == QStringLiteral("statistics"));
+        QVERIFY(!game.genericStats().isEmpty());
+
+        // Updated add-on is used without restarting: rewrite the example
+        // entry to a v2 marker and refresh; the next round shows it.
+        {
+            QFile entry(pluginDir.filePath(QStringLiteral("org.langplayer.game.example/main.py")));
+            QVERIFY(entry.open(QIODevice::WriteOnly));
+            entry.write("import json,sys; sys.stdin.read(); print(json.dumps({\"ok\":True,"
+                        "\"kind\":\"statistics\",\"title\":\"V2 stats\",\"rows\":[{\"label\":\"Version\","
+                        "\"value\":\"2\",\"detail\":\"updated\"}]}))\n");
+        }
+        Plugins::instance()->refresh();
+        game.startGame(QStringLiteral("org.langplayer.game.example"));
+        QTRY_VERIFY(game.genericTitle() == QStringLiteral("V2 stats"));
+
+        // Disable/remove hides the game and clears its live round.
+        Plugins::instance()->setEnabled(QStringLiteral("org.langplayer.game.example"), false);
+        QCOMPARE(game.games().size(), 2);
+        QVERIFY(!game.genericActive());
+        Plugins::instance()->removePlugin(QStringLiteral("org.langplayer.game.match"));
+        QVERIFY(!game.matchReady());
+        removeGamePlugins();
+        QVERIFY(game.games().isEmpty());
+    }
+
     void savedRangeBoundaries()
     {
         const QDateTime now = QDateTime::currentDateTime();
@@ -516,6 +704,9 @@ private slots:
 
     void matchGameNeverWidensPastSavedRange()
     {
+        QTemporaryDir pluginDir;
+        QVERIFY(pluginDir.isValid());
+        installGamePlugins(pluginDir);
         AppSettings::instance()->setStudyLang(QStringLiteral("en"));
         saveWords(QStringLiteral("oldword"), 8);
         backdate({{QStringLiteral("oldword"), 60}});
@@ -543,7 +734,7 @@ private slots:
         QVERIFY(game.matchReady());
         QVERIFY(game.recallReady());
         game.startRound();
-        QVERIFY(game.roundActive());
+        QTRY_VERIFY2_WITH_TIMEOUT(game.roundActive(), qPrintable(game.gameError()), 20000);
         QCOMPARE(game.words().size(), 4);
 
         // Narrowing the filter clears the live round instead of playing on
@@ -558,6 +749,9 @@ private slots:
 
     void savedRangeFiltersEveryPracticeSurface()
     {
+        QTemporaryDir pluginDir;
+        QVERIFY(pluginDir.isValid());
+        installGamePlugins(pluginDir);
         AppSettings::instance()->setStudyLang(QStringLiteral("en"));
         saveWords(QStringLiteral("today"), 4);
         saveWords(QStringLiteral("recent"), 4);
@@ -580,14 +774,14 @@ private slots:
             QVERIFY(game.matchReady());
             QVERIFY(game.recallReady());
             game.startRound();
-            QVERIFY(game.roundActive());
+            QTRY_VERIFY2_WITH_TIMEOUT(game.roundActive(), qPrintable(game.gameError()), 20000);
             QCOMPARE(game.words().size(), 4);
             if (range.first == QStringLiteral("day")) {
                 for (const QVariant &value : game.words())
                     QVERIFY(value.toMap().value(QStringLiteral("text")).toString().startsWith(QStringLiteral("today")));
             }
             game.startRecall();
-            QVERIFY(game.recallActive());
+            QTRY_VERIFY2_WITH_TIMEOUT(game.recallActive(), qPrintable(game.gameError()), 20000);
             if (range.first == QStringLiteral("day")) {
                 QVERIFY(game.recallCard().value(QStringLiteral("word")).toString().startsWith(QStringLiteral("today")));
                 for (const QVariant &choice : game.recallChoices())
@@ -635,19 +829,22 @@ private slots:
 
     void deletingLiveRoundWordsClearsTheRound()
     {
+        QTemporaryDir pluginDir;
+        QVERIFY(pluginDir.isValid());
+        installGamePlugins(pluginDir);
         AppSettings::instance()->setStudyLang(QStringLiteral("en"));
         saveWords(QStringLiteral("live"), 8);
         LearningGame game;
         game.setRange(QStringLiteral("all"));
         game.startRound();
-        QVERIFY(game.roundActive());
+        QTRY_VERIFY2_WITH_TIMEOUT(game.roundActive(), qPrintable(game.gameError()), 20000);
         const qint64 dealt = game.words().first().toMap().value(QStringLiteral("id")).toLongLong();
         QCOMPARE(game.deleteWords({dealt}), 1);
         QVERIFY(!game.roundActive());
         QCOMPARE(game.totalSaved(), 7);
 
         game.startRecall();
-        QVERIFY(game.recallActive());
+        QTRY_VERIFY2_WITH_TIMEOUT(game.recallActive(), qPrintable(game.gameError()), 20000);
         const qint64 card = game.recallCard().value(QStringLiteral("id")).toLongLong();
         QCOMPARE(game.deleteWords({card}), 1);
         QVERIFY(!game.recallActive());
@@ -857,6 +1054,8 @@ private slots:
                       "open(os.path.join(os.getcwd(),'request.json'),'w').write(json.dumps(req))\n"
                       "print(json.dumps({'ok':True}))\n"));
         qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins::instance()->refresh();
+        Plugins::instance()->setEnabled(QStringLiteral("test.voice"), true);
 
         TranslationService service;
         WordLookup lookup(&service);

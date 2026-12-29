@@ -34,8 +34,9 @@
   keyboard works like mpv's: <kbd>Space</kbd>, arrows, <kbd>[</kbd> <kbd>]</kbd> for speed,
   <kbd>,</kbd> <kbd>.</kbd> for frame steps, <kbd>F</kbd> for fullscreen.
 - **Save words and practise.** Clicked words can be saved, then practised in Practice: Match
-  Game, Context Recall, Word List and Stats, filtered by when you saved them (Today, Week,
-  Month, All).
+  Word List and Stats, plus a tab for each installed game add-on (Match Game, Context
+  Recall and games other people make — Settings → Add-ons → Games), filtered by when you
+  saved them (Today, Week, Month, All).
 - **Works offline if you want.** Download dictionary packs in Settings → Add-ons, then turn on
   **Use offline dictionary only** so word lookups never ask an online service.
 - **Hear every word.** The speaker button uses the built-in voices on your computer

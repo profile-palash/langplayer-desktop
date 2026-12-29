@@ -416,6 +416,7 @@ private slots:
         QVERIFY(!plugins.voiceAvailable());
         QVERIFY(!plugins.speechAvailable());
         QVERIFY(!plugins.backupAvailable());
+        QVERIFY(!plugins.gameAvailable());
 
         const auto writePlugin = [&](const QString &folder, const QByteArray &manifest,
                                      const QString &entry = QStringLiteral("main.py")) {
@@ -441,6 +442,10 @@ private slots:
 #else
                     QStringLiteral("langplayer-whisper-plugin"));
 #endif
+        writePlugin(QStringLiteral("test.game"),
+                    R"({"id":"test.game","name":"Game","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"word-game","hosts":[],"game":{"kind":"choices","tab":"Test Game"},)"
+                    R"("entry":{"type":"python","file":"main.py"}})");
         writePlugin(QStringLiteral("test.backup"),
                     R"({"id":"test.backup","name":"Backup","version":"1.0.0","apiVersion":1,)"
                     R"("type":"backup","hosts":[],"auth":"google","fileExport":true,)"
@@ -448,6 +453,11 @@ private slots:
         plugins.refresh();
         // A previous run may have left these fixture ids disabled.
         plugins.setEnabled(QStringLiteral("test.backup"), true);
+        plugins.setEnabled(QStringLiteral("test.game"), true);
+        QVERIFY(plugins.gameAvailable());
+        QCOMPARE(plugins.gamePlugins().size(), 1);
+        QCOMPARE(plugins.gamePlugins().first().gameKind, QStringLiteral("choices"));
+        QCOMPARE(plugins.gamePlugins().first().gameTab, QStringLiteral("Test Game"));
         QVERIFY(plugins.backupAvailable());
         QCOMPARE(plugins.backupPlugins().size(), 1);
         QCOMPARE(plugins.backupPlugins().first().auth, QStringLiteral("google"));
@@ -462,6 +472,8 @@ private slots:
         plugins.setEnabled(QStringLiteral("test.voice"), false);
         plugins.setEnabled(QStringLiteral("whisper"), false);
         plugins.setEnabled(QStringLiteral("test.backup"), false);
+        plugins.setEnabled(QStringLiteral("test.game"), false);
+        QVERIFY(!plugins.gameAvailable());
         QVERIFY(!plugins.backupAvailable());
         QVERIFY(!plugins.translationAvailable());
         QVERIFY(!plugins.contextAvailable());
@@ -473,6 +485,11 @@ private slots:
         plugins.setEnabled(QStringLiteral("test.voice"), true);
         plugins.setEnabled(QStringLiteral("whisper"), true);
         plugins.setEnabled(QStringLiteral("test.backup"), true);
+        plugins.setEnabled(QStringLiteral("test.game"), true);
+        QVERIFY(plugins.gameAvailable());
+        QCOMPARE(plugins.gamePlugins().size(), 1);
+        QCOMPARE(plugins.gamePlugins().first().gameKind, QStringLiteral("choices"));
+        QCOMPARE(plugins.gamePlugins().first().gameTab, QStringLiteral("Test Game"));
         QVERIFY(plugins.backupAvailable());
         QVERIFY(plugins.translationAvailable() && plugins.contextAvailable() && plugins.voiceAvailable() &&
                 plugins.speechAvailable());

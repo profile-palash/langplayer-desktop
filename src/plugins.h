@@ -69,6 +69,7 @@ class Plugins : public QObject
     Q_PROPERTY(bool voiceAvailable READ voiceAvailable NOTIFY changed)
     Q_PROPERTY(bool speechAvailable READ speechAvailable NOTIFY changed)
     Q_PROPERTY(bool backupAvailable READ backupAvailable NOTIFY changed)
+    Q_PROPERTY(bool gameAvailable READ gameAvailable NOTIFY changed)
 
 public:
     // A resolve may spend ~80 s across the plugin's own attempts, plus a
@@ -87,6 +88,9 @@ public:
     // Backup add-on storing/retrieving one archive (Drive upload allows
     // 120 s today); a hang is a plain failure, core data stays safe.
     static constexpr int kBackupTimeoutMs = 180000;
+    // One word-game round from read-only saved words; a hang is a plain
+    // failure and Practice keeps Word List/Stats.
+    static constexpr int kGameTimeoutMs = 15000;
 
     struct Plugin {
         QString id;
@@ -112,6 +116,12 @@ public:
         // (Local backup); cloud add-ons leave it off.
         QString auth;
         bool fileExport = false;
+        // Word-game add-ons (#135): manifest "game" metadata. Kind picks
+        // the standard core Practice screen (match/recall/choices/input/
+        // statistics); tab is the Practice tab label. No plugin UI.
+        QString gameKind;
+        QString gameTab;
+        QString gameDescription;
         // Validated manifest "settings" schema (generic, see above).
         QJsonArray settingsSchema;
     };
@@ -131,6 +141,7 @@ public:
     bool voiceAvailable() const;
     bool speechAvailable() const;
     bool backupAvailable() const;
+    bool gameAvailable() const;
 
     // Enabled plugin claiming this URL's host, if any.
     const Plugin *match(const QUrl &url) const;
@@ -178,6 +189,14 @@ public:
     // BackupService for that one request only.
     void runBackup(const Plugin &plugin, const QJsonObject &request,
                    std::function<void(const QJsonObject &, const QString &)> done);
+    // Enabled word-game add-ons, in install order (#135).
+    QList<Plugin> gamePlugins() const;
+    const Plugin *gamePlugin(const QString &id) const;
+    // Run one word-game contract request. Re-looked up by id, so an
+    // updated game is used without restarting and a removed/disabled
+    // one fails plainly. Settings ride along generically.
+    void runGame(const Plugin &plugin, const QJsonObject &request,
+                 std::function<void(const QJsonObject &, const QString &)> done);
     void explain(const Plugin &plugin, const QJsonObject &request,
                  std::function<void(const QString &, const QString &)> done);
     // Does a voice plugin's "languages" cover lang? Base codes are compared,

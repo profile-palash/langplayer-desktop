@@ -51,6 +51,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
   LangPlayer and the Google backup add-on never sees your sign-in
   secret; existing Google backups stay visible. The old
   bring-your-own Google client option is removed.
+- Practice games are now add-ons too: install Match Game or Context
+  Recall in Settings → Add-ons → Games, and each installed game gets
+  its own Practice tab. Word List and Stats always stay in LangPlayer.
+  With no game installed, Practice shows just those two and where to
+  install a game. Switching a game off or removing it hides its tab
+  straight away, and updating a game takes effect for the next round
+  with no LangPlayer update or restart. Other people can make their
+  own word games and statistics add-ons from your saved words — a game
+  only ever sees the words in your current Practice filter, read-only,
+  and LangPlayer keeps the score.
 - Add-on features now show only while their add-on is installed and
   switched on: the Translate switch and Translation settings, Word
   help, Make subtitles, and downloaded-voice hints appear when you

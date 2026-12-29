@@ -581,8 +581,8 @@ fields. Invalid fields are dropped. Settings show only while the
 add-on is installed and enabled. The schema describes settings fields
 only — never core screens or player controls, which stay fixed QML in
 main. Add-on feature UI in main (Translate switch, Word help, Make
-subtitles, downloaded-voice hints) likewise shows only while the
-matching add-on is installed and enabled.
+subtitles, downloaded-voice hints, Practice game tabs) likewise shows
+only while the matching add-on is installed and enabled.
 
 ## Backup add-ons
 
@@ -626,6 +626,111 @@ force-refreshed token. Only ever delete your own
 `langplayer-backup-<stamp>.tar` backups, and only after the new
 backup is safely stored and listed. Password settings are masked,
 stored per add-on on this computer, and never in a backup archive.
+
+## Word-game add-ons (Practice games)
+
+Each Practice game is an add-on; LangPlayer is the host. Core keeps the
+Practice screens, the saved-word filter, scoring and result recording,
+and renders every game with the same standard UI — a game never ships
+QML/HTML and never touches the word database. It only receives a
+read-only copy of the words in the user's current Practice filter
+(saved-time range + language, at most 200 words) and returns one round.
+Official add-ons: Match Game (`langplayer-plugin-game-match`) and
+Context Recall (`langplayer-plugin-game-context-recall`); a community
+template with choices/input/statistics modes is
+`langplayer-plugin-game-example`. Registry: kind `plugin`, type
+`word-game`, listed under **Games**. An installed+enabled game gets a
+Practice tab; disabling/removing hides it and clears its live round,
+with no restart. With no game installed, Practice shows only Word List
+and Stats plus where to install a game. Updating a game takes effect
+for the next round.
+
+Manifest: `"type": "word-game"`, `"hosts": []`, no permissions, plus
+game metadata. `kind` is one of `match`, `recall`, `choices`, `input`,
+`statistics`; `tab` is the Practice tab label. Declare settings like
+any add-on (above); they ride along as request `settings`.
+
+```json
+{
+  "id": "org.example.word-game",
+  "name": "Example Game",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "author": "Your name",
+  "type": "word-game",
+  "hosts": [],
+  "game": { "kind": "choices", "tab": "Example Game",
+            "description": "What the game does, in plain words." },
+  "settings": [
+    { "key": "mode", "label": "Mode", "type": "choice", "default": "choices",
+      "options": [{ "value": "choices", "label": "Choices" },
+                  { "value": "input", "label": "Type the word" },
+                  { "value": "statistics", "label": "Statistics" }] }
+  ],
+  "entry": { "type": "python", "file": "main.py" },
+  "permissions": [],
+  "updateUrl": "https://example.com/word-game/latest.json"
+}
+```
+
+One JSON request on stdin per round, one JSON answer on stdout, then
+exit (15 second budget; no daemon, no network, no file writes):
+
+```json
+{ "action": "round", "game": "choices",
+  "filter": { "range": "all", "language": "en" },
+  "avoidIds": [12, 30],
+  "words": [{ "id": 7, "word": "serendipity",
+              "cues": ["", "", "the sentence it was saved from", "", ""],
+              "dictDefinition": "...", "aiContextDefinition": "...",
+              "translation": "...", "ipa": "...", "language": "en",
+              "status": "learning", "correctCount": 2, "wrongCount": 1,
+              "consecutiveCorrect": 1, "savedAt": "2026-12-30T00:00:00Z" }],
+  "settings": { "mode": "choices" } }
+```
+
+`avoidIds` are the previous round's words — prefer others when the pool
+allows. Answer shapes by kind (core validates and caps every field;
+ids must come from the sent words):
+
+```json
+{ "ok": true, "kind": "match",
+  "pairs": [{ "id": 7, "word": "...", "meaning": "...",
+              "source": "ai", "cue": "..." }] }
+{ "ok": true, "kind": "recall",
+  "cards": [{ "id": 7, "choices": [{ "id": 7, "text": "...", "correct": true },
+                                   { "id": 9, "text": "...", "correct": false }] }] }
+{ "ok": true, "kind": "choices", "wordId": 7,
+  "question": "What does ... mean?", "cue": "...",
+  "choices": [{ "id": "a", "text": "..." }, { "id": "b", "text": "..." }],
+  "answerId": "a", "explanation": "..." }
+{ "ok": true, "kind": "input", "wordId": 7,
+  "question": "Type the word for: ...", "cue": "...",
+  "answers": ["serendipity"] }
+{ "ok": true, "kind": "statistics", "title": "Your words",
+  "rows": [{ "label": "Saved words", "value": "42", "detail": "" }] }
+```
+
+Match needs exactly 4 pairs with unique meanings (`source` is `ai` or
+`dictionary`); recall 1–20 cards with 2–6 choices each and exactly one
+correct choice whose id is the card id; choices 2–8 options; input
+1–10 accepted answers (core checks case/space-insensitively);
+statistics 1–50 rows. A `choices`/`input`/`statistics` add-on may
+switch among those three shapes by setting; `match`/`recall` add-ons
+must answer their own kind. When the filtered pool is too small, answer
+`{ "ok": false, "error": "not-enough-words", "message": "plain words" }`
+and LangPlayer shows your message. Core records the result (attempts,
+correct, streak, score) for the round's word — games never write
+results themselves. Setup `{ "action": "setup" }` may answer
+`{ "ok": true }` at once.
+
+Test the contract directly, then package and install it like a source
+plugin (above) and open Practice:
+
+```sh
+echo '{"action":"round","game":"choices","words":[],"settings":{}}' | python3 main.py
+echo '{"action":"setup"}' | python3 main.py
+```
 
 ## Dictionary packs (data only)
 

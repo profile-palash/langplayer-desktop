@@ -2,10 +2,13 @@
 
 #include "appsettings.h"
 #include "languages.h"
+#include "plugins.h"
 #include "wordstore.h"
 
 #include <QDateTime>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QLocale>
 #include <QRandomGenerator>
 #include <QSet>
@@ -139,12 +142,17 @@ void lockCard(QVariantList *list, qint64 id, int points)
         (*list)[i] = map;
     }
 }
+QString cappedText(const QJsonValue &value, int cap)
+{
+    return value.toString().trimmed().left(cap);
+}
 } // namespace
 
 LearningGame::LearningGame(QObject *parent)
     : QObject(parent)
 {
     connect(WordStore::instance(), &WordStore::wordsChanged, this, &LearningGame::reload);
+    connect(Plugins::instance(), &Plugins::changed, this, &LearningGame::onPluginsChanged);
     m_languageFilter = AppSettings::instance()->studyLang();
     connect(AppSettings::instance(), &AppSettings::studyLangChanged, this, [this] {
         m_languageFilter = AppSettings::instance()->studyLang();
@@ -235,6 +243,15 @@ void LearningGame::setMeaningSource(const QString &source)
     m_roundNumber = 0;
     m_lastIds.clear();
     clearMatch();
+    // The choice belongs to the Match add-on's settings (#135); core only
+    // mirrors it for readiness counts. Writing it emits Plugins::changed,
+    // which reloads through onPluginsChanged.
+    for (const Plugins::Plugin &plugin : Plugins::instance()->gamePlugins()) {
+        if (plugin.gameKind == u"match") {
+            Plugins::instance()->setPluginSetting(plugin.id, QStringLiteral("meaningSource"), source);
+            return;
+        }
+    }
     reload();
 }
 
@@ -341,10 +358,23 @@ void LearningGame::refreshCounts()
             mixedTexts.insert(any.text);
         }
     }
-    // The match round is 4 words, picked by SQL strictly inside the selected range.
+    // Games exist only while their add-on is installed+enabled (#135).
+    bool hasMatch = false;
+    bool hasRecall = false;
+    for (const Plugins::Plugin &plugin : Plugins::instance()->gamePlugins()) {
+        if (plugin.gameKind == u"match") {
+            hasMatch = true;
+            const QString source =
+                Plugins::instance()->pluginSettings(plugin).value(QStringLiteral("meaningSource")).toString();
+            if (source == u"mixed" || source == u"ai" || source == u"dictionary")
+                m_meaningSource = source;
+        }
+        if (plugin.gameKind == u"recall")
+            hasRecall = true;
+    }
     m_matchAvailable = int(WordStore::instance()->matchRows(m_languageFilter, m_meaningSource, m_range, {}, 4).size());
-    m_matchReady = m_matchAvailable >= 4;
-    m_recallReady = mixed >= 4 && mixedTexts.size() >= 3;
+    m_matchReady = hasMatch && m_matchAvailable >= 4;
+    m_recallReady = hasRecall && mixed >= 4 && mixedTexts.size() >= 3;
 }
 
 void LearningGame::refreshLibrary()
@@ -399,6 +429,8 @@ bool LearningGame::syncLive()
 
 void LearningGame::clearMatch()
 {
+    ++m_gameToken;
+    m_gameBusy = false;
     m_roundActive = false;
     m_roundComplete = false;
     m_words.clear();
@@ -413,6 +445,8 @@ void LearningGame::clearMatch()
 
 void LearningGame::clearRecall()
 {
+    ++m_gameToken;
+    m_gameBusy = false;
     ++m_recallToken;
     m_recallActive = false;
     m_recallComplete = false;
@@ -421,6 +455,7 @@ void LearningGame::clearRecall()
     m_recallIndex = 0;
     m_recallDeck.clear();
     m_choices.clear();
+    m_recallChoicesByCard.clear();
 }
 
 void LearningGame::reload()
@@ -441,42 +476,29 @@ void LearningGame::reload()
 
 void LearningGame::deal(const QList<qint64> &avoid)
 {
-    // One SQL query deals the 4-word round strictly inside the selected saved range
-    // (avoiding last round's words when possible).
-    const QList<WordStore::Row> picked =
-        WordStore::instance()->matchRows(m_languageFilter, m_meaningSource, m_range, avoid, 4);
-    if (picked.size() < 4) {
+    QString pluginId;
+    for (const Plugins::Plugin &plugin : Plugins::instance()->gamePlugins())
+        if (plugin.gameKind == u"match")
+            pluginId = plugin.id;
+    if (pluginId.isEmpty()) {
+        m_gameError = tr("Install the Match Game add-on in Settings → Add-ons → Games.");
         clearMatch();
-        refreshCounts();
         emit changed();
         return;
     }
-    m_words.clear();
-    m_meanings.clear();
-    m_placed.clear();
-    m_lastIds.clear();
-    for (const WordStore::Row &row : picked) {
-        const MeaningText meaning = meaningText(row, m_meaningSource);
-        m_words.append(wordCard(row));
-        m_meanings.append(meaningCard(row, meaning));
-        m_lastIds.append(row.id);
-    }
-    shuffleList(&m_meanings);
-    ++m_roundNumber;
-    m_selectedWord = -1;
-    m_wrongFlash = false;
-    m_wrongWord = -1;
-    m_wrongMeaning = -1;
-    m_lastPoints = 0;
-    m_roundActive = true;
-    m_roundComplete = false;
     refreshCounts();
-    emit changed();
+    if (!m_matchReady) {
+        m_gameError = tr("Save at least 4 words with meanings to play Match Game.");
+        clearMatch();
+        emit changed();
+        return;
+    }
+    requestRound(pluginId, avoid);
 }
 
 void LearningGame::startRound()
 {
-    if (m_roundActive)
+    if (m_roundActive || m_gameBusy)
         return;
     deal(m_lastIds);
 }
@@ -697,31 +719,12 @@ void LearningGame::buildChoices()
     m_choices.clear();
     if (m_recallIndex < 0 || m_recallIndex >= m_recallDeck.size())
         return;
-    const WordStore::Row &card = m_recallDeck.at(m_recallIndex);
-    const MeaningText correct = meaningText(card, QStringLiteral("mixed"));
-    QList<WordStore::Row> pool = eligibleRows(QStringLiteral("mixed"));
-    shuffleRows(&pool);
-    QList<WordStore::Row> distractors;
-    QSet<QString> seen;
-    for (const WordStore::Row &row : pool) {
-        if (row.id == card.id)
-            continue;
-        const QString text = meaningText(row, QStringLiteral("mixed")).text;
-        if (text.isEmpty() || text == correct.text || seen.contains(text))
-            continue;
-        seen.insert(text);
-        distractors.append(row);
-        if (distractors.size() == 2)
-            break;
+    if (m_recallIndex < m_recallChoicesByCard.size() && !m_recallChoicesByCard.at(m_recallIndex).isEmpty()) {
+        m_choices = m_recallChoicesByCard.at(m_recallIndex);
+        return;
     }
-    m_choices.append(QVariantMap{
-        {QStringLiteral("id"), card.id}, {QStringLiteral("text"), correct.text}, {QStringLiteral("correct"), true}});
-    for (const WordStore::Row &row : distractors) {
-        m_choices.append(QVariantMap{{QStringLiteral("id"), row.id},
-                                     {QStringLiteral("text"), meaningText(row, QStringLiteral("mixed")).text},
-                                     {QStringLiteral("correct"), false}});
-    }
-    shuffleList(&m_choices);
+    // No plugin choices for this card: no round. Core does not invent
+    // game content behind the add-on's back.
 }
 
 QVariantList LearningGame::allWordIds() const
@@ -746,34 +749,26 @@ int LearningGame::deleteWords(const QVariantList &ids)
 
 void LearningGame::startRecall()
 {
-    ++m_recallToken;
-    const QList<WordStore::Row> pool = eligibleRows(QStringLiteral("mixed"));
-    const QList<WordStore::Row> picked = pickRows(pool, m_recallLastIds, 4);
-    if (picked.size() < 4) {
-        m_recallReady = false;
-        m_recallActive = false;
+    if (m_gameBusy)
+        return;
+    QString pluginId;
+    for (const Plugins::Plugin &plugin : Plugins::instance()->gamePlugins())
+        if (plugin.gameKind == u"recall")
+            pluginId = plugin.id;
+    if (pluginId.isEmpty()) {
+        m_gameError = tr("Install the Context Recall add-on in Settings → Add-ons → Games.");
+        clearRecall();
         emit changed();
         return;
     }
-    m_recallDeck = picked;
-    m_recallLastIds.clear();
-    for (const WordStore::Row &row : picked)
-        m_recallLastIds.append(row.id);
-    m_recallIndex = 0;
-    m_recallPick = -1;
-    m_recallRevealed = false;
-    m_recallComplete = false;
-    m_recallActive = true;
-    buildChoices();
-    if (m_choices.size() < 3) {
-        m_recallActive = false;
-        m_recallReady = false;
-        m_recallDeck.clear();
-        m_choices.clear();
+    refreshCounts();
+    if (!m_recallReady) {
+        m_gameError = tr("Save at least 4 words with meanings to play Context Recall.");
+        clearRecall();
         emit changed();
         return;
     }
-    emit changed();
+    requestRound(pluginId, m_recallLastIds);
 }
 
 void LearningGame::pickRecall(int index)
@@ -820,7 +815,8 @@ void LearningGame::confirmRecall()
 
 void LearningGame::nextRecallRound()
 {
-    if (!m_recallReady && !recallReady())
+    refreshCounts();
+    if (!m_recallReady)
         return;
     m_recallComplete = false;
     m_recallActive = false;
@@ -839,6 +835,362 @@ QVariantList LearningGame::wrongMeaningIds() const
             out << id;
     }
     return out;
+}
+
+QVariantList LearningGame::games() const
+{
+    QVariantList out;
+    for (const Plugins::Plugin &plugin : Plugins::instance()->gamePlugins()) {
+        out << QVariantMap{
+            {QStringLiteral("id"), plugin.id},           {QStringLiteral("name"), plugin.name},
+            {QStringLiteral("version"), plugin.version}, {QStringLiteral("kind"), plugin.gameKind},
+            {QStringLiteral("tab"), plugin.gameTab},     {QStringLiteral("description"), plugin.gameDescription}};
+    }
+    return out;
+}
+
+void LearningGame::clearGeneric()
+{
+    ++m_gameToken;
+    m_gameBusy = false;
+    m_genericActive = false;
+    m_genericKind.clear();
+    m_genericTitle.clear();
+    m_genericQuestion.clear();
+    m_genericCue.clear();
+    m_genericChoices.clear();
+    m_genericStats.clear();
+    m_genericPick = -1;
+    m_genericRevealed = false;
+    m_genericCorrect = false;
+    m_genericMessage.clear();
+    m_genericAnswerId.clear();
+    m_genericAnswers.clear();
+    m_genericWordId = -1;
+}
+
+void LearningGame::onPluginsChanged()
+{
+    // Installed-only tabs (#135): removing/disabling a game clears its
+    // live round without restarting; installing one makes it ready.
+    const QList<Plugins::Plugin> installed = Plugins::instance()->gamePlugins();
+    const auto present = [&installed](const QString &id) {
+        for (const Plugins::Plugin &plugin : installed)
+            if (plugin.id == id)
+                return true;
+        return id.isEmpty();
+    };
+    if (!present(m_matchPluginId))
+        clearMatch();
+    if (!present(m_recallPluginId))
+        clearRecall();
+    if (m_genericActive && !present(m_activeGameId))
+        clearGeneric();
+    refreshCounts();
+    emit changed();
+}
+
+void LearningGame::startGame(const QString &id)
+{
+    const Plugins::Plugin *plugin = Plugins::instance()->gamePlugin(id);
+    if (!plugin) {
+        m_gameError = tr("That game add-on is not installed or is switched off.");
+        emit changed();
+        return;
+    }
+    if (plugin->gameKind == u"match") {
+        if (m_roundActive)
+            nextRound();
+        else
+            startRound();
+        return;
+    }
+    if (plugin->gameKind == u"recall") {
+        startRecall();
+        return;
+    }
+    requestRound(id, {});
+}
+
+void LearningGame::requestRound(const QString &pluginId, const QList<qint64> &avoid)
+{
+    const Plugins::Plugin *found = Plugins::instance()->gamePlugin(pluginId);
+    if (!found || m_gameBusy)
+        return;
+    const Plugins::Plugin plugin = *found;
+    const QList<WordStore::Row> rows = languageRows(m_range);
+    QHash<qint64, WordStore::Row> byId;
+    QJsonArray words;
+    for (const WordStore::Row &row : rows) {
+        byId.insert(row.id, row);
+        if (words.size() >= 200)
+            continue;
+        QJsonArray cues;
+        for (const QString &cue : row.cues)
+            cues << cue.left(500);
+        words << QJsonObject{{QStringLiteral("id"), row.id},
+                             {QStringLiteral("word"), row.word.left(200)},
+                             {QStringLiteral("cues"), cues},
+                             {QStringLiteral("dictDefinition"), row.dictDefinition.left(4000)},
+                             {QStringLiteral("aiContextDefinition"), row.aiContextDefinition.left(4000)},
+                             {QStringLiteral("translation"), row.translation.left(500)},
+                             {QStringLiteral("ipa"), row.ipa.left(200)},
+                             {QStringLiteral("language"), row.language},
+                             {QStringLiteral("status"), row.status},
+                             {QStringLiteral("correctCount"), row.correctCount},
+                             {QStringLiteral("wrongCount"), row.wrongCount},
+                             {QStringLiteral("consecutiveCorrect"), row.consecutiveCorrect},
+                             {QStringLiteral("savedAt"), row.savedAt}};
+    }
+    QJsonArray avoidIds;
+    for (qint64 id : avoid)
+        avoidIds << id;
+    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("round")},
+                              {QStringLiteral("game"), plugin.gameKind},
+                              {QStringLiteral("filter"), QJsonObject{{QStringLiteral("range"), m_range},
+                                                                     {QStringLiteral("language"), m_languageFilter}}},
+                              {QStringLiteral("avoidIds"), avoidIds},
+                              {QStringLiteral("words"), words}};
+    m_gameBusy = true;
+    m_gameError.clear();
+    m_activeGameId = pluginId;
+    const int token = ++m_gameToken;
+    emit changed();
+    Plugins::instance()->runGame(
+        plugin, request, [this, token, plugin, byId](const QJsonObject &answer, const QString &error) {
+            if (token != m_gameToken)
+                return;
+            m_gameBusy = false;
+            const auto fail = [this](const QString &message) {
+                m_gameError = message;
+                emit changed();
+            };
+            if (!error.isEmpty()) {
+                fail(error);
+                return;
+            }
+            if (!answer.value(QStringLiteral("ok")).toBool()) {
+                fail(cappedText(answer.value(QStringLiteral("message")), 300).isEmpty()
+                         ? tr("That game could not make a round from these words.")
+                         : cappedText(answer.value(QStringLiteral("message")), 300));
+                return;
+            }
+            const QString kind = cappedText(answer.value(QStringLiteral("kind")), 40);
+            if (plugin.gameKind == u"match") {
+                if (kind != u"match")
+                    return fail(tr("That game sent a round LangPlayer cannot show."));
+                const QJsonArray pairs = answer.value(QStringLiteral("pairs")).toArray();
+                if (pairs.size() != 4)
+                    return fail(tr("That game could not make a round from these words."));
+                QVariantList newWords;
+                QVariantList newMeanings;
+                QList<qint64> ids;
+                QSet<QString> meanings;
+                for (const QJsonValue &value : pairs) {
+                    const QJsonObject pair = value.toObject();
+                    const qint64 id = pair.value(QStringLiteral("id")).toVariant().toLongLong();
+                    const QString meaning = cappedText(pair.value(QStringLiteral("meaning")), 4000);
+                    if (!byId.contains(id) || ids.contains(id) || meaning.isEmpty() || meanings.contains(meaning))
+                        return fail(tr("That game sent a round LangPlayer cannot show."));
+                    ids << id;
+                    meanings.insert(meaning);
+                    const WordStore::Row &row = byId.value(id);
+                    newWords.append(wordCard(row));
+                    MeaningText text;
+                    text.text = meaning;
+                    text.source = cappedText(pair.value(QStringLiteral("source")), 40);
+                    if (text.source != u"ai" && text.source != u"dictionary")
+                        text.source = QStringLiteral("dictionary");
+                    newMeanings.append(meaningCard(row, text));
+                }
+                m_words = newWords;
+                m_meanings = newMeanings;
+                shuffleList(&m_meanings);
+                m_placed.clear();
+                m_lastIds = ids;
+                m_matchPluginId = plugin.id;
+                ++m_roundNumber;
+                m_selectedWord = -1;
+                m_wrongFlash = false;
+                m_wrongWord = -1;
+                m_wrongMeaning = -1;
+                m_lastPoints = 0;
+                m_roundActive = true;
+                m_roundComplete = false;
+                refreshCounts();
+                emit changed();
+                return;
+            }
+            if (plugin.gameKind == u"recall") {
+                if (kind != u"recall")
+                    return fail(tr("That game sent a round LangPlayer cannot show."));
+                const QJsonArray cards = answer.value(QStringLiteral("cards")).toArray();
+                if (cards.isEmpty() || cards.size() > 20)
+                    return fail(tr("That game could not make a round from these words."));
+                QList<WordStore::Row> deck;
+                QList<QVariantList> choicesByCard;
+                QList<qint64> ids;
+                for (const QJsonValue &value : cards) {
+                    const QJsonObject card = value.toObject();
+                    const qint64 id = card.value(QStringLiteral("id")).toVariant().toLongLong();
+                    const QJsonArray choices = card.value(QStringLiteral("choices")).toArray();
+                    if (!byId.contains(id) || ids.contains(id) || choices.size() < 2 || choices.size() > 6)
+                        return fail(tr("That game sent a round LangPlayer cannot show."));
+                    QVariantList clean;
+                    int correct = 0;
+                    QSet<QString> texts;
+                    for (const QJsonValue &choiceValue : choices) {
+                        const QJsonObject choice = choiceValue.toObject();
+                        const qint64 choiceId = choice.value(QStringLiteral("id")).toVariant().toLongLong();
+                        const QString text = cappedText(choice.value(QStringLiteral("text")), 4000);
+                        const bool isCorrect = choice.value(QStringLiteral("correct")).toBool();
+                        if (text.isEmpty() || texts.contains(text) || (isCorrect && choiceId != id))
+                            return fail(tr("That game sent a round LangPlayer cannot show."));
+                        texts.insert(text);
+                        correct += isCorrect ? 1 : 0;
+                        clean.append(QVariantMap{{QStringLiteral("id"), choiceId},
+                                                 {QStringLiteral("text"), text},
+                                                 {QStringLiteral("correct"), isCorrect}});
+                    }
+                    if (correct != 1)
+                        return fail(tr("That game sent a round LangPlayer cannot show."));
+                    ids << id;
+                    deck.append(byId.value(id));
+                    choicesByCard.append(clean);
+                }
+                ++m_recallToken;
+                m_recallDeck = deck;
+                m_recallChoicesByCard = choicesByCard;
+                m_recallLastIds = ids;
+                m_recallPluginId = plugin.id;
+                m_recallIndex = 0;
+                m_recallPick = -1;
+                m_recallRevealed = false;
+                m_recallComplete = false;
+                m_recallActive = true;
+                buildChoices();
+                emit changed();
+                return;
+            }
+            // Generic choices / input / statistics, rendered by core.
+            if (kind != u"choices" && kind != u"input" && kind != u"statistics")
+                return fail(tr("That game sent a round LangPlayer cannot show."));
+            clearGeneric();
+            m_genericKind = kind;
+            m_genericTitle = cappedText(answer.value(QStringLiteral("title")), 120);
+            if (m_genericTitle.isEmpty())
+                m_genericTitle = plugin.gameTab;
+            m_genericQuestion = cappedText(answer.value(QStringLiteral("question")), 1000);
+            m_genericCue = cappedText(answer.value(QStringLiteral("cue")), 1000);
+            m_genericMessage = cappedText(answer.value(QStringLiteral("explanation")), 1000);
+            const qint64 wordId = answer.value(QStringLiteral("wordId")).toVariant().toLongLong();
+            m_genericWordId = byId.contains(wordId) ? wordId : -1;
+            if (kind == u"choices") {
+                const QJsonArray choices = answer.value(QStringLiteral("choices")).toArray();
+                if (m_genericQuestion.isEmpty() || choices.size() < 2 || choices.size() > 8)
+                    return fail(tr("That game sent a round LangPlayer cannot show."));
+                QSet<QString> seen;
+                for (const QJsonValue &value : choices) {
+                    const QJsonObject choice = value.toObject();
+                    const QString id = cappedText(choice.value(QStringLiteral("id")), 80);
+                    const QString text = cappedText(choice.value(QStringLiteral("text")), 1000);
+                    if (id.isEmpty() || text.isEmpty() || seen.contains(id))
+                        return fail(tr("That game sent a round LangPlayer cannot show."));
+                    seen.insert(id);
+                    m_genericChoices.append(QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("text"), text}});
+                }
+                m_genericAnswerId = cappedText(answer.value(QStringLiteral("answerId")), 80);
+                if (!seen.contains(m_genericAnswerId)) {
+                    clearGeneric();
+                    return fail(tr("That game sent a round LangPlayer cannot show."));
+                }
+            } else if (kind == u"input") {
+                if (m_genericQuestion.isEmpty())
+                    return fail(tr("That game sent a round LangPlayer cannot show."));
+                for (const QJsonValue &value : answer.value(QStringLiteral("answers")).toArray()) {
+                    const QString text = cappedText(value, 200);
+                    if (!text.isEmpty() && m_genericAnswers.size() < 10)
+                        m_genericAnswers << text;
+                }
+                if (m_genericAnswers.isEmpty())
+                    return fail(tr("That game sent a round LangPlayer cannot show."));
+            } else {
+                const QJsonArray rows = answer.value(QStringLiteral("rows")).toArray();
+                if (rows.isEmpty() || rows.size() > 50)
+                    return fail(tr("That game sent a round LangPlayer cannot show."));
+                for (const QJsonValue &value : rows) {
+                    const QJsonObject row = value.toObject();
+                    const QString label = cappedText(row.value(QStringLiteral("label")), 120);
+                    if (label.isEmpty())
+                        continue;
+                    m_genericStats.append(
+                        QVariantMap{{QStringLiteral("label"), label},
+                                    {QStringLiteral("value"), cappedText(row.value(QStringLiteral("value")), 120)},
+                                    {QStringLiteral("detail"), cappedText(row.value(QStringLiteral("detail")), 300)}});
+                }
+                if (m_genericStats.isEmpty())
+                    return fail(tr("That game sent a round LangPlayer cannot show."));
+            }
+            m_genericActive = true;
+            emit changed();
+        });
+}
+
+void LearningGame::pickGeneric(int index)
+{
+    if (!m_genericActive || m_genericRevealed || index < 0 || index >= m_genericChoices.size())
+        return;
+    m_genericPick = index;
+    emit changed();
+}
+
+void LearningGame::confirmGeneric()
+{
+    if (!m_genericActive || m_genericKind != u"choices" || m_genericRevealed || m_genericPick < 0 ||
+        m_genericPick >= m_genericChoices.size())
+        return;
+    const QString picked = m_genericChoices.at(m_genericPick).toMap().value(QStringLiteral("id")).toString();
+    m_genericCorrect = picked == m_genericAnswerId;
+    m_genericRevealed = true;
+    ++m_attempts;
+    if (m_genericCorrect) {
+        ++m_streak;
+        ++m_correct;
+        m_lastPoints = 10 + (m_streak > 1 ? 5 * (m_streak - 1) : 0);
+        m_score += m_lastPoints;
+    } else {
+        m_streak = 0;
+        m_lastPoints = 0;
+    }
+    if (m_genericWordId >= 0)
+        WordStore::instance()->recordResult(m_genericWordId, m_genericCorrect);
+    emit changed();
+}
+
+void LearningGame::answerGeneric(const QString &text)
+{
+    if (!m_genericActive || m_genericKind != u"input" || m_genericRevealed)
+        return;
+    const QString given = WordStore::normalize(text);
+    m_genericCorrect = false;
+    for (const QString &answer : m_genericAnswers)
+        m_genericCorrect = m_genericCorrect || given == WordStore::normalize(answer);
+    m_genericRevealed = true;
+    ++m_attempts;
+    if (m_genericCorrect) {
+        ++m_streak;
+        ++m_correct;
+        m_lastPoints = 10 + (m_streak > 1 ? 5 * (m_streak - 1) : 0);
+        m_score += m_lastPoints;
+    } else {
+        m_streak = 0;
+        m_lastPoints = 0;
+        if (m_genericMessage.isEmpty() && !m_genericAnswers.isEmpty())
+            m_genericMessage = tr("Answer: %1").arg(m_genericAnswers.first());
+    }
+    if (m_genericWordId >= 0)
+        WordStore::instance()->recordResult(m_genericWordId, m_genericCorrect);
+    emit changed();
 }
 
 QVariantList LearningGame::attemptHistory() const
