@@ -619,6 +619,9 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 24
+        // Reserve the footer line so Practice content never sits under
+        // the copyright label below (#127).
+        anchors.bottomMargin: 40
         spacing: 16
 
         // Practice header: tabs on the first row with the language and the
@@ -1708,7 +1711,7 @@ Item {
                     spacing: 12
                     visible: view.shownRows.length > 0
                     Label { text: qsTr("Word"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colWord }
-                    Label { text: qsTr("Subtitle Cue & AI Context"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true }
+                    Label { text: qsTr("Subtitle Cue & Context"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true }
                     Label { text: qsTr("Status"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colStatus }
                     Label { text: qsTr("Matches (R / W)"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colMatches }
                     Label { text: qsTr("Streak"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colStreak }
@@ -2188,6 +2191,10 @@ Item {
                         }
                     }
                     Rectangle {
+                        // Saved Context text is the user's data and stays;
+                        // with none saved and no add-on, no empty AI block.
+                        visible: Plugins.contextAvailable
+                                 || (view.detailRow && (view.detailRow.aiContextDefinition || "").length > 0)
                         Layout.fillWidth: true
                         radius: Theme.radius
                         color: Theme.glass
@@ -2330,6 +2337,17 @@ Item {
 
             }
         }
+    }
+
+    // Same small centred copyright footer as home and the player (#127).
+    Label {
+        objectName: "practiceCopyright"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 14
+        text: qsTr("© %1 LangPlayer. Md Palash Hossain.").arg(new Date().getFullYear())
+        color: Theme.muted
+        font.pixelSize: 12
     }
 
     // Delete saved words: choose filtered or all, see the exact count, type

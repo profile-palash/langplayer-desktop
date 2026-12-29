@@ -26,9 +26,8 @@
 - **The whole transcript, right away.** Subtitles embedded in MKV files appear as a scrolling
   transcript next to the video, all of them, as soon as the file opens. This works for files on
   your disk and for files streamed over HTTP from a home server.
-- **Translation line by line.** Press <kbd>T</kbd> to show each line in your language. Google
-  Translate and MyMemory work without an account; DeepL, Gemini or any OpenAI-compatible API work
-  with your own key. Or pick another subtitle track in the translation menu (the translate icon) and read that instead — LangPlayer remembers it for each video.
+- **Translation line by line.** Press <kbd>T</kbd> to show each line in your language, with a
+  translation add-on installed from Settings → Add-ons (online or offline). Or pick another subtitle track in the translation menu (the translate icon) and read that instead — LangPlayer remembers it for each video.
 - **Your subtitle files too.** Drop an `.srt`, `.vtt` or `.ass` file on the window. Fix subtitles
   that are early or late with <kbd>Z</kbd> and <kbd>X</kbd>.
 - **A real player underneath.** mpv plays almost any format, with hardware decoding, and the
@@ -40,16 +39,16 @@
 - **Works offline if you want.** Download dictionary packs in Settings → Add-ons, then turn on
   **Use offline dictionary only** so word lookups never ask an online service.
 - **Hear every word.** The speaker button uses the built-in voices on your computer
-  (listed in Settings → Word help). More voices can be downloaded in Settings → Add-ons
+  (listed in Settings → Dictionary). More voices can be downloaded in Settings → Add-ons
   under **Voices**; an installed voice for your study language speaks first, with a
   built-in voice as fallback.
 - **Separate subtitle and translation menus.** Clean icon buttons on the controls open
   separate menus, each with a search box for long language lists.
 - **Touchpad gestures.** Tap the video to pause or resume, two-finger tap to
-  repeat the subtitle, swipe for the previous/next subtitle, scroll for
+  repeat the subtitle, swipe left for the next subtitle or right for the previous, scroll for
   volume and seeking, pinch or double tap for fullscreen. On by default;
-  Settings → Video turns them off. With the mouse, drag left or right for
-  the previous/next subtitle; click pauses or resumes and double click
+  Settings → Video turns them off. With the mouse, drag left for
+  the next subtitle or right for the previous; click pauses or resumes and double click
   toggles fullscreen.
 - **Three layouts.** *Clean* (video and subtitle), *Study* (plus the transcript) and *Cinema* (the
   video edge to edge, subtitles on the picture). <kbd>L</kbd> switches between them.
@@ -103,12 +102,14 @@ everything else.
 ## Privacy
 
 LangPlayer is completely free and has no LangPlayer account, analytics or telemetry. It only
-talks to the internet when you ask it to: to play a link, to translate (the text of the subtitle
-line goes to the translation service you picked), to look up a word (the word goes to Wiktionary
+talks to the internet when you ask it to: to play a link, to translate with an online
+translation add-on you installed (the text of the subtitle line goes to that add-on's
+service), to look up a word (the word goes to Wiktionary
 or dictionaryapi.dev, unless you turn on **Use offline dictionary only**), to download add-ons
 you choose, and to back up to your own Google Drive if you sign in for that. Translations are
-cached on your computer. API keys are stored in the app's settings file, in plain text, on your
-computer only.
+cached on your computer. Add-on settings, including any key you give an
+add-on, are stored in the app's settings file, in plain text, on your
+computer only, shown hidden, and never included in backups.
 
 Full policy: [Privacy](https://langplayer.palashh.com.bd/privacy.html) · [Terms](https://langplayer.palashh.com.bd/terms.html)
 

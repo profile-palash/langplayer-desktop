@@ -222,40 +222,6 @@ private slots:
         QCOMPARE(window.at(2), QStringLiteral("only"));
         QCOMPARE(window.at(3), QString());
         QCOMPARE(window.at(4), QString());
-        QVERIFY(ContextPrompt::defaultTemplate().contains(QStringLiteral("{word}")));
-        QVERIFY(ContextPrompt::defaultTemplate().contains(QStringLiteral("{cues}")));
-        const QString rendered =
-            ContextPrompt::render(QStringLiteral("{word}\n{cues}\n{line3}"), QStringLiteral("only"), window);
-        QVERIFY(!rendered.contains(QStringLiteral("{word}")));
-        QVERIFY(!rendered.contains(QStringLiteral("{cues}")));
-        QVERIFY(rendered.contains(QStringLiteral("3. only")));
-        QVERIFY(rendered.endsWith(QStringLiteral("only")));
-        const QString fromDefault =
-            ContextPrompt::render(ContextPrompt::defaultTemplate(), QStringLiteral("only"), window);
-        QVERIFY(fromDefault.contains(QStringLiteral("3. only")));
-        QVERIFY(!fromDefault.contains(QStringLiteral("{cues}")));
-        const QString legacy =
-            ContextPrompt::render(QStringLiteral("explain {word} in line 3"), QStringLiteral("only"), window);
-        QVERIFY(legacy.contains(QStringLiteral("explain only in line 3")));
-        QVERIFY(legacy.contains(QStringLiteral("3. only")));
-    }
-
-    void myMemoryEmailParameter()
-    {
-        const QUrl anon = TranslationService::myMemoryRequestUrl(QStringLiteral("hello there"), QStringLiteral("en"),
-                                                                 QStringLiteral("bn"), {});
-        const QUrlQuery anonQuery(anon);
-        QCOMPARE(anon.path(), QStringLiteral("/get"));
-        QVERIFY(!anonQuery.hasQueryItem(QStringLiteral("de")));
-        QCOMPARE(anonQuery.queryItemValue(QStringLiteral("q"), QUrl::FullyDecoded), QStringLiteral("hello there"));
-        QCOMPARE(anonQuery.queryItemValue(QStringLiteral("langpair"), QUrl::FullyDecoded), QStringLiteral("en|bn"));
-
-        const QUrl signedIn = TranslationService::myMemoryRequestUrl(
-            QStringLiteral("a&b"), QStringLiteral("en"), QStringLiteral("bn"), QStringLiteral("user+test@example.com"));
-        const QUrlQuery signedQuery(signedIn);
-        QCOMPARE(signedQuery.queryItemValue(QStringLiteral("de"), QUrl::FullyDecoded),
-                 QStringLiteral("user+test@example.com"));
-        QVERIFY(signedIn.toString().contains(QStringLiteral("de=")));
     }
 
     void backupScheduleDue()
@@ -358,10 +324,25 @@ private slots:
         QVERIFY(!auth.signedIn());
         QVERIFY(AppSettings::instance()->googleRefreshToken().isEmpty());
 
-        // Own credentials must never travel inside a backup export.
+        // Google sign-in state must never travel inside a backup export:
+        // not the own-client secret, not the refresh token, not the email.
+        AppSettings::instance()->setGoogleEmail(QStringLiteral("user@example.com"));
+        AppSettings::instance()->setGoogleRefreshToken(QStringLiteral("refresh-token"));
         const QJsonObject exported = AppSettings::instance()->exportJson();
         QVERIFY(!exported.contains(QStringLiteral("google/ownClientId")));
         QVERIFY(!exported.contains(QStringLiteral("google/ownClientSecret")));
+        QVERIFY(!exported.contains(QStringLiteral("google/email")));
+        QVERIFY(!exported.contains(QStringLiteral("google/refreshToken")));
+        // And an older backup carrying them must not import them.
+        AppSettings::instance()->setGoogleEmail({});
+        AppSettings::instance()->setGoogleRefreshToken({});
+        AppSettings::instance()->importJson(
+            QJsonObject{{QStringLiteral("google/email"), QStringLiteral("x@y.z")},
+                        {QStringLiteral("google/refreshToken"), QStringLiteral("tok")},
+                        {QStringLiteral("google/ownClientSecret"), QStringLiteral("s")}});
+        QVERIFY(AppSettings::instance()->googleEmail().isEmpty());
+        QVERIFY(AppSettings::instance()->googleRefreshToken().isEmpty());
+        QCOMPARE(AppSettings::instance()->googleOwnClientSecret(), QStringLiteral("own-secret"));
 
         auth.clearOwnClient();
         QVERIFY(!auth.usingOwnClient());

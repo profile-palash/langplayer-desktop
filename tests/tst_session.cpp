@@ -1,4 +1,5 @@
 #include "appsettings.h"
+#include "contextai.h"
 #include "plugins.h"
 #include "session.h"
 #include "translation.h"
@@ -401,6 +402,75 @@ private slots:
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 
+    // Issue #133: feature availability follows installed + enabled
+    // state for every add-on type, with no restart.
+    void pluginFeatureAvailability()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins plugins(nullptr);
+        QVERIFY(!plugins.translationAvailable());
+        QVERIFY(!plugins.contextAvailable());
+        QVERIFY(!plugins.voiceAvailable());
+        QVERIFY(!plugins.speechAvailable());
+
+        const auto writePlugin = [&](const QString &folder, const QByteArray &manifest,
+                                     const QString &entry = QStringLiteral("main.py")) {
+            const QString pluginDir = dir.filePath(folder);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QVERIFY(writeFile(pluginDir + QStringLiteral("/plugin.json"), manifest));
+            QVERIFY(writeFile(pluginDir + u'/' + entry, QByteArray("# fixture\n")));
+        };
+        writePlugin(QStringLiteral("test.translate"),
+                    R"({"id":"test.translate","name":"Translator","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"translate","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("test.context"),
+                    R"({"id":"test.context","name":"Context","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"context","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("test.voice"),
+                    R"({"id":"test.voice","name":"Voice","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"voice","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("whisper"),
+                    R"({"id":"whisper","name":"Speech","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"speech","hosts":[],"entry":{"type":"executable","file":"langplayer-whisper-plugin"}})",
+#ifdef Q_OS_WIN
+                    QStringLiteral("langplayer-whisper-plugin.exe"));
+#else
+                    QStringLiteral("langplayer-whisper-plugin"));
+#endif
+        plugins.refresh();
+        QVERIFY(plugins.translationAvailable());
+        QVERIFY(plugins.contextAvailable());
+        QVERIFY(plugins.voiceAvailable());
+        QVERIFY(plugins.speechAvailable());
+
+        plugins.setEnabled(QStringLiteral("test.translate"), false);
+        plugins.setEnabled(QStringLiteral("test.context"), false);
+        plugins.setEnabled(QStringLiteral("test.voice"), false);
+        plugins.setEnabled(QStringLiteral("whisper"), false);
+        QVERIFY(!plugins.translationAvailable());
+        QVERIFY(!plugins.contextAvailable());
+        QVERIFY(!plugins.voiceAvailable());
+        QVERIFY(!plugins.speechAvailable());
+
+        plugins.setEnabled(QStringLiteral("test.translate"), true);
+        plugins.setEnabled(QStringLiteral("test.context"), true);
+        plugins.setEnabled(QStringLiteral("test.voice"), true);
+        plugins.setEnabled(QStringLiteral("whisper"), true);
+        QVERIFY(plugins.translationAvailable() && plugins.contextAvailable() && plugins.voiceAvailable() &&
+                plugins.speechAvailable());
+        plugins.removePlugin(QStringLiteral("test.translate"));
+        plugins.removePlugin(QStringLiteral("test.context"));
+        plugins.removePlugin(QStringLiteral("test.voice"));
+        plugins.removePlugin(QStringLiteral("whisper"));
+        QVERIFY(!plugins.translationAvailable());
+        QVERIFY(!plugins.contextAvailable());
+        QVERIFY(!plugins.voiceAvailable());
+        QVERIFY(!plugins.speechAvailable());
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
     void voiceLanguageMatch()
     {
         QVERIFY(Plugins::languageMatches({QStringLiteral("en")}, QStringLiteral("en-US")));
@@ -726,6 +796,251 @@ private slots:
         QCOMPARE(QString::fromUtf8(marker.readAll()), QStringLiteral("setup\ntranslate\ntranslate\n"));
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
         Plugins::instance()->refresh();
+    }
+
+    // Issues #130/#131: translation and Context are add-on only. No
+    // add-on gives a plain install message (no built-in fallback), an
+    // updated add-on is used for new lines/words without restarting
+    // (same service instance throughout), and disabled, removed, or
+    // broken add-ons give plain messages. Already-cached lines may stay
+    // as first shown, even after the add-on is removed.
+    void translationAndContextAddonOnlyUseUpdatedAddon()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Translate plugin setup needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        Plugins *plugins = Plugins::instance();
+        plugins->refresh();
+        QCOMPARE(plugins->plugins().size(), 0);
+
+        AppSettings *settings = AppSettings::instance();
+        const bool oldOffline = settings->offlineDictionary();
+        settings->setOfflineDictionary(false);
+
+        TranslationService service;
+        const auto translateOne = [&](const QString &line) {
+            bool done = false;
+            QStringList results;
+            QString error;
+            service.translateMany({line}, QStringLiteral("en"), QStringLiteral("bn"), &service,
+                                  [&](const QStringList &texts, const QString &err) {
+                                      results = texts;
+                                      error = err;
+                                      done = true;
+                                  });
+            if (!QTest::qWaitFor([&] { return done; }, 15000))
+                return QStringLiteral("<timeout>");
+            if (!error.isEmpty())
+                return QStringLiteral("<error:") + error + QStringLiteral(">");
+            return results.value(0);
+        };
+        const auto installZip = [&](const QString &fileName, const QByteArray &manifest, const QByteArray &mainPy) {
+            const QString zipPath = dir.filePath(fileName);
+            if (!writeFile(zipPath,
+                           makeZip({{QStringLiteral("plugin.json"), manifest}, {QStringLiteral("main.py"), mainPy}})))
+                return false;
+            if (!plugins->installFromFile(QUrl::fromLocalFile(zipPath)))
+                return false;
+            return QTest::qWaitFor([&] { return !plugins->busy(); }, 15000);
+        };
+        const auto translateManifest = [](const QString &version) {
+            return QStringLiteral(R"({"id":"test.cascade","name":"Cascade Translator","version":"%1",)"
+                                  R"("apiVersion":1,"type":"translate","hosts":[],"languages":["en","bn"],)"
+                                  R"("entry":{"type":"python","file":"main.py"}})")
+                .arg(version)
+                .toUtf8();
+        };
+        const auto translateMain = [](const QString &marker) {
+            return QStringLiteral("import json,os,sys\n"
+                                  "req=json.load(sys.stdin)\n"
+                                  "marker=os.path.join(os.path.dirname(os.getcwd()),'cascade-actions.txt')\n"
+                                  "open(marker,'a').write('%1:'+req.get('action','')+'\\n')\n"
+                                  "if req.get('action')=='translate':\n"
+                                  "    print(json.dumps({'ok':True,'text':'%1:'+req['text']}))\n"
+                                  "else:\n"
+                                  "    print(json.dumps({'ok':True}))\n")
+                .arg(marker)
+                .toUtf8();
+        };
+        const QString tag = dir.path();
+        const QString line1 = QStringLiteral("cascade one ") + tag;
+        const QString line2 = QStringLiteral("cascade two ") + tag;
+        const QString line3 = QStringLiteral("cascade three ") + tag;
+        const QString line4 = QStringLiteral("cascade four ") + tag;
+        const QString line5 = QStringLiteral("cascade five ") + tag;
+        const QString line6 = QStringLiteral("cascade six ") + tag;
+
+        const QString installMessage =
+            QStringLiteral("<error:Install a translation add-on in Settings → Add-ons to translate new lines.>");
+        // 1. No add-on: plain install message, no built-in fallback.
+        QCOMPARE(translateOne(line1), installMessage);
+
+        // 2. Install v1: next uncached line uses the add-on.
+        QVERIFY(installZip(QStringLiteral("cascade-v1.zip"), translateManifest(QStringLiteral("1.0.0")),
+                           translateMain(QStringLiteral("v1"))));
+        QCOMPARE(plugins->status(), QStringLiteral("Installed Cascade Translator 1.0.0."));
+        QCOMPARE(plugins->plugins().first().toMap().value(QStringLiteral("version")).toString(),
+                 QStringLiteral("1.0.0"));
+        QCOMPARE(translateOne(line2), QStringLiteral("v1:") + line2);
+
+        // 3. Update to v2 in the same app instance: setup runs, version
+        // shows, new line uses v2; the already-cached line stays v1.
+        QVERIFY(installZip(QStringLiteral("cascade-v2.zip"), translateManifest(QStringLiteral("2.0.0")),
+                           translateMain(QStringLiteral("v2"))));
+        QCOMPARE(plugins->status(), QStringLiteral("Installed Cascade Translator 2.0.0."));
+        QCOMPARE(plugins->plugins().first().toMap().value(QStringLiteral("version")).toString(),
+                 QStringLiteral("2.0.0"));
+        QCOMPARE(translateOne(line3), QStringLiteral("v2:") + line3);
+        QCOMPARE(translateOne(line2), QStringLiteral("v1:") + line2); // cached, stated plainly
+
+        // 4. Disabled, then removed: plain install message, no stuck
+        // line, and the already-cached line still shows.
+        plugins->setEnabled(QStringLiteral("test.cascade"), false);
+        QCOMPARE(translateOne(line4), installMessage);
+        plugins->setEnabled(QStringLiteral("test.cascade"), true);
+        plugins->removePlugin(QStringLiteral("test.cascade"));
+        QCOMPARE(plugins->plugins().size(), 0);
+        QCOMPARE(translateOne(line5), installMessage);
+        QCOMPARE(translateOne(line2), QStringLiteral("v1:") + line2); // cached
+
+        // 5. Broken add-on: setup ok, translate fails, plain message.
+        QVERIFY(installZip(QStringLiteral("cascade-v3.zip"), translateManifest(QStringLiteral("3.0.0")),
+                           QByteArray("import json,sys\n"
+                                      "req=json.load(sys.stdin)\n"
+                                      "if req.get('action')=='translate':\n"
+                                      "    print(json.dumps({'error':'translate','message':'broken'}))\n"
+                                      "else:\n"
+                                      "    print(json.dumps({'ok':True}))\n")));
+        QCOMPARE(translateOne(line6),
+                 QStringLiteral("<error:The translation add-on could not translate that. Check it in "
+                                "Settings → Add-ons, or try again.>"));
+        plugins->removePlugin(QStringLiteral("test.cascade"));
+
+        QFile marker(dir.filePath(QStringLiteral("plugins/cascade-actions.txt")));
+        QVERIFY(marker.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(marker.readAll()),
+                 QStringLiteral("v1:setup\nv1:translate\nv2:setup\nv2:translate\n"));
+
+        // Context AI add-on only: install message, add-on v1, updated
+        // v2, disabled/removed/broken plain messages, no restarting.
+        ContextAi context;
+        const auto explainOne = [&](const QString &word) {
+            context.explain(word, {QStringLiteral("line with ") + word}, QStringLiteral("en"), QStringLiteral("bn"));
+            if (!QTest::qWaitFor([&] { return !context.busy(); }, 15000))
+                return QStringLiteral("<timeout>");
+            return context.error().isEmpty() ? context.text() : QStringLiteral("<error:") + context.error() + u'>';
+        };
+        QCOMPARE(explainOne(QStringLiteral("alpha")),
+                 QStringLiteral("<error:Install the Context AI add-on in Settings → Add-ons for word help.>"));
+        const auto contextManifest = [](const QString &version) {
+            return QStringLiteral(
+                       R"({"id":"test.context","name":"Cascade Context","version":"%1",)"
+                       R"("apiVersion":1,"type":"context","hosts":[],"entry":{"type":"python","file":"main.py"},)"
+                       R"("settings":[{"key":"provider","label":"AI service","type":"choice","default":"gemini",)"
+                       R"("options":[{"value":"gemini","label":"Gemini"},{"value":"openai","label":"OpenAI"}]},)"
+                       R"({"key":"apiKey","label":"API key","type":"password","default":""},)"
+                       R"({"key":"prompt","label":"Prompt","type":"textarea","default":"Explain {word}"},)"
+                       R"({"key":"bad key!","label":"Bad","type":"text"},)"
+                       R"({"key":"evil","label":"Evil","type":"script"}]})")
+                .arg(version)
+                .toUtf8();
+        };
+        const auto contextMain = [](const QString &marker) {
+            return QStringLiteral(
+                       "import json,sys\n"
+                       "req=json.load(sys.stdin)\n"
+                       "if req.get('action')=='explain':\n"
+                       "    st=req.get('settings',{ })\n"
+                       "    print(json.dumps({'ok':True,'text':'%1:'+req['word']+':'+st.get('provider','')+':'+('key' "
+                       "if st.get('apiKey') else 'nokey')}))\n"
+                       "else:\n"
+                       "    print(json.dumps({'ok':True}))\n")
+                .arg(marker)
+                .toUtf8();
+        };
+        QVERIFY(installZip(QStringLiteral("context-v1.zip"), contextManifest(QStringLiteral("1.0.0")),
+                           contextMain(QStringLiteral("ctxv1"))));
+        // Schema validated: bad key/type dropped; defaults applied.
+        const QVariantMap ctxInstalled = plugins->plugins().first().toMap();
+        QCOMPARE(ctxInstalled.value(QStringLiteral("settings")).toList().size(), 3);
+        QCOMPARE(
+            ctxInstalled.value(QStringLiteral("settingValues")).toMap().value(QStringLiteral("provider")).toString(),
+            QStringLiteral("gemini"));
+        QCOMPARE(explainOne(QStringLiteral("bravo")), QStringLiteral("ctxv1:bravo:gemini:nokey"));
+        // Generic settings: core stores, masks in UI, passes to add-on.
+        plugins->setPluginSetting(QStringLiteral("test.context"), QStringLiteral("provider"), QStringLiteral("openai"));
+        plugins->setPluginSetting(QStringLiteral("test.context"), QStringLiteral("apiKey"),
+                                  QStringLiteral("fixture-key"));
+        QCOMPARE(explainOne(QStringLiteral("bravo2")), QStringLiteral("ctxv1:bravo2:openai:key"));
+        QVERIFY(installZip(QStringLiteral("context-v2.zip"), contextManifest(QStringLiteral("2.0.0")),
+                           contextMain(QStringLiteral("ctxv2"))));
+        QCOMPARE(plugins->plugins().first().toMap().value(QStringLiteral("version")).toString(),
+                 QStringLiteral("2.0.0"));
+        // Update keeps the add-on's stored settings.
+        QCOMPARE(explainOne(QStringLiteral("charlie")), QStringLiteral("ctxv2:charlie:openai:key"));
+        plugins->setEnabled(QStringLiteral("test.context"), false);
+        QCOMPARE(explainOne(QStringLiteral("delta")),
+                 QStringLiteral("<error:Install the Context AI add-on in Settings → Add-ons for word help.>"));
+        plugins->setEnabled(QStringLiteral("test.context"), true);
+        plugins->removePlugin(QStringLiteral("test.context"));
+        QCOMPARE(explainOne(QStringLiteral("echo")),
+                 QStringLiteral("<error:Install the Context AI add-on in Settings → Add-ons for word help.>"));
+        QVERIFY(installZip(QStringLiteral("context-v3.zip"), contextManifest(QStringLiteral("3.0.0")),
+                           QByteArray("import json,sys\n"
+                                      "req=json.load(sys.stdin)\n"
+                                      "if req.get('action')=='explain':\n"
+                                      "    print(json.dumps({'error':'explain','message':'broken'}))\n"
+                                      "else:\n"
+                                      "    print(json.dumps({'ok':True}))\n")));
+        QCOMPARE(explainOne(QStringLiteral("foxtrot")),
+                 QStringLiteral("<error:The Context AI add-on could not explain that. Check it in "
+                                "Settings → Add-ons, or try again.>"));
+        plugins->removePlugin(QStringLiteral("test.context"));
+        QSettings().remove(QStringLiteral("pluginSettings/test.context"));
+
+        settings->setOfflineDictionary(oldOffline);
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
+    }
+
+    // Issue #132: old AI settings migrate once into the Context add-on's
+    // generic settings; core AI keys are removed and add-on settings
+    // (which can hold secrets) never travel in a backup export.
+    void aiSettingsMigrateToContextAddonSettings()
+    {
+        QSettings store;
+        const QVariant oldProvider = store.value(QStringLiteral("pluginSettings/context-ai/provider"));
+        const QVariant oldKey = store.value(QStringLiteral("pluginSettings/context-ai/apiKey"));
+        store.remove(QStringLiteral("pluginSettings/context-ai"));
+        store.setValue(QStringLiteral("ai/list"),
+                       QStringLiteral("[{\"id\":\"a1\",\"name\":\"Mine\",\"type\":\"anthropic\","
+                                      "\"apiKey\":\"migrated-key\",\"baseUrl\":\"\",\"model\":\"m1\"}]"));
+        store.setValue(QStringLiteral("contextAi/provider"), QStringLiteral("api:a1"));
+        store.setValue(QStringLiteral("contextAi/prompt"), QStringLiteral("Explain {word} please"));
+        AppSettings *settings = AppSettings::instance();
+        settings->importJson(QJsonObject{}); // runs migration
+        QCOMPARE(store.value(QStringLiteral("pluginSettings/context-ai/provider")).toString(),
+                 QStringLiteral("anthropic"));
+        QCOMPARE(store.value(QStringLiteral("pluginSettings/context-ai/apiKey")).toString(),
+                 QStringLiteral("migrated-key"));
+        QCOMPARE(store.value(QStringLiteral("pluginSettings/context-ai/model")).toString(), QStringLiteral("m1"));
+        QCOMPARE(store.value(QStringLiteral("pluginSettings/context-ai/prompt")).toString(),
+                 QStringLiteral("Explain {word} please"));
+        QVERIFY(!store.contains(QStringLiteral("ai/list")));
+        QVERIFY(!store.contains(QStringLiteral("contextAi/provider")));
+        const QJsonObject exported = settings->exportJson();
+        for (auto it = exported.begin(); it != exported.end(); ++it)
+            QVERIFY2(!it.key().startsWith(QStringLiteral("pluginSettings/")), qPrintable(it.key()));
+        store.remove(QStringLiteral("pluginSettings/context-ai"));
+        if (oldProvider.isValid())
+            store.setValue(QStringLiteral("pluginSettings/context-ai/provider"), oldProvider);
+        if (oldKey.isValid())
+            store.setValue(QStringLiteral("pluginSettings/context-ai/apiKey"), oldKey);
     }
 
     // A registry translate entry is kind "plugin" with type "translate";
@@ -1110,6 +1425,19 @@ private slots:
     // cue's, and Translate on/off still controls it.
     void translationTrackOwnTiming()
     {
+        // The Translate switch controls a manual track only while a
+        // translation add-on is installed (#133); give this test one.
+        QTemporaryDir pluginDir;
+        QVERIFY(pluginDir.isValid());
+        QVERIFY(QDir().mkpath(pluginDir.filePath(QStringLiteral("test.translate"))));
+        QVERIFY(writeFile(pluginDir.filePath(QStringLiteral("test.translate/plugin.json")),
+                          QByteArray(R"({"id":"test.translate","name":"Translator","version":"1.0.0",)"
+                                     R"("apiVersion":1,"type":"translate","hosts":[],)"
+                                     R"("entry":{"type":"python","file":"main.py"}})")));
+        QVERIFY(writeFile(pluginDir.filePath(QStringLiteral("test.translate/main.py")), QByteArray("# fixture\n")));
+        qputenv("LANGPLAYER_PLUGIN_DIR", pluginDir.path().toUtf8());
+        Plugins::instance()->refresh();
+        QVERIFY(Plugins::instance()->translationAvailable());
         Session s;
         s.setCuesForTesting(sampleCues()); // study: 1.0-2.5, 4.0-6.0, ...
         QVERIFY(s.loadSubtitleData(QStringLiteral("bangla.srt"), QStringLiteral("1\n00:00:03,000 --> 00:00:05,000\n"
@@ -1626,6 +1954,19 @@ private slots:
     // a track replaces it and switching back restores it.
     void translationDefaultUnchanged()
     {
+        // Automatic translation exists only while a translation
+        // add-on is installed (#133); give this test one.
+        QTemporaryDir pluginDir;
+        QVERIFY(pluginDir.isValid());
+        QVERIFY(QDir().mkpath(pluginDir.filePath(QStringLiteral("test.translate"))));
+        QVERIFY(writeFile(pluginDir.filePath(QStringLiteral("test.translate/plugin.json")),
+                          QByteArray(R"({"id":"test.translate","name":"Translator","version":"1.0.0",)"
+                                     R"("apiVersion":1,"type":"translate","hosts":[],)"
+                                     R"("entry":{"type":"python","file":"main.py"}})")));
+        QVERIFY(writeFile(pluginDir.filePath(QStringLiteral("test.translate/main.py")), QByteArray("# fixture\n")));
+        qputenv("LANGPLAYER_PLUGIN_DIR", pluginDir.path().toUtf8());
+        Plugins::instance()->refresh();
+        QVERIFY(Plugins::instance()->translationAvailable());
         AppSettings *settings = AppSettings::instance();
         const QString study = settings->studyLang();
         const QString native = settings->nativeLang();
@@ -1653,6 +1994,8 @@ private slots:
 
         settings->setStudyLang(study);
         settings->setNativeLang(native);
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
     }
 
     // The choice is remembered per video (source link/path) and restored on

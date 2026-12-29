@@ -62,9 +62,9 @@ Item {
     // Touchpad gestures on the video (Settings → Video, on by default):
     // tap pauses/resumes, two-finger tap (right button from the touchpad)
     // repeats the subtitle, double tap toggles fullscreen, and swipe
-    // left/right goes to the previous/next subtitle. Two-finger scroll
+    // left/right goes to the next/previous subtitle. Two-finger scroll
     // changes volume (up/down) and seeks (left/right); pinch enters/exits
-    // fullscreen. Mouse drag left/right also goes to the previous/next
+    // fullscreen. Mouse drag left/right also goes to the next/previous
     // subtitle; otherwise the mouse just clicks to pause/resume and double
     // clicks for fullscreen, and mouse right click and wheel do nothing
     // here. With gestures off, a touchpad tap also just
@@ -130,6 +130,7 @@ Item {
             }
         }
         DragHandler {
+            objectName: "subtitleDragHandler"
             target: null
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.TouchScreen
             enabled: Settings.touchpadGestures
@@ -140,7 +141,7 @@ Item {
                 if (gestureArea.swipeDone || Math.abs(translation.x) < 60)
                     return
                 gestureArea.swipeDone = true
-                gestureArea.stepOsd(translation.x < 0 ? -1 : 1)
+                gestureArea.stepOsd(translation.x < 0 ? 1 : -1)
             }
         }
         WheelHandler {

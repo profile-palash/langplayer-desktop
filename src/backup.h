@@ -20,7 +20,7 @@ QDateTime nextRunUtc(const QString &lastIso, const QString &schedule, const QDat
 } // namespace BackupSchedule
 
 // WhatsApp-style Drive backup: Off, hourly, twice a day, daily, weekly.
-// The archive is a tar of a SQLite snapshot (VACUUM INTO), settings and the prompt template,
+// The archive is a tar of a SQLite snapshot (VACUUM INTO), settings,
 // uploaded to the hidden Drive appDataFolder of the shared Google sign-in.
 class BackupService : public QObject
 {

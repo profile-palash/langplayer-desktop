@@ -36,9 +36,10 @@ LangPlayer plays everything mpv plays: MKV, MP4, WebM, AVI, MOV, TS, and most co
 
 ## The screen
 
-**The top bar** has the **Play / Practice** switch, the **Translate** switch, the layout
-button, and buttons for opening files, history, the shortcut list and settings. Your
-languages live in Settings: **I am learning** and **My language**.
+**The top bar** has the **Play / Practice** switch, the layout button, and buttons for
+opening files, history, the shortcut list and settings. The **Translate** switch shows
+only while a translation add-on is installed and switched on. Your languages live in
+Settings: **I am learning** and **My language**.
 
 **Layouts** (<kbd>L</kbd> or the layout button cycles through them):
 
@@ -52,11 +53,10 @@ Fullscreen (<kbd>F</kbd>, or pinch out on the touchpad) always uses the Cinema l
 
 **Touchpad gestures** on the video are on by default; turn them off in
 Settings → Video. Tap pauses or resumes. Two-finger tap repeats the
-subtitle. Swipe left or right goes to the previous or next subtitle. Double
+subtitle. Swipe left goes to the next subtitle and swipe right to the previous. Double
 tap toggles fullscreen. Two-finger scroll up or down changes volume, and
 left or right moves 5 seconds. Pinch out for fullscreen and pinch in to
-leave it. With the mouse, drag left or right for the previous or next
-subtitle; click pauses or resumes and double click toggles fullscreen.
+leave it. With the mouse, drag left for the next subtitle or right for the previous; click pauses or resumes and double click toggles fullscreen.
 
 **Under the video**, in Clean and Study:
 
@@ -64,7 +64,7 @@ subtitle; click pauses or resumes and double click toggles fullscreen.
   part-by-part bars (darker in the light theme, lighter in the dark theme). The bright line
   is now. Click a bar to jump to that subtitle.
 - **The subtitle panel** shows the current line in large text, with its translation underneath
-  when **Translate** is on. The buttons on its sides are previous, repeat and next, and **Auto**
+  when translation is shown. The buttons on its sides are previous, repeat and next, and **Auto**
   (Auto repeat: play each line a chosen number of times, then continue).
 - **The status row** says which subtitle track is shown and how many lines it has, whether
   hardware decoding is in use, and how many seconds of video are buffered ahead.
@@ -150,10 +150,11 @@ legacy encoding all work.
 
 **Using a subtitle track as the translation.** If the video already has subtitles in your
 language, open the translation menu (the translate icon on the controls) and choose that track
-or language. Both menus have a search box, so a long list of languages is easy to filter. It is shown under the study subtitle by its own timing, the **Translate**
-switch still turns it on and off, and LangPlayer remembers your choice for that video.
-Choose **Automatic (default)** to go back to automatic translation. **Load translation file…**
-in the same menu loads a subtitle file directly as the translation.
+or language. Both menus have a search box, so a long list of languages is easy to filter. It is shown under the study subtitle by its own timing, and LangPlayer remembers your
+choice for that video. Manual translation tracks always stay, even with no translation
+add-on. With a translation add-on installed, the **Translate** switch turns translation
+on and off, and **Automatic (default)** in the menu goes back to automatic translation.
+**Load translation file…** in the same menu loads a subtitle file directly as the translation.
 
 **Auto repeat.** Turn **Auto** on (the Auto button, <kbd>Q</kbd>, or Settings → Subtitles) and
 each subtitle plays again when it ends — 3, 5, 10 or 20 times, or it keeps repeating. Pick
@@ -175,14 +176,15 @@ come too late. Each press moves them by 0.1 s. Settings shows the current delay 
 **Click a word** in the subtitle panel, the transcript or the on-video subtitles. The video pauses
 and a card shows:
 
-- the translation into your Native language;
+- the translation into your Native language, when a translation add-on is installed
+  (a translation already shown before may stay);
 - definitions from Wiktionary in your Study language's entry (for English, from the Free
   Dictionary API);
 - a speaker button that speaks the word (auto-play can be turned off in
   Settings → Dictionary). The built-in voices on your computer are listed in
-  Settings → Word help, and more voices can be downloaded in Settings → Add-ons
-  under **Voices**. A downloaded voice installed for your Study language speaks
-  first; if it cannot speak, a built-in voice is used instead;
+  Settings → Dictionary under **Pronunciation**. More voices can be downloaded in
+  Settings → Add-ons under **Voices**; a downloaded voice installed for your Study
+  language speaks first, and if it cannot speak, a built-in voice is used instead;
 - buttons to copy the word and to open its full Wiktionary page.
 
 Press <kbd>Space</kbd>, <kbd>A</kbd>, <kbd>S</kbd> or <kbd>D</kbd> (or resume from the controls) to
@@ -198,22 +200,25 @@ word-help service is asked for the clicked word. A translation that was already 
 before is kept, and saving the word saves the offline content, that translation and the
 dictionary source. The source is shown on the word card and in the saved word details.
 
-**Translate lines** with <kbd>T</kbd>. Each subtitle line is translated once and remembered, so
-going back with <kbd>A</kbd> or watching again costs nothing. Translations also appear under lines
-in the transcript.
+**Translate lines** with <kbd>T</kbd>, while a translation add-on is installed and
+switched on. Each subtitle line is translated once and remembered, so going back with
+<kbd>A</kbd> or watching again costs nothing. Translations also appear under lines in
+the transcript.
 
-**Translation services** (Settings → Translation):
+**Translation add-on**: translation comes from an add-on you install in Settings →
+**Add-ons** — online translation sends the word or line online, offline translation
+works on this computer after its download. The Translate switch, automatic translation
+and Settings → Translation show only while the add-on is installed and switched on;
+switch it off or remove it and they disappear, with no restart. Updating the add-on
+takes effect for new lines without restarting LangPlayer. **Translate this video
+again** in Settings clears the translations already made for this video.
 
-| Service | Account | Notes |
-|---|---|---|
-| Google Translate | None | The default. Unofficial free endpoint; may be rate-limited. |
-| MyMemory | None | Free with a daily limit. |
-| DeepL | API key | Free keys (ending in `:fx`) and Pro keys both work. |
-| Google Gemini | API key | From Google AI Studio. Uses Gemini 2.5 Flash. |
-| OpenAI-compatible | API key | OpenAI, or any service with the same API (OpenRouter, a local Ollama or LM Studio server, …). Set the base URL and model. |
-
-If you change the service or the languages, **Translate this video again** in Settings clears the
-translations already made.
+Word help under a word meaning likewise shows only with the **Context AI add-on**
+installed and switched on (Settings → Add-ons). The AI service, key, model and prompt
+are the add-on's own settings, shown under its Add-ons row and in Settings → Word
+help; LangPlayer stores them on this computer (key hidden) and passes them only to
+that add-on. With no Context AI add-on, there is no Word help section and no AI
+settings to fill in. Make subtitles likewise shows only with the speech add-on.
 
 ## Practice
 
@@ -245,7 +250,7 @@ Settings → **Add-ons** lists extra features you can add: source plugins (open 
 website), Voices, Translation (online or offline), Context AI, the speech add-on
 (make subtitles from speech on this computer) and offline dictionary packs (word
 meanings without internet). Online translation and Context AI send the word or line
-online; Context AI also receives the AI API key you selected. Offline translation
+online; Context AI also receives the key from its own settings. Offline translation
 and dictionary packs work without internet after download. Install, update, switch off or remove
 each add-on there, or install one from a file with **Install from a file…**. Only install
 add-ons you trust: plugins are programs that run on your computer. Official add-ons are
@@ -262,11 +267,10 @@ Watching, Words and More, with plain labels like **I am learning** and **My lang
 |---|---|
 | Languages | The language you study and your own language |
 | Look | Light, dark, or follow your desktop |
-| Provider | The translation service, see above. DeepL, Gemini and OpenAI-compatible use what is saved under Extra AI |
-| Extra AI (optional) | API keys for DeepL and Google Gemini, and the API key, base URL and model for an OpenAI-compatible service. Translation and word help pick from these |
-| Dictionary | Word sounds, **Use offline dictionary only**, and offline dictionary packs |
-| Word help | Extra help under a word meaning, from an AI service you choose |
-| Make subtitles | Speech model size for the speech add-on |
+| Translation | Shown only with a translation add-on: whether it is ready, and a button to open Add-ons |
+| Dictionary | Word sounds and built-in voices, **Use offline dictionary only**, and offline dictionary packs |
+| Word help | Shown only with the Context AI add-on: extra help under a word meaning; its service, key, model and prompt settings live with the add-on |
+| Make subtitles | Shown only with the speech add-on: speech model size |
 | Text size | Size of the subtitle text in every layout |
 | Auto repeat | Play each subtitle 3, 5, 10 or 20 times, or keep repeating, then continue |
 | Delay | The current subtitle delay (<kbd>Z</kbd>/<kbd>X</kbd>), with a reset button |
@@ -276,12 +280,13 @@ Watching, Words and More, with plain labels like **I am learning** and **My lang
 | Full transcript | Fetches every subtitle when an MKV file opens |
 
 The languages, the layout, the volume and watch history (the newest 200) are remembered too.
-Long text boxes in Settings, like the word-help prompt template, wrap inside the box.
+Long text boxes in Settings, like an add-on prompt, wrap inside the box.
 
 ## Backups
 
-Settings → Backup can back up your saved words, settings and prompt template
-to a hidden folder in your Google Drive, on a schedule or on demand. Sign in
+Settings → Backup can back up your saved words and settings
+to a hidden folder in your Google Drive, on a schedule or on demand.
+Add-on settings are not backed up, so keys never travel in a backup. Sign in
 with Google there; words from Drive backups are merged with the words on this
 computer. Only the latest backup is kept.
 

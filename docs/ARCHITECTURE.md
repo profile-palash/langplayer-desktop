@@ -65,7 +65,7 @@ flowchart LR
 | `src/translation.*` | `TranslationService` (line translation, caching), `WordLookup` (dictionary card) |
 | `src/appsettings.*` | `AppSettings` (QML singleton `Settings`), stored with `QSettings` |
 | `src/wordstore.*` | Saved words in SQLite (`QStandardPaths::AppDataLocation`) |
-| `src/contextai.*` | Context AI client (Gemini or an OpenAI-compatible API) |
+| `src/contextai.*` | Word help: sends word + dialogue to the Context add-on (no AI code/settings in main) |
 | `src/googleauth.*` | Shared Google OAuth session (email + Drive `appDataFolder`) |
 | `src/backup.*` | Scheduled Drive backups of the database, settings and prompt |
 | `src/learning.*` | Practice: Match Game, Context Recall, Word List and Stats over saved words |
@@ -207,12 +207,16 @@ wrapping stay correct in every script.
 
 ## Translation and the dictionary
 
-`TranslationService` translates single lines through an installed translate add-on first (plugin
-type `translate`, issue #98; one word or line per run, see [PLUGINS.md](PLUGINS.md)), so a
-provider change ships as an add-on update. The provider chosen in Settings (Google's free
-endpoint, MyMemory, DeepL, Gemini, or any OpenAI-compatible API) remains as the fallback for now
-when no add-on is installed or it fails, until it can move out without breaking users who have no
-add-on. Results are cached in memory and in `translations.json` (the 4,000 most recent, saved at
+`TranslationService` translates single lines through an installed translate add-on only (plugin
+type `translate`, issues #98/#131; one word or line per run, see [PLUGINS.md](PLUGINS.md)), so a
+provider change ships as an add-on update and never needs a LangPlayer release. There is no
+built-in translation or Context provider in main: with no enabled add-on, new lines/words get
+one plain install message. Main keeps the cache, languages and the add-on machinery,
+including generic add-on settings: an add-on declares fields in its manifest
+(`settings`: text/password/textarea/choice/switch), core renders and stores them per
+add-on (password fields masked, on this computer only, never in backups) and passes the
+values to that add-on as request `settings`. AI provider/key/model/prompt are the Context
+add-on's declared fields, so defaults change in an add-on update. Results are cached in memory and in `translations.json` (the 4,000 most recent, saved at
 most every two seconds with `QSaveFile`); a cached translation stays usable offline and when
 saving a word, whichever provider or add-on made it.
 
@@ -289,10 +293,17 @@ words, saved words/Practice, watch history, Settings, Drive backup, Qt system
 text-to-speech voices, and the add-on registry machinery are main. Video-source
 plugins (sites change often; their tools update weekly), speech-to-text
 (Whisper), natural speak voices (Piper — only Qt system voices are in main),
-offline dictionary packs, and translation providers (the `translate` plugin
-type, issue #98; built-in providers remain only as a fallback for now) are
-add-ons. Online dictionary/AI services are the same break risk and follow
-the same rule rather than growing inside main.
+offline dictionary packs, translation providers (the `translate` plugin
+type, issues #98/#131) and Context AI provider code are add-ons, with no
+built-in fallback. Add-on feature UI is installed-only (issue #133):
+core QML binds the Translate switch/settings, Word help, Make
+subtitles and downloaded-voice hints to installed + enabled state, so
+they appear/disappear without a restart; manual translation tracks
+and Qt voices are core and stay. The manifest JSON schema describes
+only simple add-on settings fields, never core UI or player controls.
+Online dictionary and subtitle search are the same
+break risk and remain the known built-ins to move out next, rather than
+growing inside main.
 
 Pinned versions of the playback libraries and build tools, and how often
 they are reviewed, are recorded in [DEPENDENCIES.md](DEPENDENCIES.md).

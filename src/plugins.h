@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QStringList>
@@ -40,6 +41,14 @@ class QQmlEngine;
 // Right after a source or voice plugin is installed or updated, LangPlayer
 // also sends it {"action":"setup"} so it can prepare itself before first
 // use; setup failure never fails the install, and first use simply retries.
+//
+// Generic add-on settings (issue #132): a manifest may declare "settings"
+// fields ({key, label, type: text|password|textarea|choice|switch, help,
+// placeholder, default, options}). Core only renders the fields, stores
+// values per add-on, masks password fields, and passes the values to the
+// add-on as request "settings". What the fields mean (an AI provider, a
+// key, a prompt, ...) is the add-on's own business, so defaults and
+// choices can change in an add-on update with no LangPlayer release.
 class Plugins : public QObject
 {
     Q_OBJECT
@@ -51,6 +60,14 @@ class Plugins : public QObject
     Q_PROPERTY(bool registryLoaded READ registryLoaded NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
+    // Installed-only feature UI (issue #133): core QML binds feature
+    // surfaces to these, so they appear/disappear on install, enable,
+    // disable, or remove without restarting. JSON schema stays limited
+    // to simple add-on settings fields; it never describes core UI.
+    Q_PROPERTY(bool translationAvailable READ translationAvailable NOTIFY changed)
+    Q_PROPERTY(bool contextAvailable READ contextAvailable NOTIFY changed)
+    Q_PROPERTY(bool voiceAvailable READ voiceAvailable NOTIFY changed)
+    Q_PROPERTY(bool speechAvailable READ speechAvailable NOTIFY changed)
 
 public:
     // A resolve may spend ~80 s across the plugin's own attempts, plus a
@@ -62,8 +79,8 @@ public:
     // the built-in system voice instead of leaving the user waiting.
     static constexpr int kSpeakTimeoutMs = 20000;
     // One word or line through a translate add-on (it may try more than one
-    // online provider, each with its own timeout); a hang falls back to the
-    // built-in providers instead of leaving the line untranslated.
+    // online provider, each with its own timeout); a hang is a plain
+    // failure message, there is no built-in provider behind it.
     static constexpr int kTranslateTimeoutMs = 30000;
     static constexpr int kContextTimeoutMs = 60000;
 
@@ -85,6 +102,8 @@ public:
         QString updateUrl;
         QString dir;
         bool enabled = true;
+        // Validated manifest "settings" schema (generic, see above).
+        QJsonArray settingsSchema;
     };
 
     // No default parent: QML must use create() below, so QML and C++ share one instance.
@@ -97,6 +116,10 @@ public:
     bool registryLoaded() const { return m_registryLoaded; }
     QString status() const { return m_status; }
     bool busy() const { return m_busy; }
+    bool translationAvailable() const;
+    bool contextAvailable() const;
+    bool voiceAvailable() const;
+    bool speechAvailable() const;
 
     // Enabled plugin claiming this URL's host, if any.
     const Plugin *match(const QUrl &url) const;
@@ -130,7 +153,8 @@ public:
     // {"action":"translate","text":...,"source":...,"target":...}. Callback
     // gets the translation only when the plugin answers
     // {"ok":true,"text":...} with non-empty text; any other answer, a crash
-    // or a timeout is a failure the caller falls back from.
+    // or a timeout is a failure the caller reports plainly. No AI API
+    // choice is passed: the add-on owns its provider/service choice.
     void translate(const Plugin &plugin, const QString &text, const QString &source, const QString &target,
                    std::function<void(const QString &, const QString &)> done);
     const Plugin *contextPlugin() const;
@@ -149,6 +173,13 @@ public:
     Q_INVOKABLE void checkUpdate(const QString &id);
     Q_INVOKABLE void refreshRegistry();
     Q_INVOKABLE void installFromRegistry(const QString &key);
+    // Generic per-add-on settings: stored values with schema defaults
+    // applied. Password values are stored on this computer only, shown
+    // masked, and never included in backup exports.
+    QJsonObject pluginSettings(const Plugin &plugin) const;
+    Q_INVOKABLE void setPluginSetting(const QString &id, const QString &key, const QVariant &value);
+    // Schema validation, public for tests: drops unsafe/unknown fields.
+    static QJsonArray validatedSettingsSchema(const QJsonValue &value);
 
     static QString pluginsDir();
     // Python for add-ons (issue #113): a usable system Python always wins,

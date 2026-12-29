@@ -45,6 +45,7 @@ AsrEngine::AsrEngine(QObject *parent)
     m_cancel = std::make_shared<std::atomic_bool>(false);
     m_bufferWaitTimer.setInterval(400);
     connect(&m_bufferWaitTimer, &QTimer::timeout, this, &AsrEngine::waitForBufferThenRun);
+    connect(Plugins::instance(), &Plugins::changed, this, &AsrEngine::pluginChanged);
 }
 
 AsrEngine::~AsrEngine()
@@ -837,7 +838,7 @@ QVector<float> AsrEngine::extractPcm(const QString &mediaPath, double startSec, 
 
 bool AsrEngine::pluginInstalled() const
 {
-    return !Plugins::speechPluginPath().isEmpty();
+    return Plugins::instance()->speechAvailable();
 }
 
 void AsrEngine::refreshPlugin()

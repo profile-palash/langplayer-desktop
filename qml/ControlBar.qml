@@ -11,7 +11,7 @@ Item {
     property Session session
     property MpvItem player
     property bool fullscreen: false
-    readonly property bool menuOpen: subMenu.opened || translationMenu.opened || audioMenu.opened || speedMenu.opened || qualityMenu.opened || fitMenu.opened
+    readonly property bool menuOpen: subMenu.opened || translationMenu.opened || audioMenu.opened || speedMenu.opened || qualityMenu.opened
     readonly property bool hovered: hover.hovered
     readonly property var speeds: [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
 
@@ -100,6 +100,7 @@ Item {
 
             IconButton {
                 id: subtitleButton
+                objectName: "subtitleButton"
                 baseColor: Theme.overlayMuted
                 activeColor: Theme.overlayText
                 iconName: "subtitles"
@@ -109,10 +110,13 @@ Item {
             }
             IconButton {
                 id: translationButton
+                objectName: "translationButton"
                 baseColor: Theme.overlayMuted
                 activeColor: Theme.overlayText
                 iconName: "translate"
-                active: bar.session.translateEnabled
+                // Manual translation tracks are core; automatic needs the add-on.
+                active: bar.session.translationKey !== "auto"
+                        || (Plugins.translationAvailable && bar.session.translateEnabled)
                 tip: qsTr("Translation")
                 onClicked: translationMenu.openAbove(translationButton)
             }
@@ -143,8 +147,14 @@ Item {
                 onClicked: bar.player.muted = !bar.player.muted
             }
             Slider {
+                objectName: "volumeSlider"
                 Layout.preferredWidth: 110
                 focusPolicy: Qt.NoFocus
+                // Player controls sit on a dark gradient in both themes, so
+                // the sound bar stays light like the icons beside it instead
+                // of inheriting the light theme's dark accent (#126).
+                Material.accent: Theme.overlayText
+                Material.foreground: Theme.overlayMuted
                 from: 0
                 to: 130
                 stepSize: 1
@@ -162,10 +172,14 @@ Item {
                 baseColor: Theme.overlayText
                 iconName: Settings.videoFit === "fill" ? "videoFill"
                           : Settings.videoFit === "unscaled" ? "videoOriginal" : "videoFit"
-                tip: Settings.videoFit === "fill" ? qsTr("Video size: Fill — crop the edges")
-                     : Settings.videoFit === "unscaled" ? qsTr("Video size: Original size, centred")
-                     : qsTr("Video size: Fit — whole picture")
-                onClicked: fitMenu.popup(this, width - fitMenu.width, -fitMenu.implicitHeight - 4)
+                tip: qsTr("Video size")
+                // One click cycles Fit -> Fill -> Original -> Fit; icon
+                // only, no label and no menu (#126).
+                onClicked: {
+                    Settings.videoFit = Settings.videoFit === "fit" ? "fill"
+                                        : Settings.videoFit === "fill" ? "unscaled" : "fit"
+                    bar.interacted()
+                }
             }
             IconButton {
                 baseColor: Theme.overlayText
@@ -311,27 +325,37 @@ Item {
 
     TrackMenu {
         id: subMenu
+        objectName: "subtitleMenu"
         heading: qsTr("Subtitles")
         options: bar.session.subtitleOptions.slice()
-        footerLabels: [qsTr("Load subtitle file…"), qsTr("Find on OpenSubtitles…"),
-                       qsTr("Generate subtitles (local)…")]
+        // Generate subtitles is the speech add-on's feature: it only
+        // appears while that add-on is installed and enabled (#133).
+        footerLabels: Plugins.speechAvailable
+                      ? [qsTr("Load subtitle file…"), qsTr("Find on OpenSubtitles…"),
+                         qsTr("Generate subtitles (local)…")]
+                      : [qsTr("Load subtitle file…"), qsTr("Find on OpenSubtitles…")]
         onChosen: key => bar.session.selectSubtitle(key)
         onFooterAction: index => {
             if (index === 0)
                 bar.loadSubtitleRequested()
             else if (index === 1)
                 bar.openSubtitlesRequested()
-            else
+            else if (Plugins.speechAvailable)
                 bar.generateSubtitlesRequested()
         }
     }
 
     TrackMenu {
         id: translationMenu
+        objectName: "translationMenu"
         heading: qsTr("Translation")
         translation: true
-        options: [{ "key": "auto", "label": qsTr("Automatic (default)"),
-                    "translationActive": bar.session.translationKey === "auto" }]
+        // Automatic translation only with its add-on; manual tracks and
+        // Load translation file are core and always stay (#133).
+        options: (Plugins.translationAvailable
+                  ? [{ "key": "auto", "label": qsTr("Automatic (default)"),
+                       "translationActive": bar.session.translationKey === "auto" }]
+                  : [])
                  .concat(bar.session.subtitleOptions.filter(option => option.canTranslate))
         footerLabels: [qsTr("Load translation file…")]
         onChosen: key => bar.session.selectTranslation(key)
@@ -382,38 +406,6 @@ Item {
             }
             onObjectAdded: (index, object) => qualityMenu.insertItem(index + 1, object)
             onObjectRemoved: (index, object) => qualityMenu.removeItem(object)
-        }
-    }
-
-    Menu {
-        id: fitMenu
-        width: 340
-        MenuItem {
-            text: qsTr("Fit — whole picture (default)")
-            checkable: true
-            checked: Settings.videoFit === "fit"
-            onTriggered: {
-                Settings.videoFit = "fit"
-                bar.osd(qsTr("Video: Fit"))
-            }
-        }
-        MenuItem {
-            text: qsTr("Fill — crop the edges")
-            checkable: true
-            checked: Settings.videoFit === "fill"
-            onTriggered: {
-                Settings.videoFit = "fill"
-                bar.osd(qsTr("Video: Fill"))
-            }
-        }
-        MenuItem {
-            text: qsTr("Original size (unscaled, centred)")
-            checkable: true
-            checked: Settings.videoFit === "unscaled"
-            onTriggered: {
-                Settings.videoFit = "unscaled"
-                bar.osd(qsTr("Video: Original size"))
-            }
         }
     }
 

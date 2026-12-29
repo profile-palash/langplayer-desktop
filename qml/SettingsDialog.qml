@@ -6,6 +6,7 @@ import LangPlayer
 
 Dialog {
     id: dialog
+    objectName: "settingsDialog"
 
     property Session session
 
@@ -21,8 +22,11 @@ Dialog {
     property string pendingSection: ""
     property int currentTab: 0
     function openPage(pageId) {
-        pendingSection = pageId
-        currentTab = pageId === "plugins" ? 1 : 0
+        // An add-on page that is not installed/enabled has no surface;
+        // its install path is the Add-ons tab (#133).
+        const shown = pages.some(page => page.id === pageId)
+        pendingSection = shown ? pageId : ""
+        currentTab = pageId === "plugins" || !shown ? 1 : 0
         open()
         if (currentTab === 0)
             scrollToSection(pageId)
@@ -46,7 +50,6 @@ Dialog {
         return true
     }
     onOpened: {
-        Settings.refreshContextModels()
         if (pendingSection.length > 0)
             scrollToSection(pendingSection)
     }
@@ -64,45 +67,36 @@ Dialog {
     Overlay.modal: ModalDim {}
     background: Rectangle { color: Theme.bg; radius: 12; border.color: Theme.border }
 
-    readonly property var pages: [
+    // Core pages always show. Add-on feature pages show only while
+    // that add-on is installed and enabled (#133); search and the left
+    // navigation use this same filtered list, so nothing dead remains.
+    readonly property var allPages: [
         { id: "languages", group: qsTr("Start"), icon: "translate", title: qsTr("Languages"), info: qsTr("The language you study and your own language.") },
         { id: "appearance", group: qsTr("Start"), icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, or follow your desktop.") },
-        { id: "translation", group: qsTr("Watching"), icon: "translate", title: qsTr("Translation"), info: qsTr("Free translators work without sign-in.") },
+        { id: "translation", group: qsTr("Watching"), icon: "translate", title: qsTr("Translation"), info: qsTr("Translation add-on for your language.") },
         { id: "asr", group: qsTr("Watching"), icon: "audio", title: qsTr("Make subtitles"), info: qsTr("Turn speech in a video into subtitles.") },
         { id: "subtitles", group: qsTr("Watching"), icon: "subtitles", title: qsTr("Subtitles"), info: qsTr("Size and timing of subtitle text.") },
         { id: "playback", group: qsTr("Watching"), icon: "play", title: qsTr("Video"), info: qsTr("How videos play.") },
-        { id: "ai", group: qsTr("Words"), icon: "spark", title: qsTr("Extra AI (optional)"), info: qsTr("Optional. Only if you have your own AI service.") },
         { id: "dictionary", group: qsTr("Words"), icon: "article", title: qsTr("Dictionary"), info: qsTr("Word meanings and sounds.") },
         { id: "context", group: qsTr("Words"), icon: "school", title: qsTr("Word help"), info: qsTr("Extra help under a word meaning.") },
         { id: "backup", group: qsTr("More"), icon: "download", title: qsTr("Backup"), info: qsTr("Keep your saved words safe.") },
         { id: "about", group: qsTr("More"), icon: "check", title: qsTr("About"), info: qsTr("Version, updates and links.") }
     ]
-    // Channel 1 and 2, then every AI API by its custom name.
-    readonly property var providers: {
-        const list = [
-            { key: "gtx", label: qsTr("Channel 1"), ai: false },
-            { key: "mymemory", label: qsTr("Channel 2"), ai: false }
-        ]
-        const apis = Settings.aiApisRevision >= 0 ? Settings.aiApis : []
-        for (const a of apis)
-            list.push({ key: "api:" + a.id, label: dialog.aiLabel(a), ai: true })
-        return list
-    }
-    readonly property var current: providers.find(p => p.key === Settings.translationProvider) || providers[0]
-
-    readonly property var contextChoices: {
-        const list = []
-        const apis = Settings.aiApisRevision >= 0 ? Settings.aiApis : []
-        for (const a of apis)
-            if (a.type !== "deepl")
-                list.push({ key: "api:" + a.id, label: dialog.aiLabel(a) })
-        return list
-    }
-
-    // Label for an AI API in the pickers: marks the ones that still need a key.
-    function aiLabel(a) {
-        const ready = a.apiKey.length > 0 || a.type === "openai"
-        return ready ? a.name : qsTr("%1 (not set up)").arg(a.name)
+    readonly property var pages: allPages.filter(page =>
+        page.id !== "translation" || Plugins.translationAvailable)
+        .filter(page => page.id !== "asr" || Plugins.speechAvailable)
+        .filter(page => page.id !== "context" || Plugins.contextAvailable)
+    // Translation and Word help pages exist only with their add-on;
+    // they show the ready add-on, never a dead provider picker.
+    readonly property var translationAddons: Plugins.plugins.filter(pl => pl.type === "translate")
+    readonly property var contextAddons: Plugins.plugins.filter(pl => pl.type === "context")
+    function addonStatus(list, noneText) {
+        const ready = list.filter(pl => pl.enabled)
+        if (ready.length > 0)
+            return qsTr("Ready: %1").arg(ready.map(pl => pl.name + " " + pl.version).join(", "))
+        if (list.length > 0)
+            return qsTr("Installed but switched off: %1").arg(list.map(pl => pl.name + " " + pl.version).join(", "))
+        return noneText
     }
 
     contentItem: ColumnLayout {
@@ -183,6 +177,7 @@ Dialog {
                     model: dialog.pages
                     delegate: ColumnLayout {
                         id: navGroup
+                        objectName: "settingsNav-" + modelData.id
                         required property var modelData
                         required property int index
                         Layout.fillWidth: true
@@ -238,6 +233,7 @@ Dialog {
                 model: dialog.pages
                 delegate: ColumnLayout {
                     id: sectionCol
+                    objectName: "settingsSection-" + modelData.id
                     required property var modelData
                     required property int index
                     visible: dialog.pageMatches(modelData)
@@ -261,7 +257,6 @@ Dialog {
                         sourceComponent: sectionCol.modelData.id === "languages" ? languagesComp
                             : sectionCol.modelData.id === "appearance" ? appearanceComp
                             : sectionCol.modelData.id === "translation" ? translationComp
-                            : sectionCol.modelData.id === "ai" ? aiComp
                             : sectionCol.modelData.id === "dictionary" ? dictionaryComp
                             : sectionCol.modelData.id === "context" ? contextComp
                             : sectionCol.modelData.id === "asr" ? asrComp
@@ -333,8 +328,7 @@ Dialog {
     Component { id: languagesComp; LanguagesPage { host: dialog } }
     Component { id: appearanceComp; AppearancePage {} }
     Component { id: translationComp; TranslationPage { host: dialog } }
-    Component { id: aiComp; AiApisPage {} }
-    Component { id: dictionaryComp; DictionaryPage {} }
+    Component { id: dictionaryComp; DictionaryPage { host: dialog } }
     Component { id: contextComp; ContextPage { host: dialog } }
     Component { id: asrComp; AsrPage {} }
     Component { id: subtitlesComp; SubtitlesPage { host: dialog } }
@@ -435,8 +429,11 @@ Dialog {
                     }
                 }
             }
-            // Translation toggle right beside the language switchers.
+            // Translation toggle right beside the language switchers,
+            // only while a translation add-on is enabled (#133).
             ColumnLayout {
+                objectName: "settingsTranslateToggle"
+                visible: Plugins.translationAvailable
                 spacing: 6
                 Label { text: qsTr("Translation"); color: Theme.muted }
                 RowLayout {
@@ -450,7 +447,11 @@ Dialog {
                 }
             }
         }
-        Hint { text: qsTr("Subtitles are in the language you are learning. Turn Translation on to see your language under each subtitle.") }
+        Hint {
+            text: Plugins.translationAvailable
+                  ? qsTr("Subtitles are in the language you are learning. Turn Translation on to see your language under each subtitle.")
+                  : qsTr("Subtitles are in the language you are learning.")
+        }
     }
 
     component AppearancePage: PageColumn {
@@ -479,39 +480,22 @@ Dialog {
 
     component TranslationPage: PageColumn {
         required property var host
-        Label { text: qsTr("Provider"); color: Theme.muted }
-        PlainComboBox {
-            id: providerBox
+        Label { text: qsTr("Translation add-on"); color: Theme.muted }
+        Hint {
+            text: host.addonStatus(host.translationAddons, "")
+            color: Theme.muted
+        }
+        Button {
+            text: qsTr("Open Add-ons")
+            flat: true
             focusPolicy: Qt.NoFocus
-            Layout.fillWidth: true
-            model: host.providers
-            textRole: "label"
-            Component.onCompleted: sync()
-            function sync() {
-                currentIndex = Math.max(0, host.providers.findIndex(p => p.key === Settings.translationProvider))
-            }
-            onActivated: index => {
-                Settings.translationProvider = host.providers[index].key
-            }
-            Connections {
-                target: Settings
-                function onTranslationProviderChanged() { providerBox.sync() }
-                function onAiApisChanged() { Qt.callLater(providerBox.sync) }
-            }
+            onClicked: host.currentTab = 1
         }
         Hint {
-            text: qsTr("Channel 1 and Channel 2 are the free translators. They need no sign-in.")
+            text: qsTr("Translation comes from the add-on, so it can be fixed or updated without a LangPlayer update. Updating the add-on takes effect for new lines without restarting LangPlayer; lines already translated may stay as shown.")
         }
         Hint {
-            text: qsTr("If a translation add-on is installed in Add-ons, LangPlayer uses it first, so it can be fixed or updated without a LangPlayer update. If it cannot translate, the translator above is used instead. An online add-on sends the word or line online to translate it.")
-        }
-        Hint {
-            text: qsTr("The other choices are the AI APIs you added under AI APIs, listed by name.")
-        }
-        Hint {
-            visible: host.current && host.current.ai && host.current.label.indexOf(qsTr("(not set up)")) >= 0
-            text: qsTr("%1 is not set up yet. Add its API key under AI APIs.").arg(host.current.label)
-            color: Theme.red
+            text: qsTr("An online translation add-on sends the word or line online to translate it. An offline translation add-on works on this computer after its download.")
         }
         Button {
             text: qsTr("Translate this video again")
@@ -523,6 +507,7 @@ Dialog {
     }
 
     component DictionaryPage: PageColumn {
+        required property var host
         OptionSwitch {
             label: qsTr("Use offline dictionary only")
             checked: Settings.offlineDictionary
@@ -560,146 +545,15 @@ Dialog {
 
         SectionTitle { text: qsTr("Pronunciation") }
         Hint {
-            text: qsTr("Words are spoken by a voice on this computer, or by a downloaded voice from Add-ons when one is installed for your study language. The voices on this computer are listed under Word help below.")
-        }
-    }
-
-    component ContextPage: PageColumn {
-        required property var host
-        Hint {
-            text: qsTr("Shown under the dictionary definition. Placeholders: {word}, {cues}, {line1} through {line5}. Line 3 is the subtitle you clicked.")
-        }
-        Label { text: qsTr("AI API"); color: Theme.muted }
-        PlainComboBox {
-            id: contextBox
-            focusPolicy: Qt.NoFocus
-            Layout.fillWidth: true
-            model: host.contextChoices
-            textRole: "label"
-            function sync() { currentIndex = host.contextChoices.findIndex(m => m.key === Settings.contextProvider) }
-            Component.onCompleted: sync()
-            onActivated: index => Settings.contextProvider = host.contextChoices[index].key
-            Connections {
-                target: Settings
-                function onContextProviderChanged() { contextBox.sync() }
-                function onAiApisChanged() { Qt.callLater(contextBox.sync) }
-            }
-        }
-        Hint { text: qsTr("LangPlayer only sends the prompt. The list shows the AI APIs you added under AI APIs, by name.") }
-
-        Label { text: qsTr("Model"); color: Theme.muted }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            PlainComboBox {
-                id: contextModelBox
-                Layout.fillWidth: true
-                editable: true
-                focusPolicy: Qt.StrongFocus
-                selectTextByMouse: true
-                readonly property string apiId: Settings.contextProvider.indexOf("api:") === 0 ? Settings.contextProvider.substring(4) : ""
-                readonly property var api: apiId.length > 0 ? Settings.aiApi(apiId) : ({})
-                enabled: apiId.length > 0
-                model: Settings.contextModelChoices
-                readonly property string savedModel: api.model || ""
-                function sync() {
-                    const current = Settings.contextModel
-                    editText = current
-                    currentIndex = Settings.contextModelChoices.indexOf(current)
-                }
-                Component.onCompleted: sync()
-                onActivated: index => {
-                    Settings.contextModel = Settings.contextModelChoices[index]
-                    Qt.callLater(sync)
-                }
-                onAccepted: {
-                    Settings.contextModel = editText
-                    Qt.callLater(sync)
-                }
-                onActiveFocusChanged: {
-                    if (!activeFocus && editText !== Settings.contextModel) {
-                        Settings.contextModel = editText
-                        Qt.callLater(sync)
-                    }
-                }
-                Connections {
-                    target: Settings
-                    function onContextModelChanged() { if (!contextModelBox.activeFocus) contextModelBox.sync() }
-                    function onContextProviderChanged() { Qt.callLater(contextModelBox.sync); Settings.refreshContextModels() }
-                    function onContextModelsChanged() { if (!contextModelBox.activeFocus) Qt.callLater(contextModelBox.sync) }
-                    function onAiApisChanged() { Qt.callLater(contextModelBox.sync) }
-                }
-            }
-            Button {
-                text: Settings.contextModelsBusy ? qsTr("Loading…") : qsTr("Load models")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                enabled: !Settings.contextModelsBusy && Settings.contextProvider.indexOf("api:") === 0
-                onClicked: Settings.refreshContextModels()
-            }
-        }
-        Hint {
-            text: {
-                const id = Settings.contextProvider.indexOf("api:") === 0 ? Settings.contextProvider.substring(4) : ""
-                if (id.length === 0)
-                    return qsTr("Choose an AI API first. Then pick one of its models or type a model name.")
-                const saved = Settings.aiApi(id).model || ""
-                return qsTr("Pick a model from the list or type a model name. Empty uses the model saved on this AI API%1.").arg(saved.length > 0 ? " (" + saved + ")" : "")
-            }
-        }
-        Hint {
-            visible: Settings.contextModelsError.length > 0
-            text: Settings.contextModelsError
-            color: Theme.red
-        }
-        Hint {
-            visible: !Settings.contextModelsBusy && Settings.contextModelsError.length === 0 && Settings.contextModelChoices.length > 0
-            text: qsTr("%1 models loaded from this AI API.").arg(Settings.contextModelChoices.length)
-        }
-        Hint {
-            visible: {
-                const c = host.contextChoices.find(m => m.key === Settings.contextProvider)
-                return !c || c.label.indexOf(qsTr("(not set up)")) >= 0
-            }
-            text: qsTr("Choose an AI API that has its key saved under AI APIs.")
-            color: Theme.red
-        }
-        Label { text: qsTr("Prompt template"); color: Theme.muted }
-        TextArea {
-            id: promptEdit
-            Layout.fillWidth: true
-            Layout.preferredHeight: 110
-            // Padding keeps text off the box edge; WrapAnywhere also breaks
-            // long placeholders/words so nothing overflows sideways.
-            leftPadding: 12
-            rightPadding: 12
-            topPadding: 10
-            bottomPadding: 10
-            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-            clip: true
-            color: Theme.text
-            text: Settings.contextPrompt
-            onEditingFinished: Settings.contextPrompt = text
-            background: Rectangle { color: Theme.panel; radius: 6 }
-        }
-        RowLayout {
-            Button {
-                text: qsTr("Reset prompt")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                onClicked: {
-                    Settings.resetContextPrompt()
-                    promptEdit.text = Settings.contextPrompt
-                }
-            }
-        }
-        SectionTitle { text: qsTr("Voices") }
-        Hint {
-            text: qsTr("These built-in voices on this computer speak a word when you tap its speaker button. More voices can be downloaded in Add-ons: when one is installed for your study language, LangPlayer uses it first and falls back to a built-in voice if it cannot speak.")
+            text: Plugins.voiceAvailable
+                  ? qsTr("Words are spoken by a downloaded voice for your study language when it can, otherwise by a voice on this computer.")
+                  : qsTr("Words are spoken by a voice on this computer.")
         }
         Hint {
             visible: !host.session || host.session.lookup.systemVoices.length === 0
-            text: qsTr("No built-in voices were found on this computer. A downloaded voice from Add-ons can still speak words.")
+            text: Plugins.voiceAvailable
+                  ? qsTr("No built-in voices were found on this computer. The downloaded voice can still speak words.")
+                  : qsTr("No built-in voices were found on this computer.")
         }
         Repeater {
             model: host.session ? host.session.lookup.systemVoices : []
@@ -713,201 +567,107 @@ Dialog {
         }
     }
 
-    component AiApisPage: PageColumn {
-        id: aiPage
-        // Id of the API whose details are open; empty when all are folded.
-        property string expandedId: ""
+    component ContextPage: PageColumn {
+        required property var host
+        Label { text: qsTr("Context AI add-on"); color: Theme.muted }
         Hint {
-            text: qsTr("Add each AI service once, with a name of your choice. Translation and Context AI then pick one by that name. Keys are stored in the settings file on this computer only. Click an API to open its details.")
+            text: host.addonStatus(host.contextAddons, "")
+            color: Theme.muted
         }
+        Button {
+            text: qsTr("Open Add-ons")
+            flat: true
+            focusPolicy: Qt.NoFocus
+            onClicked: host.currentTab = 1
+        }
+        Hint {
+            text: qsTr("Word help comes from the add-on, and its settings below belong to the add-on. LangPlayer only shows and stores them on this computer; updating the add-on can change them without a LangPlayer update.")
+        }
+        // The add-on declares these fields; core renders them generically.
+        // No add-on installed means no AI settings here at all.
+        AddonSettings {
+            Layout.fillWidth: true
+            plugin: host.contextAddons.find(pl => pl.enabled) || host.contextAddons[0] || null
+        }
+    }
+
+    // Generic add-on settings (issue #132): the add-on declares fields in
+    // its manifest; core renders/stores them and passes values back to
+    // that add-on only. Password fields are masked and stored on this
+    // computer only.
+    component AddonSettings: ColumnLayout {
+        id: addonSettings
+        required property var plugin
+        spacing: 6
+        visible: plugin !== null && plugin !== undefined && plugin.enabled
+                 && (plugin.settings || []).length > 0
         Repeater {
-            id: aiList
-            model: Settings.aiApisRevision >= 0 ? Settings.aiApis : []
-            delegate: Rectangle {
-                id: card
+            model: addonSettings.plugin ? (addonSettings.plugin.settings || []) : []
+            delegate: ColumnLayout {
+                id: fieldRow
                 required property var modelData
                 Layout.fillWidth: true
-                implicitHeight: cardColumn.implicitHeight + 16
-                radius: 8
-                color: Theme.panel
-                border.color: card.expanded ? Theme.cyan : Theme.border
-                readonly property string apiType: modelData.type
-                readonly property string apiId: modelData.id
-                readonly property bool expanded: aiPage.expandedId === card.apiId
-                readonly property string typeLabel: {
-                    const t = card.types.find(t => t.key === card.apiType)
-                    return t ? t.label : card.apiType
-                }
-                readonly property var types: [
-                    { key: "openai", label: qsTr("OpenAI-compatible") },
-                    { key: "gemini", label: qsTr("Google Gemini") },
-                    { key: "anthropic", label: qsTr("Anthropic") },
-                    { key: "deepl", label: qsTr("DeepL") }
-                ]
-                ColumnLayout {
-                    id: cardColumn
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 8
-                    spacing: 6
-
-                    // One folded row per API: click it to open or close its details.
-                    Rectangle {
-                        id: headerRow
-                        Layout.fillWidth: true
-                        implicitHeight: 40
-                        radius: 6
-                        color: headerMouse.containsMouse ? Theme.raised : "transparent"
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 10
-                            spacing: 10
-                            Label {
-                                text: card.expanded ? "▾" : "▸"
-                                color: Theme.muted
-                                font.pixelSize: 14
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: card.modelData.name
-                                color: Theme.text
-                                font.bold: true
-                                elide: Text.ElideRight
-                            }
-                            Label {
-                                text: card.typeLabel
-                                color: Theme.muted
-                            }
-                            Label {
-                                visible: card.modelData.apiKey.length === 0 && card.apiType !== "openai"
-                                text: qsTr("not set up")
-                                color: Theme.red
-                                font.pixelSize: 12
-                            }
-                        }
-                        MouseArea {
-                            id: headerMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: aiPage.expandedId = card.expanded ? "" : card.apiId
-                        }
-                    }
-
-                    ColumnLayout {
-                        id: details
-                        visible: card.expanded
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 8
-                        Layout.rightMargin: 8
-                        Layout.bottomMargin: 6
-                        spacing: 6
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label { text: qsTr("Name"); color: Theme.muted; Layout.preferredWidth: 80 }
-                            TextField {
-                                Layout.fillWidth: true
-                                text: card.modelData.name
-                                placeholderText: qsTr("Name")
-                                onEditingFinished: Settings.updateAiApi(card.apiId, "name", text)
-                            }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label { text: qsTr("Type"); color: Theme.muted; Layout.preferredWidth: 80 }
-                            PlainComboBox {
-                                id: typeBox
-                                focusPolicy: Qt.NoFocus
-                                Layout.fillWidth: true
-                                model: card.types
-                                textRole: "label"
-                                currentIndex: Math.max(0, card.types.findIndex(t => t.key === card.apiType))
-                                onActivated: index => Settings.updateAiApi(card.apiId, "type", card.types[index].key)
-                            }
-                        }
-                        Label { text: qsTr("API key"); color: Theme.muted }
-                        TextField {
-                            Layout.fillWidth: true
-                            echoMode: TextInput.Password
-                            text: card.modelData.apiKey
-                            placeholderText: card.apiType === "openai" ? qsTr("API key (can be empty for a local server)") : qsTr("API key")
-                            onEditingFinished: Settings.updateAiApi(card.apiId, "apiKey", text)
-                        }
-                        Label { visible: card.apiType === "openai"; text: qsTr("Base URL"); color: Theme.muted }
-                        TextField {
-                            visible: card.apiType === "openai"
-                            Layout.fillWidth: true
-                            text: card.modelData.baseUrl
-                            placeholderText: "https://api.openai.com/v1"
-                            onEditingFinished: Settings.updateAiApi(card.apiId, "baseUrl", text)
-                        }
-                        Label {
-                            visible: card.apiType === "openai" || card.apiType === "gemini" || card.apiType === "anthropic"
-                            text: qsTr("Model")
-                            color: Theme.muted
-                        }
-                        TextField {
-                            visible: card.apiType === "openai" || card.apiType === "gemini" || card.apiType === "anthropic"
-                            Layout.fillWidth: true
-                            text: card.modelData.model
-                            onEditingFinished: Settings.updateAiApi(card.apiId, "model", text)
-                        }
-                        Hint {
-                            visible: card.apiType === "deepl"
-                            text: qsTr("DeepL can be used for Translation only.")
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Item { Layout.fillWidth: true }
-                            Button {
-                                text: qsTr("Remove")
-                                flat: true
-                                focusPolicy: Qt.NoFocus
-                                onClicked: {
-                                    if (card.expanded)
-                                        aiPage.expandedId = ""
-                                    Settings.removeAiApi(card.apiId)
-                                }
-                            }
-                        }
+                spacing: 4
+                readonly property var value: addonSettings.plugin
+                    ? addonSettings.plugin.settingValues[modelData.key] : ""
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Label { text: fieldRow.modelData.label; color: Theme.muted }
+                    Item { Layout.fillWidth: true }
+                    Switch {
+                        visible: fieldRow.modelData.type === "switch"
+                        checked: fieldRow.value === true
+                        focusPolicy: Qt.NoFocus
+                        onToggled: Plugins.setPluginSetting(addonSettings.plugin.id,
+                                                            fieldRow.modelData.key, checked)
                     }
                 }
+                PlainComboBox {
+                    visible: fieldRow.modelData.type === "choice"
+                    Layout.fillWidth: true
+                    focusPolicy: Qt.NoFocus
+                    model: fieldRow.modelData.options || []
+                    textRole: "label"
+                    valueRole: "value"
+                    Component.onCompleted: currentIndex = indexOfValue(fieldRow.value)
+                    onActivated: index => Plugins.setPluginSetting(addonSettings.plugin.id,
+                                                                   fieldRow.modelData.key,
+                                                                   currentValue)
+                }
+                TextField {
+                    visible: fieldRow.modelData.type === "text" || fieldRow.modelData.type === "password"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 38
+                    placeholderText: fieldRow.modelData.placeholder || ""
+                    echoMode: fieldRow.modelData.type === "password" ? TextInput.Password : TextInput.Normal
+                    text: fieldRow.value || ""
+                    onEditingFinished: Plugins.setPluginSetting(addonSettings.plugin.id,
+                                                                fieldRow.modelData.key, text)
+                }
+                TextArea {
+                    visible: fieldRow.modelData.type === "textarea"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 110
+                    leftPadding: 12
+                    rightPadding: 12
+                    topPadding: 10
+                    bottomPadding: 10
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    clip: true
+                    color: Theme.text
+                    placeholderText: fieldRow.modelData.placeholder || ""
+                    text: fieldRow.value || ""
+                    onEditingFinished: Plugins.setPluginSetting(addonSettings.plugin.id,
+                                                                fieldRow.modelData.key, text)
+                    background: Rectangle { color: Theme.panel; radius: 6 }
+                }
+                Hint { visible: (fieldRow.modelData.help || "").length > 0; text: fieldRow.modelData.help }
             }
         }
         Hint {
-            visible: (Settings.aiApisRevision >= 0 ? Settings.aiApis.length : 0) === 0
-            text: qsTr("No AI APIs yet.")
-        }
-        RowLayout {
-            TextField {
-                id: newName
-                Layout.preferredWidth: 220
-                placeholderText: qsTr("Name")
-            }
-            PlainComboBox {
-                id: newType
-                focusPolicy: Qt.NoFocus
-                Layout.preferredWidth: 200
-                readonly property var types: [
-                    { key: "openai", label: qsTr("OpenAI-compatible") },
-                    { key: "gemini", label: qsTr("Google Gemini") },
-                    { key: "anthropic", label: qsTr("Anthropic") },
-                    { key: "deepl", label: qsTr("DeepL") }
-                ]
-                model: types
-                textRole: "label"
-            }
-            Button {
-                text: qsTr("Add AI API")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                onClicked: {
-                    Settings.addAiApi(newName.text.length > 0 ? newName.text : newType.types[newType.currentIndex].label, newType.types[newType.currentIndex].key)
-                    newName.text = ""
-                }
-            }
+            text: qsTr("These settings belong to the %1 add-on and are stored on this computer only.")
+                .arg(addonSettings.plugin ? addonSettings.plugin.name : "")
         }
     }
 
@@ -930,7 +690,7 @@ Dialog {
             onActivated: index => Settings.asrModel = asrModels[index].id
         }
         Hint {
-            text: qsTr("Speech runs in the separate Whisper add-on (Settings → Add-ons to install it), so the app itself stays small. Choose a model size here; models download on demand from the subtitle menu → Generate subtitles (local).")
+            text: qsTr("Speech runs in the separate Whisper add-on, so the app itself stays small. Choose a model size here; models download on demand from the subtitle menu → Generate subtitles (local).")
         }
     }
 
@@ -1039,7 +799,7 @@ Dialog {
             checked: Settings.touchpadGestures
             onToggled: on => Settings.touchpadGestures = on
         }
-        Hint { text: qsTr("Touchpad only: tap pauses or resumes, two-finger tap repeats the subtitle, swipe left or right goes to the previous or next subtitle, double tap toggles fullscreen. Two-finger scroll up or down changes volume, left or right moves 5 seconds. Pinch out for fullscreen, pinch in to leave it. With the mouse, drag left or right for the previous or next subtitle; click pauses or resumes and double click toggles fullscreen.") }
+        Hint { text: qsTr("Touchpad only: tap pauses or resumes, two-finger tap repeats the subtitle, swipe left goes to the next subtitle and swipe right to the previous, double tap toggles fullscreen. Two-finger scroll up or down changes volume, left or right moves 5 seconds. Pinch out for fullscreen, pinch in to leave it. With the mouse, drag left for the next subtitle or right for the previous; click pauses or resumes and double click toggles fullscreen.") }
         OptionSwitch {
             label: qsTr("Read MKV subtitles from the bytes being played")
             checked: Settings.streamEngine
@@ -1366,23 +1126,26 @@ Dialog {
         Hint { visible: Plugins.registryLoaded && pluginsPage.groups.length === 0; text: qsTr("No add-ons match your search.") }
         Repeater { model: pluginsPage.groups; delegate: ColumnLayout { required property var modelData; Layout.fillWidth: true; spacing: 8
             SectionTitle { text: modelData.title }
-            Repeater { model: modelData.items; delegate: RowLayout {
+            Repeater { model: modelData.items; delegate: ColumnLayout {
                 id: addonRow
                 required property var modelData
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 4
                 readonly property var plugin: pluginsPage.installedPlugin(modelData)
                 readonly property var pack: modelData.kind === "dictionary" ? pluginsPage.installedPack(modelData) : null
-                readonly property bool done: plugin !== null || pack !== null
+                readonly property bool isInstalled: plugin !== null || pack !== null
                 // What the installed plugin is for: its sites, or its languages.
                 readonly property string pluginFor: plugin ? (plugin.hosts || plugin.languages
                     || ((plugin.type === "translate" || plugin.type === "voice") ? qsTr("all languages") : plugin.type) || "") : ""
+                RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
                 ColumnLayout { Layout.fillWidth: true; spacing: 2
                     RowLayout { spacing: 8
                         Label { text: addonRow.modelData.name; color: Theme.text; font.bold: true }
                         Label { text: addonRow.modelData.official ? qsTr("Official") : qsTr("Community"); color: addonRow.modelData.official ? Theme.cyan : Theme.muted; font.pixelSize: 11 }
                         Label {
-                            visible: addonRow.done
+                            visible: addonRow.isInstalled
                             text: addonRow.plugin ? addonRow.plugin.version : (addonRow.pack ? addonRow.pack.version : "")
                             color: Theme.muted; font.pixelSize: 11
                         }
@@ -1399,7 +1162,7 @@ Dialog {
                 }
                 // Controls in line with the add-on they belong to.
                 Switch {
-                    visible: addonRow.done
+                    visible: addonRow.isInstalled
                     checked: addonRow.plugin ? addonRow.plugin.enabled
                              : (addonRow.pack ? addonRow.pack.enabled : false)
                     focusPolicy: Qt.NoFocus
@@ -1409,7 +1172,7 @@ Dialog {
                     }
                 }
                 Button {
-                    visible: !addonRow.done
+                    visible: !addonRow.isInstalled
                     text: qsTr("Install")
                     enabled: !Plugins.busy && !DictionaryPacks.busy && addonRow.modelData.compatible !== false
                     focusPolicy: Qt.NoFocus
@@ -1417,7 +1180,7 @@ Dialog {
                                                                 : Plugins.installFromRegistry(addonRow.modelData.key)
                 }
                 Button {
-                    visible: addonRow.done
+                    visible: addonRow.isInstalled
                     text: qsTr("Update")
                     enabled: !Plugins.busy && !DictionaryPacks.busy
                     focusPolicy: Qt.NoFocus
@@ -1426,12 +1189,19 @@ Dialog {
                                               : Plugins.checkUpdate(addonRow.plugin.id)
                 }
                 Button {
-                    visible: addonRow.done
+                    visible: addonRow.isInstalled
                     text: qsTr("Remove")
                     enabled: !Plugins.busy && !DictionaryPacks.busy
                     focusPolicy: Qt.NoFocus
                     onClicked: addonRow.pack ? DictionaryPacks.removePack(addonRow.pack.id)
                                               : Plugins.removePlugin(addonRow.plugin.id)
+                }
+                }
+                // Settings the add-on itself declares, under its own row.
+                AddonSettings {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 12
+                    plugin: addonRow.plugin
                 }
             } } } }
         // Plugins installed from a file that are not in the registry list.
@@ -1477,6 +1247,11 @@ Dialog {
                         .arg(pluginRow.modelData.author || qsTr("unknown"))
                         .arg(pluginRow.pluginFor)
                         .arg(pluginRow.modelData.permissions || qsTr("none"))
+                }
+                AddonSettings {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 12
+                    plugin: pluginRow.modelData
                 }
             }
         }

@@ -456,14 +456,18 @@ memory), and no phoning home.
 A translate add-on translates a clicked word and subtitle lines. Online
 translation providers change behaviour, limits, terms and endpoints without
 notice, so their code lives in the add-on, not in LangPlayer: a provider fix
-ships as an add-on update, with no LangPlayer release. When an enabled
-translate plugin covers the language pair, LangPlayer asks it **first**, one
-word or line per run. If it fails, crashes, answers without `ok`/text, or
-takes longer than **30 seconds**, LangPlayer falls back to its built-in
-providers for now, so translation keeps working with no add-on installed;
-the offline dictionary packs and translations already shown keep working
-either way, and with no provider reachable the user sees one plain message.
-Your error message is not shown, so keep diagnostics on stderr.
+ships as an add-on update, with no LangPlayer release. Translation is
+add-on only — there is no built-in provider. When an enabled translate
+plugin covers the language pair, LangPlayer asks it, one word or line per
+run. If it fails, crashes, answers without `ok`/text, or takes longer than
+**30 seconds**, the user sees one plain failure message; with no enabled
+add-on for the pair, one plain install message. The offline dictionary
+packs and translations already shown keep working either way. A translate
+add-on owns its service choice; if it needs settings, it declares them
+(see "Add-on settings" below).
+Updating the add-on takes effect for new words/lines without restarting
+LangPlayer; translations already shown may stay cached. Your error message
+is not shown, so keep diagnostics on stderr.
 
 Manifest: `"type": "translate"`, `"hosts": []`, and the languages you can
 translate between (omit `languages`, or use `["*"]`, for every language):
@@ -498,7 +502,7 @@ Print one JSON object on stdout and exit:
 ```
 
 On failure, print the usual error object instead (still exit normally) and
-LangPlayer falls back:
+LangPlayer shows one plain failure message (your message is not shown):
 
 ```json
 { "error": "translate", "message": "Translation is not available right now." }
@@ -530,16 +534,53 @@ repository: `langplayer-plugin-translate`.
 ## Context AI add-ons
 
 Separate from translation: a context add-on explains a clicked word in its
-subtitle lines, using an outside AI API (OpenAI-compatible, Gemini,
-Anthropic, or your own). Manifest `"type": "context"`, `"hosts": []`,
-permissions `["network"]`. LangPlayer asks an enabled context add-on first
-and falls back to its built-in Context AI on failure. Request:
-`{"action":"explain","word":...,"lines":[...],"studyLang":...,"nativeLang":...,"prompt":...,"api":{...}}`
-where `api` is the AI API the user chose in Settings (type, model, baseUrl,
-apiKey) — never store or log the key. Answer `{"ok":true,"text":...}`.
-Setup `{"action":"setup"}` may answer `{"ok":true}`. Official add-on:
-`langplayer-plugin-context`. Offline translation is a separate translate
-add-on (`langplayer-plugin-translate-offline`); the engines do not share code.
+subtitle lines, using an outside AI service of its own choosing. Manifest
+`"type": "context"`, `"hosts": []`, permissions `["network"]`. Word help
+is add-on only — there is no built-in Context provider and no AI settings
+in LangPlayer itself. Declare your service/key/model/prompt fields as
+add-on settings (below); LangPlayer shows them under your Add-ons row and
+in Settings → Word help, stores them on the user's computer, and passes
+them as request `settings`. Word help UI shows only while a context
+add-on is installed and enabled. Request:
+`{"action":"explain","word":...,"lines":[...],"studyLang":...,"nativeLang":...,"settings":{...}}`
+— never store or log a key from `settings`. Answer
+`{"ok":true,"text":...}`. Setup `{"action":"setup"}` may answer
+`{"ok":true}`. Official add-on: `langplayer-plugin-context`. Offline
+translation is a separate translate add-on
+(`langplayer-plugin-translate-offline`); the engines do not share code.
+
+## Add-on settings
+
+Any add-on may declare settings in its manifest. LangPlayer renders them
+under the add-on's row in Settings → Add-ons, stores values per add-on on
+the user's computer (kept across update/remove/reinstall), and passes
+them on every request as `"settings": {key: value, ...}` with your
+defaults applied. Core does not know what the fields mean, so choices and
+defaults can change in an add-on update with no LangPlayer release:
+
+```json
+"settings": [
+  { "key": "provider", "label": "AI service", "type": "choice",
+    "default": "gemini",
+    "options": [{ "value": "gemini", "label": "Google Gemini" },
+                { "value": "openai", "label": "OpenAI-compatible" }] },
+  { "key": "apiKey", "label": "API key", "type": "password", "default": "",
+    "help": "Stored on this computer only." },
+  { "key": "prompt", "label": "Prompt", "type": "textarea",
+    "default": "Explain '{word}'..." }
+]
+```
+
+Field types: `text`, `password` (masked; never included in backups),
+`textarea`, `choice` (with `options`), and `switch` (true/false).
+`label`, `help` and `placeholder` are plain words for regular users.
+Keys start with a letter and use letters, digits, `-` or `_`; at most 20
+fields. Invalid fields are dropped. Settings show only while the
+add-on is installed and enabled. The schema describes settings fields
+only — never core screens or player controls, which stay fixed QML in
+main. Add-on feature UI in main (Translate switch, Word help, Make
+subtitles, downloaded-voice hints) likewise shows only while the
+matching add-on is installed and enabled.
 
 ## Dictionary packs (data only)
 
@@ -578,5 +619,7 @@ binary. Its manifest has `"type": "speech"`, `"hosts": []`, and an
 It prints `{"cues":[{"start":s,"end":s,"text":"..."}]}` (times include the
 offset) on stdout and exits non-zero with a message on stderr on failure.
 Models are chosen and downloaded by the user in the app (tiny/base/small/
-medium) and are never bundled with the plugin or the app. The official
+medium) and are never bundled with the plugin or the app. Make
+subtitles UI shows only while the speech add-on is installed and
+enabled. The official
 plugin lives in its own repository: `langplayer-plugin-whisper`.

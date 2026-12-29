@@ -5,6 +5,51 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Playing a video from Watch history no longer leaves the keyboard in
+  the home video link box: Space, A, S, D and the other player shortcuts
+  control the video straight away, whether history was opened from home
+  or while another video was already playing.
+- Backup files no longer include Google sign-in state, so a backup
+  cannot carry your Google sign-in to another computer.
+
+### Changed
+
+- The player sound bar is light in light mode, like the other player
+  controls. The video size button is now one click to switch between
+  Fit, Fill and Original, with just its icon changing — no menu.
+- Practice now shows the same small copyright line at the bottom centre
+  as the home screen and player.
+- In Cinema mode, the three top-bar groups (title, Play/Practice, and
+  the right-hand controls) each sit on their own rounded, slightly
+  transparent background, so they stay readable over bright video.
+  Fullscreen still has no top bar.
+- Touchpad swipe and mouse drag now go the other way: left for the
+  next subtitle, right for the previous one.
+- Translation and Word help are now add-on only: the built-in
+  translation and Context providers were removed from the main app, so
+  a provider change is fixed by updating the add-on, with no LangPlayer
+  update. Install a translation add-on in Settings → Add-ons to
+  translate new lines, and the Context AI add-on for word help.
+  Updating an add-on takes effect for new lines and words without
+  restarting LangPlayer; lines already translated may stay as shown,
+  and the dictionary keeps working with no add-on.
+- AI settings now belong to the Context AI add-on, not the main app:
+  the add-on declares its own service, key, model and prompt settings,
+  LangPlayer shows and stores them under Settings → Add-ons (the key
+  masked, on this computer only), and an add-on update can change them
+  with no LangPlayer update. Settings you already saved move over
+  automatically. With no Context AI add-on installed, there are no AI
+  settings to fill in.
+- Add-on features now show only while their add-on is installed and
+  switched on: the Translate switch and Translation settings, Word
+  help, Make subtitles, and downloaded-voice hints appear when you
+  install the add-on and disappear when you switch it off or remove
+  it, with no restart. Manual translation subtitle tracks and Load
+  translation file always stay, and built-in voices stay listed under
+  Settings → Dictionary.
+
 ## [0.1.12] - 2026-12-29
 
 ### Fixed

@@ -1,14 +1,19 @@
 #include "appsettings.h"
 #include "dictionarypacks.h"
 #include "learning.h"
+#include "plugins.h"
 #include "session.h"
 #include "wordstore.h"
 
+#include <QColor>
+#include <QDir>
+#include <QFile>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QtQml/QQmlExtensionPlugin>
 
@@ -29,6 +34,23 @@ private:
     QList<QQmlError> m_warnings;
 
     void key(int k, Qt::KeyboardModifiers mods = Qt::NoModifier) { QTest::keyClick(m_window, Qt::Key(k), mods); }
+
+    void collectItems(QQuickItem *root, const QString &name, QList<QQuickItem *> &out) const
+    {
+        if (!root)
+            return;
+        if (root->objectName() == name)
+            out << root;
+        for (QQuickItem *child : root->childItems())
+            collectItems(child, name, out);
+    }
+
+    QList<QQuickItem *> visualChildren(QObject *root, const QString &name) const
+    {
+        QList<QQuickItem *> out;
+        collectItems(root ? root->property("contentItem").value<QQuickItem *>() : nullptr, name, out);
+        return out;
+    }
 
     QStringList openPopups() const
     {
@@ -198,20 +220,41 @@ private slots:
         QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, centre);
         QTRY_COMPARE(player->property("paused").toBool(), pausedBefore);
 
-        // Mouse drag right goes to the next subtitle, drag left back.
-        QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, centre);
-        for (int i = 1; i <= 6; ++i) {
-            QTest::mouseMove(m_window, centre + QPoint(i * 20, 0));
-            QTest::qWait(30);
-        }
-        QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, centre + QPoint(120, 0));
-        QTRY_COMPARE(m_session->activeIndex(), 1);
+        // One shared DragHandler serves mouse drag and touchpad swipe
+        // (#129): left goes to the next subtitle, right to the previous.
+        QObject *dragHandler = m_window->findChild<QObject *>(QStringLiteral("subtitleDragHandler"));
+        QVERIFY(dragHandler);
+        QVERIFY(dragHandler->property("acceptedDevices").toInt() != 0);
         QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, centre);
         for (int i = 1; i <= 6; ++i) {
             QTest::mouseMove(m_window, centre - QPoint(i * 20, 0));
             QTest::qWait(30);
         }
         QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, centre - QPoint(120, 0));
+        QTRY_COMPARE(m_session->activeIndex(), 1);
+        QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, centre);
+        for (int i = 1; i <= 6; ++i) {
+            QTest::mouseMove(m_window, centre + QPoint(i * 20, 0));
+            QTest::qWait(30);
+        }
+        QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, centre + QPoint(120, 0));
+        QTRY_COMPARE(m_session->activeIndex(), 0);
+
+        // Touch swipe uses the same handler and direction.
+        QPointingDevice *touch = QTest::createTouchDevice();
+        QTest::touchEvent(m_window, touch).press(0, centre, m_window).commit();
+        for (int i = 1; i <= 6; ++i) {
+            QTest::touchEvent(m_window, touch).move(0, centre - QPoint(i * 20, 0), m_window).commit();
+            QTest::qWait(30);
+        }
+        QTest::touchEvent(m_window, touch).release(0, centre - QPoint(120, 0), m_window).commit();
+        QTRY_COMPARE(m_session->activeIndex(), 1);
+        QTest::touchEvent(m_window, touch).press(0, centre, m_window).commit();
+        for (int i = 1; i <= 6; ++i) {
+            QTest::touchEvent(m_window, touch).move(0, centre + QPoint(i * 20, 0), m_window).commit();
+            QTest::qWait(30);
+        }
+        QTest::touchEvent(m_window, touch).release(0, centre + QPoint(120, 0), m_window).commit();
         QTRY_COMPARE(m_session->activeIndex(), 0);
 
         // Mouse right click does not repeat the subtitle.
@@ -256,6 +299,182 @@ private slots:
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
+    void historyPlayKeepsShortcuts()
+    {
+        // Two history entries backed by playable silent WAV files. An
+        // empty fake .mp4 fails to load on macOS/Windows and the session
+        // closes before the focus assertions run.
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+        const QString first = dir + QStringLiteral("/langplayer-history-one.wav");
+        const QString second = dir + QStringLiteral("/langplayer-history-two.wav");
+        for (const QString &path : {first, second}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            const int sampleRate = 8000;
+            const int dataBytes = sampleRate * 30 * 2; // 30 s, mono 16-bit
+            QByteArray wav;
+            QDataStream out(&wav, QIODevice::WriteOnly);
+            out.setByteOrder(QDataStream::LittleEndian);
+            out.writeRawData("RIFF", 4);
+            out << quint32(36 + dataBytes);
+            out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(1) << quint32(sampleRate) << quint32(sampleRate * 2)
+                << quint16(2) << quint16(16);
+            out.writeRawData("data", 4);
+            out << quint32(dataBytes);
+            wav.append(QByteArray(dataBytes, '\0'));
+            QCOMPARE(file.write(wav), wav.size());
+        }
+        AppSettings::instance()->addRecent(first);
+        AppSettings::instance()->addRecent(second);
+
+        QMetaObject::invokeMethod(m_window, "dismissStudyPopups");
+        if (m_session->hasMedia())
+            key(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(!m_session->hasMedia());
+        QTRY_VERIFY(m_window->property("typing").toBool());
+
+        QObject *dialog = m_window->findChild<QObject *>(QStringLiteral("historyDialog"));
+        QVERIFY(dialog);
+        // From home the link field has focus, so history opens from its
+        // top-bar button (H is for when not typing).
+        QQuickItem *historyButton = m_window->findChild<QQuickItem *>(QStringLiteral("historyButton"));
+        QVERIFY(historyButton);
+        QVERIFY(QMetaObject::invokeMethod(historyButton, "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+
+        // Search typing still works while the popup is open.
+        QQuickItem *search = m_window->findChild<QQuickItem *>(QStringLiteral("historySearchField"));
+        QVERIFY(search);
+        const QPoint searchCentre = search->mapToScene(QPointF(search->width() / 2, search->height() / 2)).toPoint();
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, searchCentre);
+        for (const QChar c : QStringLiteral("history"))
+            QTest::keyClick(m_window, c.toLatin1());
+        key(Qt::Key_Minus);
+        for (const QChar c : QStringLiteral("one"))
+            QTest::keyClick(m_window, c.toLatin1());
+        QTRY_COMPARE(dialog->property("query").toString(), QStringLiteral("history-one"));
+
+        QQuickItem *entry = nullptr;
+        QTRY_VERIFY([&] {
+            for (QQuickItem *item : visualChildren(dialog, QStringLiteral("historyEntry"))) {
+                if (item->isVisible() && item->width() > 0)
+                    entry = item;
+            }
+            return entry != nullptr;
+        }());
+        const QPoint entryCentre = entry->mapToScene(QPointF(entry->width() / 2, entry->height() / 2)).toPoint();
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, entryCentre);
+
+        // The dialog-close focus restore must not hand keys back to the
+        // home link box (#125).
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_VERIFY(m_session->hasMedia());
+        QTRY_VERIFY(m_window->property("playerKeys").toBool());
+        QVERIFY(!m_window->property("typing").toBool());
+        const bool before = m_session->autoRepeat();
+        key(Qt::Key_Q);
+        QCOMPARE(m_session->autoRepeat(), !before);
+
+        // Same while another video is already playing.
+        key(Qt::Key_H);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        entry = nullptr;
+        QTRY_VERIFY([&] {
+            for (QQuickItem *item : visualChildren(dialog, QStringLiteral("historyEntry"))) {
+                if (item->isVisible() && item->width() > 0 && item->property("modelData").toString() == second)
+                    entry = item;
+            }
+            return entry != nullptr;
+        }());
+        const QPoint secondCentre = entry->mapToScene(QPointF(entry->width() / 2, entry->height() / 2)).toPoint();
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, secondCentre);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_COMPARE(m_session->location(), second);
+        QTRY_VERIFY(m_window->property("playerKeys").toBool());
+        QVERIFY(!m_window->property("typing").toBool());
+        key(Qt::Key_Q);
+        QCOMPARE(m_session->autoRepeat(), before);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    void videoFitButtonCycles()
+    {
+        if (!m_session->hasMedia()) {
+            CueList cues;
+            cues << Cue{1, 1000, 2500, "Hello there"};
+            m_session->setCuesForTesting(cues);
+        }
+        QVERIFY(m_session->hasMedia());
+        QQuickItem *button = m_window->findChild<QQuickItem *>(QStringLiteral("videoFitButton"));
+        QVERIFY(button);
+        QVERIFY(m_window->findChild<QQuickItem *>(QStringLiteral("volumeSlider")));
+        AppSettings::instance()->setVideoFit(QStringLiteral("fit"));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(AppSettings::instance()->videoFit(), QStringLiteral("fill"));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(AppSettings::instance()->videoFit(), QStringLiteral("unscaled"));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(AppSettings::instance()->videoFit(), QStringLiteral("fit"));
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    void cinemaTopBarPills()
+    {
+        if (!m_session->hasMedia()) {
+            CueList cues;
+            cues << Cue{1, 1000, 2500, "Hello there"};
+            m_session->setCuesForTesting(cues);
+        }
+        QVERIFY(m_session->hasMedia());
+        m_window->setProperty("learningOpen", false);
+        m_window->resize(1280, 800);
+
+        AppSettings::instance()->setLayout(QStringLiteral("cinema"));
+        QVERIFY(!m_window->grabWindow().isNull());
+        QQuickItem *left = m_window->findChild<QQuickItem *>(QStringLiteral("cinemaLeftPill"));
+        QQuickItem *centre = m_window->findChild<QQuickItem *>(QStringLiteral("cinemaCentrePill"));
+        QQuickItem *right = m_window->findChild<QQuickItem *>(QStringLiteral("cinemaRightPill"));
+        QVERIFY(left && centre && right);
+        for (QQuickItem *pill : {left, centre, right}) {
+            QVERIFY(pill->isVisible());
+            QVERIFY(pill->width() > 0);
+            const QColor color = pill->property("color").value<QColor>();
+            QVERIFY2(color.alphaF() > 0.4 && color.alphaF() < 0.85, qPrintable(color.name(QColor::HexArgb)));
+        }
+        const auto sceneRect = [](QQuickItem *item) {
+            return QRectF(item->mapToScene(QPointF(0, 0)), QSizeF(item->width(), item->height()));
+        };
+        QVERIFY(sceneRect(left).right() < sceneRect(centre).left());
+        QVERIFY(sceneRect(centre).right() < sceneRect(right).left());
+
+        // Smaller Cinema window: the three groups still do not overlap.
+        m_window->resize(760, 520);
+        QVERIFY(!m_window->grabWindow().isNull());
+        QVERIFY(sceneRect(left).right() < sceneRect(centre).left());
+        QVERIFY(sceneRect(centre).right() < sceneRect(right).left());
+        m_window->resize(1280, 800);
+
+        // Fullscreen has no top bar at all, even in Cinema.
+        QQuickItem *topBar = m_window->findChild<QQuickItem *>(QStringLiteral("topBar"));
+        QVERIFY(topBar);
+        m_window->showFullScreen();
+        QTRY_VERIFY(m_window->property("fullscreen").toBool());
+        QVERIFY(!topBar->isVisible());
+        m_window->showNormal();
+        QTRY_VERIFY(!m_window->property("fullscreen").toBool());
+        QVERIFY(topBar->isVisible());
+        m_window->resize(1280, 800);
+
+        // Clean keeps the normal header: no left/right pill backgrounds.
+        AppSettings::instance()->setLayout(QStringLiteral("clean"));
+        QVERIFY(!m_window->grabWindow().isNull());
+        QCOMPARE(left->property("color").value<QColor>().alpha(), 0);
+        QCOMPARE(right->property("color").value<QColor>().alpha(), 0);
+        QVERIFY(centre->property("color").value<QColor>().alphaF() < 0.2);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
     void learningScreenRenders()
     {
         WordStore *store = WordStore::instance();
@@ -276,6 +495,10 @@ private slots:
 
         m_window->setProperty("learningOpen", true);
         QVERIFY(!m_window->grabWindow().isNull());
+        QQuickItem *copyright = m_window->findChild<QQuickItem *>(QStringLiteral("practiceCopyright"));
+        QVERIFY(copyright);
+        QVERIFY(copyright->isVisible());
+        QVERIFY(copyright->property("text").toString().contains(QStringLiteral("LangPlayer. Md Palash Hossain.")));
         // The Saved-time filter stays visible on every Practice tab.
         QQuickItem *rangeBox = m_window->findChild<QQuickItem *>(QStringLiteral("savedRangeBox"));
         QVERIFY(rangeBox);
@@ -348,6 +571,111 @@ private slots:
         QVERIFY(!m_window->grabWindow().isNull());
         QVERIFY(learning->setProperty("listQuery", QString()));
         m_window->setProperty("learningOpen", false);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    // Issue #133: add-on feature UI appears only while installed and
+    // enabled; manual translation tracks/load file stay core.
+    void installedOnlyFeatureUi()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins *plugins = Plugins::instance();
+        plugins->refresh();
+        QVERIFY(!plugins->translationAvailable() && !plugins->contextAvailable() && !plugins->speechAvailable());
+
+        QQuickItem *translateRow = m_window->findChild<QQuickItem *>(QStringLiteral("translateSwitchRow"));
+        QObject *settings = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
+        QObject *subtitleMenu = m_window->findChild<QObject *>(QStringLiteral("subtitleMenu"));
+        QObject *translationMenu = m_window->findChild<QObject *>(QStringLiteral("translationMenu"));
+        QQuickItem *contextSection = m_window->findChild<QQuickItem *>(QStringLiteral("dictionaryContext"));
+        QVERIFY(translateRow && settings && subtitleMenu && translationMenu && contextSection);
+        const auto pageIds = [&] {
+            QStringList ids;
+            for (const QVariant &page : settings->property("pages").toList())
+                ids << page.toMap().value(QStringLiteral("id")).toString();
+            return ids;
+        };
+        QVERIFY(!translateRow->property("visible").toBool());
+        QVERIFY(!pageIds().contains(QStringLiteral("translation")));
+        QVERIFY(!pageIds().contains(QStringLiteral("context")));
+        QVERIFY(!pageIds().contains(QStringLiteral("asr")));
+        QVERIFY(!subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
+        QVERIFY(translationMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Load")));
+        for (const QVariant &option : translationMenu->property("options").toList())
+            QVERIFY(option.toMap().value(QStringLiteral("key")).toString() != QStringLiteral("auto"));
+        QVERIFY(!contextSection->property("visible").toBool());
+        // Popup bindings wake when the card opens.
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openWord", Q_ARG(QVariant, QStringLiteral("Hello")),
+                                          Q_ARG(QVariant, QPointF(400, 400)), Q_ARG(QVariant, -1)));
+        QTRY_VERIFY(m_session->dictionaryOpen());
+        QVERIFY(!contextSection->property("visible").toBool());
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!m_session->dictionaryOpen());
+
+        const auto writePlugin = [&](const QString &folder, const QByteArray &manifest,
+                                     const QString &entry = QStringLiteral("main.py")) {
+            const QString pluginDir = dir.filePath(folder);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QFile manifestFile(pluginDir + QStringLiteral("/plugin.json"));
+            QVERIFY(manifestFile.open(QIODevice::WriteOnly));
+            QCOMPARE(manifestFile.write(manifest), manifest.size());
+            QFile entryFile(pluginDir + u'/' + entry);
+            QVERIFY(entryFile.open(QIODevice::WriteOnly));
+            entryFile.write(
+                "import sys,json; sys.stdin.read(); print(json.dumps({\"ok\":True,\"text\":\"fixture\"}))\n");
+        };
+        writePlugin(QStringLiteral("test.translate"),
+                    R"({"id":"test.translate","name":"Translator","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"translate","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("test.context"),
+                    R"({"id":"test.context","name":"Context","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"context","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("whisper"),
+                    R"({"id":"whisper","name":"Speech","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"speech","hosts":[],"entry":{"type":"executable","file":"langplayer-whisper-plugin"}})",
+#ifdef Q_OS_WIN
+                    QStringLiteral("langplayer-whisper-plugin.exe"));
+#else
+                    QStringLiteral("langplayer-whisper-plugin"));
+#endif
+        plugins->refresh();
+        // A previous run of this test disabled these fixture ids.
+        plugins->setEnabled(QStringLiteral("test.translate"), true);
+        plugins->setEnabled(QStringLiteral("test.context"), true);
+        plugins->setEnabled(QStringLiteral("whisper"), true);
+        QTRY_VERIFY(translateRow->property("visible").toBool());
+        QVERIFY(pageIds().contains(QStringLiteral("translation")));
+        QVERIFY(pageIds().contains(QStringLiteral("context")));
+        QVERIFY(pageIds().contains(QStringLiteral("asr")));
+        QVERIFY(subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
+        bool hasAuto = false;
+        for (const QVariant &option : translationMenu->property("options").toList())
+            hasAuto = hasAuto || option.toMap().value(QStringLiteral("key")).toString() == QStringLiteral("auto");
+        QVERIFY(hasAuto);
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openWord", Q_ARG(QVariant, QStringLiteral("Hello")),
+                                          Q_ARG(QVariant, QPointF(400, 400)), Q_ARG(QVariant, -1)));
+        QTRY_VERIFY(m_session->dictionaryOpen());
+        QTRY_VERIFY(contextSection->property("visible").toBool());
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!m_session->dictionaryOpen());
+        QVERIFY(!m_window->grabWindow().isNull());
+
+        plugins->setEnabled(QStringLiteral("test.translate"), false);
+        plugins->setEnabled(QStringLiteral("test.context"), false);
+        plugins->setEnabled(QStringLiteral("whisper"), false);
+        QTRY_VERIFY(!translateRow->isVisible());
+        QVERIFY(!pageIds().contains(QStringLiteral("translation")));
+        QVERIFY(!pageIds().contains(QStringLiteral("context")));
+        QVERIFY(!pageIds().contains(QStringLiteral("asr")));
+        QVERIFY(!contextSection->property("visible").toBool());
+
+        plugins->removePlugin(QStringLiteral("test.translate"));
+        plugins->removePlugin(QStringLiteral("test.context"));
+        plugins->removePlugin(QStringLiteral("whisper"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 

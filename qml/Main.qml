@@ -53,6 +53,20 @@ ApplicationWindow {
         }
     }
 
+    // History playback starts after the history dialog closes (see
+    // HistoryDialog.onClosed), so its focus restore cannot hand the
+    // keyboard back to the home link box. Focus the player again on the
+    // next turn for the already-playing case; when media appears later
+    // (plugin resolve), onMediaChanged above does the same (#125).
+    function playFromHistory(location) {
+        learningOpen = false
+        appSession.open(location)
+        Qt.callLater(() => {
+            if (appSession.hasMedia && !learningOpen)
+                playerView.forceActiveFocus()
+        })
+    }
+
     function toggleFullscreen() {
         if (fullscreen)
             showNormal()
@@ -103,6 +117,8 @@ ApplicationWindow {
     }
 
     function toggleTranslate() {
+        if (!Plugins.translationAvailable)
+            return
         appSession.translateEnabled = !appSession.translateEnabled
         playerView.showOsd(appSession.translateEnabled ? qsTr("Translation on") : qsTr("Translation off"))
     }
@@ -153,6 +169,7 @@ ApplicationWindow {
     // The top bar overlays the window. In Cinema it is transparent and sits
     // on top of the full-height player; other pages reserve its height.
     TopBar {
+        objectName: "topBar"
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -198,7 +215,7 @@ ApplicationWindow {
         onLoadSubtitleRequested: subtitleDialog.open()
         onLoadTranslationRequested: translationDialog.open()
         onOpenSubtitlesRequested: openSubtitlesDialog.open()
-        onGenerateSubtitlesRequested: asrDialog.open()
+        onGenerateSubtitlesRequested: if (Plugins.speechAvailable) asrDialog.open()
     }
 
     DropArea {
@@ -256,7 +273,9 @@ ApplicationWindow {
 
     HistoryDialog {
         id: historyDialog
+        objectName: "historyDialog"
         session: appSession
+        onPlayRequested: location => window.playFromHistory(location)
     }
 
     SignInDialog {
@@ -297,7 +316,17 @@ ApplicationWindow {
 
     AsrDialog {
         id: asrDialog
+        objectName: "asrDialog"
         session: appSession
+    }
+    // Speech add-on removed/disabled while its dialog is open: the
+    // feature surface goes away with it (#133).
+    Connections {
+        target: Plugins
+        function onChanged() {
+            if (!Plugins.speechAvailable && asrDialog.opened)
+                asrDialog.close()
+        }
     }
 
     // ── Keyboard (mpv-like) ──
@@ -368,7 +397,7 @@ ApplicationWindow {
     Shortcut { sequence: "V"; enabled: window.playerKeys; onActivated: window.toggleSubtitlesVisible() }
     Shortcut {
         sequence: "T"
-        enabled: window.playerKeys
+        enabled: window.playerKeys && Plugins.translationAvailable
         onActivated: window.toggleTranslate()
     }
     Shortcut { sequence: "Z"; enabled: window.playerKeys; onActivated: appSession.adjustSync(-100) }

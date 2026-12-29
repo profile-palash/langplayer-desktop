@@ -9,6 +9,9 @@ Dialog {
 
     property Session session
     property string query: ""
+    property string pendingLocation: ""
+
+    signal playRequested(string location)
 
     readonly property var entries: {
         const q = query.trim().toLowerCase()
@@ -33,6 +36,16 @@ Dialog {
 
     // No autofocus on search: H must stay free to close the popup again.
     onOpened: query = ""
+    // Play only after the dialog has fully closed. Closing a modal dialog
+    // restores focus to the field behind it (the home link box); opening
+    // first let that restore steal the player shortcuts back (#125).
+    onClosed: {
+        if (pendingLocation.length === 0)
+            return
+        const location = pendingLocation
+        pendingLocation = ""
+        playRequested(location)
+    }
 
     contentItem: ColumnLayout {
         spacing: 10
@@ -45,6 +58,7 @@ Dialog {
             spacing: 10
             TextField {
                 id: searchField
+                objectName: "historySearchField"
                 Layout.fillWidth: true
                 implicitHeight: 44
                 placeholderText: ""
@@ -100,6 +114,7 @@ Dialog {
 
             delegate: ItemDelegate {
                 id: entry
+                objectName: "historyEntry"
                 required property string modelData
                 width: list.width
                 focusPolicy: Qt.NoFocus
@@ -146,8 +161,8 @@ Dialog {
                     }
                 }
                 onClicked: {
+                    dialog.pendingLocation = entry.modelData
                     dialog.close()
-                    dialog.session.open(entry.modelData)
                 }
             }
         }

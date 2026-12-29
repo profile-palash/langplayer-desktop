@@ -74,10 +74,12 @@ encoding. Re-save the file as UTF-8 in a text editor.
 
 ## Translation says *Translating…* forever, or shows an error
 
-- The free Google endpoint sometimes rate-limits. Switch to MyMemory, or use an API key with DeepL,
-  Gemini or an OpenAI-compatible service.
-- With an API key, the error message from the service is shown in place of the translation.
-  *401* or *403* means the key is wrong or lacks access.
+- Translation needs a translation add-on: install or switch one on in
+  Settings → **Add-ons** (online or offline). With none ready, new lines
+  show a plain message asking you to install one.
+- If the add-on cannot translate, update it in Settings → **Add-ons**, or
+  try the other translation add-on (online ↔ offline). Updating takes
+  effect for new lines without restarting LangPlayer.
 - Check that **Study** is the language of the subtitles: translating "from Spanish" text that is
   actually English gives odd results.
 
@@ -130,11 +132,11 @@ top of **All settings**.
 ## Touchpad gestures do something I did not expect
 
 Touchpad gestures on the video are on by default: tap pauses or resumes,
-two-finger tap repeats the subtitle, swipe left/right goes to the
-previous/next subtitle, two-finger scroll changes volume and moves
+two-finger tap repeats the subtitle, swipe left goes to the next
+subtitle and swipe right to the previous, two-finger scroll changes volume and moves
 5 seconds, and pinch or double tap enters or leaves fullscreen. Turn them
 off in Settings → Video → **Touchpad gestures on the video**. With the
-mouse, drag left or right for the previous or next subtitle; click pauses
+mouse, drag left for the next subtitle or right for the previous; click pauses
 or resumes and double click toggles fullscreen.
 
 ## Keyboard shortcuts don't work
