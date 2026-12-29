@@ -155,10 +155,16 @@ my-plugin/
   codes are compared, so `"en"` also covers `en-US`. Omit it (or use
   `["*"]`) to claim every language; an add-on naming the language(s) is
   preferred over a claim-everything one.
-- `entry.type`: `python` (system Python 3), `node` (system Node), or
+- `entry.type`: `python` (Python 3), `node` (system Node), or
   `executable` (a program file in the package, run directly). `entry.file`
-  must be a path inside the package. LangPlayer bundles no interpreter; if
-  it is missing, the user gets a simple message.
+  must be a path inside the package. LangPlayer bundles no interpreter, so
+  the app download does not grow for add-on users: a usable system Python
+  is used as-is and nothing is downloaded, and only on Windows with no
+  Python installed does installing (or first using) a Python add-on
+  download the pinned official embeddable runtime once (about 11 MB,
+  SHA-256 verified, into app data). That runtime is standard-library
+  only — no pip and no site-packages — so ship any extra code inside
+  your package. If Node is missing, the user gets a simple message.
 - `permissions`: declare what you use — `network`, `run-external-tool`
   (you run another program the user installed), `cookies` (you ask the user
   for their cookies). These are shown to the user in the add-on list.

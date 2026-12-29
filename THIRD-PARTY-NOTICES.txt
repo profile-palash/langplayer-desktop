@@ -13,6 +13,10 @@ other libraries under their permissive/LGPL licences; its LICENSE.LGPL
 ships in the mpv release archive (docs/DEPENDENCIES.md).
 zlib - zlib licence. SQLite - public domain. OpenSSL - Apache-2.0 if bundled.
 ICU - Unicode licence if bundled. Material Symbols icons - Apache-2.0.
+Python - PSF licence. Not bundled: on Windows with no Python installed,
+installing a Python add-on downloads the official embeddable runtime
+once from python.org (docs/DEPENDENCIES.md); its LICENSE.txt ships
+inside that archive.
 Dictionary packs and plugins keep their own licences and attribution.
 Corresponding source for LGPL libraries is offered with each release / on
 request for at least three years. Full licence texts ship in final packages.

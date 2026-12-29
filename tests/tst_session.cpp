@@ -3,6 +3,7 @@
 #include "session.h"
 #include "translation.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -199,6 +200,98 @@ private slots:
         QVERIFY(Plugins::kResolveTimeoutMs >= 120000);
         QCOMPARE(Plugins::kSetupTimeoutMs, 300000);
         QVERIFY(Plugins::kSetupTimeoutMs > Plugins::kResolveTimeoutMs);
+    }
+
+    // Issue #113 option B: Python is downloaded on first add-on install
+    // only when no usable system Python is installed. The Windows Store
+    // stub is not a real Python, and the shipped download is the pinned
+    // official python.org embeddable archive.
+    void pythonStoreStubAndPinnedDownload()
+    {
+        QVERIFY(
+            Plugins::isPythonStoreStub(QStringLiteral("C:/Users/x/AppData/Local/Microsoft/WindowsApps/python.exe")));
+        QVERIFY(Plugins::isPythonStoreStub(
+            QStringLiteral("C:\\Users\\x\\AppData\\Local\\Microsoft\\WindowsApps\\python3.exe")));
+        QVERIFY(!Plugins::isPythonStoreStub(QStringLiteral("C:/Python313/python.exe")));
+        QVERIFY(!Plugins::isPythonStoreStub(QStringLiteral("/usr/bin/python3")));
+        qunsetenv("LANGPLAYER_PYTHON_DOWNLOAD_URL");
+        qunsetenv("LANGPLAYER_PYTHON_DOWNLOAD_SHA256");
+        QVERIFY(Plugins::pythonDownloadUrl().startsWith(QStringLiteral("https://www.python.org/ftp/python/")));
+        QVERIFY(Plugins::pythonDownloadUrl().contains(QStringLiteral("-embed-amd64.zip")));
+        QVERIFY(Plugins::pythonDownloadUrl().contains(Plugins::pythonVersion()));
+        QCOMPARE(Plugins::pythonDownloadSha256().size(), 64);
+    }
+
+    void pythonDownloadedOnFirstAddonOnlyIfNotInstalled()
+    {
+        const QString realPython = QStandardPaths::findExecutable(QStringLiteral("python3"));
+        if (realPython.isEmpty())
+            QSKIP("No Python on this machine to stand in for the downloaded runtime");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        qputenv("LANGPLAYER_PYTHON_DIR", dir.filePath(QStringLiteral("python")).toUtf8());
+
+        const QByteArray mainPy = "import json,os,sys\n"
+                                  "req=json.load(sys.stdin)\n"
+                                  "marker=os.path.join(os.path.dirname(os.getcwd()),'setup-actions.txt')\n"
+                                  "open(marker,'a').write(req.get('action','')+'\\n')\n"
+                                  "print(json.dumps({'ok':True}))\n";
+        const QString zipPath = dir.filePath(QStringLiteral("testsite.zip"));
+        QVERIFY(writeFile(zipPath, makeZip({{QStringLiteral("plugin.json"),
+                                             pluginManifest(QStringLiteral("test.site"), QStringLiteral("TestSite"),
+                                                            QStringLiteral("1.0.0"), QStringLiteral("example.com"))},
+                                            {QStringLiteral("main.py"), mainPy}})));
+        // A stand-in for the embeddable archive: python.exe that runs
+        // the real interpreter, so setup really executes through it.
+        const QByteArray fakePythonZip =
+            makeZip({{QStringLiteral("python.exe"), QByteArray("#!/bin/sh\nexec python3 \"$@\"\n")}});
+        const QString fakePythonPath = dir.filePath(QStringLiteral("fake-python.zip"));
+        QVERIFY(writeFile(fakePythonPath, fakePythonZip));
+        const QString fakeSha =
+            QString::fromLatin1(QCryptographicHash::hash(fakePythonZip, QCryptographicHash::Sha256).toHex());
+
+        Plugins plugins(nullptr);
+
+        // Python already installed: used as-is, nothing downloaded, even
+        // though the download address is unusable.
+        qputenv("LANGPLAYER_SYSTEM_PYTHON", realPython.toUtf8());
+        qputenv("LANGPLAYER_PYTHON_DOWNLOAD_URL", "file:///does-not-exist.zip");
+        qputenv("LANGPLAYER_PYTHON_DOWNLOAD_SHA256", "00");
+        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
+        QCOMPARE(plugins.status(), QStringLiteral("Installed TestSite 1.0.0."));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("python"))));
+
+        // No Python installed: first add-on install downloads it once,
+        // verifies it, and setup runs through the downloaded runtime.
+        qputenv("LANGPLAYER_SYSTEM_PYTHON", "none");
+        qputenv("LANGPLAYER_PYTHON_DOWNLOAD_URL", QUrl::fromLocalFile(fakePythonPath).toString().toUtf8());
+        qputenv("LANGPLAYER_PYTHON_DOWNLOAD_SHA256", fakeSha.toUtf8());
+        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(plugins.status().contains(QStringLiteral("Downloading Python")));
+        QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
+#ifndef Q_OS_WIN
+        QCOMPARE(plugins.status(), QStringLiteral("Installed TestSite 1.0.0."));
+#endif
+        QVERIFY(!Plugins::downloadedPythonPath().isEmpty());
+
+        // Already downloaded: reused, no second download.
+        qputenv("LANGPLAYER_PYTHON_DOWNLOAD_URL", "file:///does-not-exist.zip");
+        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(!plugins.status().contains(QStringLiteral("Downloading Python")));
+        QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
+#ifndef Q_OS_WIN
+        QCOMPARE(plugins.status(), QStringLiteral("Installed TestSite 1.0.0."));
+        QFile marker(dir.filePath(QStringLiteral("plugins/setup-actions.txt")));
+        QVERIFY(marker.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(marker.readAll()).count(QStringLiteral("setup")), 3);
+#endif
+        qunsetenv("LANGPLAYER_SYSTEM_PYTHON");
+        qunsetenv("LANGPLAYER_PYTHON_DOWNLOAD_URL");
+        qunsetenv("LANGPLAYER_PYTHON_DOWNLOAD_SHA256");
+        qunsetenv("LANGPLAYER_PYTHON_DIR");
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 
     // Installing (and updating) a source plugin runs {"action":"setup"}

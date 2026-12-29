@@ -24,6 +24,15 @@ class QQmlEngine;
 // A plugin is a folder under <app data>/plugins/<id>/ with a plugin.json
 // manifest and an entry file (python / node / executable).
 //
+// Official add-ons are Python programs. A normal Windows PC may have no
+// Python, so bundling it would make every download bigger for a runtime
+// only add-on users need (issue #113, option B): if a usable system Python
+// is already installed it is used and nothing is downloaded; only when
+// there is none does installing (or first using) a Python add-on download
+// the pinned official embeddable runtime once, into app data. The main
+// app download stays the same size, and people who never install an
+// add-on never download Python.
+//
 // Plugins are code running as the user. They are never installed or updated
 // without the user confirming in Settings, and LangPlayer only ever sends a
 // plugin the link the user opened (for a voice, the word to speak; for a
@@ -130,6 +139,20 @@ public:
     Q_INVOKABLE void installFromRegistry(const QString &key);
 
     static QString pluginsDir();
+    // Python for add-ons (issue #113): a usable system Python always wins,
+    // so nothing is downloaded when Python is already installed. The
+    // Windows Store "python.exe" stub under WindowsApps is not a real
+    // Python (it only opens the Store), so it never counts as installed.
+    static bool isPythonStoreStub(const QString &path);
+    static QString systemPython();
+    // Where the one-time downloaded runtime lives (app data, not beside
+    // the exe, so the app download itself does not grow).
+    static QString downloadedPythonDir();
+    static QString downloadedPythonPath();
+    // Pinned official embeddable runtime (python.org), SHA-256 verified.
+    static QString pythonDownloadUrl();
+    static QString pythonDownloadSha256();
+    static QString pythonVersion();
     // Installed speech add-on executable (Whisper plugin), empty if not installed.
     static QString speechPluginPath();
     Q_INVOKABLE bool speechPluginInstalled() const;
@@ -146,7 +169,18 @@ private:
     // Run one JSON request against a plugin. Callback gets the answer JSON,
     // or an error; the process is killed after timeoutMs.
     void runPlugin(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
-                   std::function<void(const QJsonObject &, const QString &)> done);
+                   std::function<void(const QJsonObject &, const QString &)> done, bool announcePythonDownload = false);
+    void runPluginWithProgram(const Plugin &plugin, const QJsonObject &request, int timeoutMs, const QString &program,
+                              const QStringList &args, std::function<void(const QJsonObject &, const QString &)> done);
+    // Resolve a Python interpreter for an add-on: system Python first,
+    // then an already-downloaded runtime, and only then (Windows, or a
+    // test override) download the pinned runtime once. Concurrent
+    // callers share the one download. Callback gets the interpreter
+    // path, or an empty path plus a plain error.
+    void ensurePython(bool announce, std::function<void(const QString &, const QString &)> done);
+    bool installDownloadedPython(const QByteArray &zipBytes, QString *error);
+    QList<std::function<void(const QString &, const QString &)>> m_pythonWaiters;
+    bool m_pythonDownloading = false;
     // {"action":"setup"} after install/update. Plain status only: whatever
     // the plugin reports, no tool names reach the user, and failure just
     // leaves setup to the first resolve.
