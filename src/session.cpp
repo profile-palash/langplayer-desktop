@@ -26,6 +26,8 @@
 #include <QUrlQuery>
 
 #include <algorithm>
+#include <functional>
+#include <memory>
 
 namespace {
 
@@ -958,12 +960,11 @@ void Session::fetchPluginSubtitle(int index, bool forTranslation)
     emit tracksChanged();
     emit osd(tr("Loading subtitles: %1").arg(m_pluginSubs[index].label));
     const int generation = m_autoCaptionGeneration;
-    QNetworkRequest req{QUrl(m_pluginSubs[index].url)};
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setTransferTimeout(20000);
-    QNetworkReply *reply = m_nam->get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, index, forTranslation] {
-        reply->deleteLater();
+    const QString label = m_pluginSubs[index].label;
+
+    // Runs once the subtitle text is in hand (one file, or every segment of
+    // an HLS playlist concatenated).
+    auto finish = [this, generation, index, forTranslation, label](const QString &text) {
         if (generation != m_autoCaptionGeneration || !m_hasMedia || index >= m_pluginSubs.size())
             return;
         if (m_pendingPluginSub == index)
@@ -971,10 +972,7 @@ void Session::fetchPluginSubtitle(int index, bool forTranslation)
         const bool translationWanted = m_pendingTranslationPlugin == index;
         if (translationWanted)
             m_pendingTranslationPlugin = -1;
-        const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
-        CueList cues = bytes.isEmpty() ? CueList()
-                                       : Subtitles::parse(Subtitles::decode(bytes),
-                                                          m_pluginSubs[index].label + QStringLiteral(".srt"));
+        CueList cues = text.isEmpty() ? CueList() : Subtitles::parse(text, label + QStringLiteral(".srt"));
         if (cues.isEmpty()) {
             if (translationWanted) {
                 // Fall back to automatic rather than a translation that never arrives.
@@ -1011,7 +1009,7 @@ void Session::fetchPluginSubtitle(int index, bool forTranslation)
             const qint64 base = kExternalIdBase + qint64(m_external.size()) * 1000000;
             for (int i = 0; i < cleaned.size(); ++i)
                 cleaned[i].id = base + i;
-            m_external << ExternalSub{m_pluginSubs[index].label, cleaned, index};
+            m_external << ExternalSub{label, cleaned, index};
             externalIndex = m_external.size() - 1;
         }
         if (forTranslation) {
@@ -1023,6 +1021,47 @@ void Session::fetchPluginSubtitle(int index, bool forTranslation)
             applySubtitle(QStringLiteral("file:%1").arg(externalIndex), true);
             if (translationWanted)
                 applyTranslationKey(QStringLiteral("file:%1").arg(externalIndex), true);
+        }
+    };
+
+    auto get = [this](const QUrl &url, std::function<void(const QByteArray &, const QUrl &)> done) {
+        QNetworkRequest req{url};
+        req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+        req.setTransferTimeout(20000);
+        QNetworkReply *reply = m_nam->get(req);
+        connect(reply, &QNetworkReply::finished, this, [reply, done] {
+            reply->deleteLater();
+            const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+            done(bytes, reply->url());
+        });
+    };
+
+    get(QUrl(m_pluginSubs[index].url), [this, generation, finish, get](const QByteArray &bytes, const QUrl &url) {
+        if (generation != m_autoCaptionGeneration)
+            return;
+        const QString text = bytes.isEmpty() ? QString() : Subtitles::decode(bytes);
+        // YouTube auto-generated captions arrive as an HLS playlist, not a
+        // subtitle file: fetch every segment and parse them together.
+        const QStringList segments = Subtitles::hlsSegmentUrls(text, url);
+        if (segments.isEmpty()) {
+            finish(text);
+            return;
+        }
+        if (segments.size() > 200) {
+            finish(QString());
+            return;
+        }
+        auto remaining = std::make_shared<int>(segments.size());
+        auto parts = std::make_shared<QStringList>(segments.size());
+        for (int i = 0; i < segments.size(); ++i) {
+            get(QUrl(segments[i]),
+                [this, generation, finish, remaining, parts, i](const QByteArray &segmentBytes, const QUrl &) {
+                    if (generation != m_autoCaptionGeneration)
+                        return;
+                    (*parts)[i] = segmentBytes.isEmpty() ? QString() : Subtitles::decode(segmentBytes);
+                    if (--(*remaining) == 0)
+                        finish(parts->join(QStringLiteral("\n\n")));
+                });
         }
     });
 }

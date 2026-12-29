@@ -2,7 +2,9 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QStringView>
+#include <QUrl>
 #include <QVector>
 
 struct Cue {
@@ -31,6 +33,12 @@ QString stripAssBlockPrefix(const QString &event);
 CueList parseSrtOrVtt(const QString &text);
 CueList parseAss(const QString &text);
 CueList parse(const QString &text, const QString &fileName);
+
+// Some sources hand out subtitles as an HLS playlist instead of one file
+// (YouTube auto-generated captions do). Returns the segment URLs to fetch
+// and concatenate when text is such a playlist, empty otherwise. Only
+// http/https segments are returned, resolved against the playlist URL.
+QStringList hlsSegmentUrls(const QString &text, const QUrl &playlistUrl);
 
 // Decodes a subtitle file: honours a BOM, prefers UTF-8, falls back to the system codepage.
 QString decode(const QByteArray &bytes);
