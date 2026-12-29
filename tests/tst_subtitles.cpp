@@ -161,6 +161,34 @@ private slots:
         QCOMPARE(Subtitles::wordAt(QStringLiteral("a <b>\nc"), 3), QString());
     }
 
+    void hlsPlaylistSegments()
+    {
+        // YouTube auto-generated captions: the subtitle URL is an HLS
+        // playlist whose segments are the actual VTT files.
+        const QString playlist = QStringLiteral("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:600,\n"
+                                                "https://www.youtube.com/api/timedtext?fmt=vtt&range=0-600\n"
+                                                "#EXTINF:83,\nseg2.vtt\n#EXT-X-ENDLIST\n");
+        const QStringList urls =
+            Subtitles::hlsSegmentUrls(playlist, QUrl(QStringLiteral("https://example.com/subs/list.m3u8")));
+        QCOMPARE(urls.size(), 2);
+        QCOMPARE(urls[0], QStringLiteral("https://www.youtube.com/api/timedtext?fmt=vtt&range=0-600"));
+        QCOMPARE(urls[1], QStringLiteral("https://example.com/subs/seg2.vtt"));
+        // A real subtitle file is not a playlist.
+        QVERIFY(Subtitles::hlsSegmentUrls(QStringLiteral("WEBVTT\n\n00:01.000 --> 00:02.000\nHi\n"),
+                                          QUrl(QStringLiteral("https://example.com/a.vtt")))
+                    .isEmpty());
+        // Non-web segment schemes are refused.
+        QVERIFY(Subtitles::hlsSegmentUrls(QStringLiteral("#EXTM3U\nfile:///etc/passwd\n"),
+                                          QUrl(QStringLiteral("https://example.com/list.m3u8")))
+                    .isEmpty());
+        // Concatenated segments parse as one subtitle track.
+        const QString joined = QStringLiteral("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne\n\n"
+                                              "WEBVTT\n\n00:10:01.000 --> 00:10:02.000\nTwo\n");
+        const CueList cues = Subtitles::parse(joined, QStringLiteral("auto.srt"));
+        QCOMPARE(cues.size(), 2);
+        QCOMPARE(cues[1].startMs, 601000);
+    }
+
     void languages()
     {
         QVERIFY(Languages::all().size() > 20);

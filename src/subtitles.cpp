@@ -188,6 +188,23 @@ CueList parse(const QString &text, const QString &fileName)
     return parseSrtOrVtt(text);
 }
 
+QStringList hlsSegmentUrls(const QString &text, const QUrl &playlistUrl)
+{
+    const QString normalized = normalizeNewlines(text);
+    if (!normalized.trimmed().startsWith(QStringLiteral("#EXTM3U")))
+        return {};
+    QStringList urls;
+    for (const QString &line : normalized.split(u'\n')) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.isEmpty() || trimmed.startsWith(u'#'))
+            continue;
+        const QUrl resolved = playlistUrl.resolved(QUrl(trimmed));
+        if (resolved.scheme() == QStringLiteral("http") || resolved.scheme() == QStringLiteral("https"))
+            urls << resolved.toString();
+    }
+    return urls;
+}
+
 QString decode(const QByteArray &bytes)
 {
     if (auto bom = QStringConverter::encodingForData(bytes)) {

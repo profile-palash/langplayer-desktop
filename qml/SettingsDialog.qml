@@ -59,7 +59,6 @@ Dialog {
     focus: true
     // No "Settings" title: the pill switcher at the top is the heading.
     header: Item { implicitHeight: 0 }
-    standardButtons: Dialog.Close
     padding: 0
     clip: true
     Overlay.modal: ModalDim {}
@@ -155,6 +154,7 @@ Dialog {
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 0
             currentIndex: dialog.currentTab
         RowLayout {
             spacing: 0
@@ -295,6 +295,39 @@ Dialog {
                 PluginsPage { Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.bottomMargin: 20 }
             }
         }
+        }
+        // Bottom panel with Close: add-on install/setup status lives here
+        // beside Close, so "Setting up…" is always on screen instead of at
+        // the end of the long add-on list where nobody sees it.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 56
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            spacing: 10
+            BusyIndicator {
+                visible: Plugins.busy || DictionaryPacks.busy
+                running: visible
+                implicitWidth: 22
+                implicitHeight: 22
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: Plugins.status.length > 0 || DictionaryPacks.status.length > 0
+                text: Plugins.status.length > 0 ? Plugins.status : DictionaryPacks.status
+                color: Theme.muted
+                font.pixelSize: 13
+                elide: Text.ElideRight
+            }
+            Item {
+                Layout.fillWidth: true
+                visible: Plugins.status.length === 0 && DictionaryPacks.status.length === 0
+            }
+            Button {
+                text: qsTr("Close")
+                focusPolicy: Qt.NoFocus
+                onClicked: dialog.close()
+            }
         }
     }
     Component { id: languagesComp; LanguagesPage { host: dialog } }
@@ -954,6 +987,18 @@ Dialog {
 
     component PlaybackPage: PageColumn {
         required property var host
+        Label { text: qsTr("Video size"); color: Theme.muted }
+        PlainComboBox {
+            id: videoFitBox
+            focusPolicy: Qt.NoFocus
+            Layout.fillWidth: true
+            readonly property var values: ["fit", "fill", "unscaled"]
+            model: [qsTr("Fit — whole picture (default)"), qsTr("Fill — crop the edges"),
+                    qsTr("Original size — centred, unscaled")]
+            function sync() { currentIndex = Math.max(0, values.indexOf(Settings.videoFit)) }
+            Component.onCompleted: sync()
+            onActivated: index => Settings.videoFit = values[index]
+        }
         Label { text: qsTr("Hardware decoding"); color: Theme.muted }
         PlainComboBox {
             id: hwdecBox
@@ -1434,20 +1479,6 @@ Dialog {
                         .arg(pluginRow.modelData.permissions || qsTr("none"))
                 }
             }
-        }
-        Label {
-            Layout.fillWidth: true
-            visible: Plugins.status.length > 0
-            wrapMode: Text.Wrap
-            color: Theme.muted
-            text: Plugins.status
-        }
-        Label {
-            Layout.fillWidth: true
-            visible: DictionaryPacks.status.length > 0
-            wrapMode: Text.Wrap
-            color: Theme.muted
-            text: DictionaryPacks.status
         }
         FileDialog {
             id: pluginFileDialog

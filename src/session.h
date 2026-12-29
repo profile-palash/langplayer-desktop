@@ -63,6 +63,9 @@ class Session : public QObject
     Q_PROPERTY(bool streamEngine READ streamEngine NOTIFY mediaChanged)
     Q_PROPERTY(QString errorText READ errorText NOTIFY errorTextChanged)
     Q_PROPERTY(int activeIndex READ activeIndex NOTIFY activeCueChanged)
+    // Row highlighted in the transcript: the study cue, or the translation
+    // cue when the transcript is showing the translation track itself.
+    Q_PROPERTY(int transcriptActiveIndex READ transcriptActiveIndex NOTIFY activeCueChanged)
     Q_PROPERTY(QString activeText READ activeText NOTIFY activeCueChanged)
     Q_PROPERTY(QString activeTranslation READ activeTranslation NOTIFY activeTranslationChanged)
     Q_PROPERTY(bool translateEnabled READ translateEnabled WRITE setTranslateEnabled NOTIFY translateEnabledChanged)
@@ -103,6 +106,7 @@ public:
     bool streamEngine() const { return bool(m_tap); }
     QString errorText() const { return m_errorText; }
     int activeIndex() const { return m_activeIndex; }
+    int transcriptActiveIndex() const { return m_transcriptActiveIndex; }
     QString activeText() const;
     QString activeTranslation() const { return m_activeTranslation; }
     bool translateEnabled() const { return m_translateEnabled; }
@@ -241,6 +245,10 @@ private:
     void applyTranslationKey(const QString &key, bool announce);
     void tryRestoreTranslation();
     void refreshTranslationCues();
+    // Put the chosen translation track under each transcript line (by time
+    // overlap), or restore the automatic translations when back on auto.
+    void syncTranscriptTranslations();
+    void updateTranscriptActive();
     void updateTranslationText();
     bool addSubtitleData(const QString &name, const QString &text, bool forTranslation);
     void autoPickSubtitle();
@@ -319,6 +327,7 @@ private:
 
     CueList m_cues;
     int m_activeIndex = -1;
+    int m_transcriptActiveIndex = -1;
     qint64 m_activeId = -1;
     // Auto repeat: which cue is being replayed and how many times it has played, counting the
     // play in progress. The limit itself lives in Settings (0 = keep repeating).

@@ -236,6 +236,14 @@ MpvItem::MpvItem(QQuickItem *parent)
     // Site links are resolved by source plugins into plain stream URLs; mpv's own
     // site hook stays off so nothing site-specific lives in the app.
     opt("ytdl", "no");
+    // Video fit: fit = whole picture (default), fill = crop edges to fill
+    // the area, unscaled = original size centred (only shrunk if bigger).
+    const QString fit = settings->videoFit();
+    opt("keepaspect", "yes");
+    opt("panscan", fit == u"fill" ? "1.0" : "0");
+    opt("video-unscaled", fit == u"unscaled" ? "downscale-big" : "no");
+    opt("video-align-x", "0");
+    opt("video-align-y", "0");
 
     if (mpv_initialize(handle) < 0) {
         qWarning("mpv: mpv_initialize failed");
@@ -271,6 +279,12 @@ MpvItem::MpvItem(QQuickItem *parent)
             [this, settings] { setMpvProperty(QStringLiteral("hwdec"), settings->hwdec()); });
     connect(settings, &AppSettings::cacheForwardMiBChanged, this, [this, settings] {
         setMpvProperty(QStringLiteral("demuxer-max-bytes"), QStringLiteral("%1MiB").arg(settings->cacheForwardMiB()));
+    });
+    connect(settings, &AppSettings::videoFitChanged, this, [this, settings] {
+        const QString fit = settings->videoFit();
+        setMpvProperty(QStringLiteral("panscan"), fit == u"fill" ? 1.0 : 0.0);
+        setMpvProperty(QStringLiteral("video-unscaled"),
+                       fit == u"unscaled" ? QStringLiteral("downscale-big") : QStringLiteral("no"));
     });
     connect(settings, &AppSettings::cacheBackMiBChanged, this, [this, settings] {
         setMpvProperty(QStringLiteral("demuxer-max-back-bytes"), QStringLiteral("%1MiB").arg(settings->cacheBackMiB()));

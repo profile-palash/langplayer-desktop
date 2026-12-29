@@ -15,7 +15,7 @@ Rectangle {
     color: Theme.bg
 
     function follow() {
-        const index = session.activeIndex
+        const index = session.transcriptActiveIndex
         // Leave the list alone for a few seconds after the user scrolls it.
         if (index < 0 || list.moving || Date.now() - lastUserScroll < 4000)
             return
@@ -83,7 +83,7 @@ Rectangle {
                 required property string cueText
                 required property string translation
                 required property string timeLabel
-                readonly property bool active: index === panel.session.activeIndex
+                readonly property bool active: index === panel.session.transcriptActiveIndex
 
                 width: ListView.view.width - 12
                 x: 6

@@ -29,6 +29,8 @@ public:
     const CueList &cues() const { return m_cues; }
     void setCues(const CueList &cues);
     void setTranslation(qint64 id, const QString &text);
+    // Replace every translation at once (one dataChanged for the list).
+    void setTranslations(const QHash<qint64, QString> &translations);
     void clearTranslations();
 
 signals:

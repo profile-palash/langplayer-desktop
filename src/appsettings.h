@@ -20,6 +20,8 @@ class AppSettings : public QObject
     Q_PROPERTY(QString studyLang READ studyLang WRITE setStudyLang NOTIFY studyLangChanged)
     Q_PROPERTY(QString nativeLang READ nativeLang WRITE setNativeLang NOTIFY nativeLangChanged)
     Q_PROPERTY(QString layout READ layout WRITE setLayout NOTIFY layoutChanged)
+    // "fit" (default, whole picture), "fill" (crop edges), "unscaled" (original size, centred).
+    Q_PROPERTY(QString videoFit READ videoFit WRITE setVideoFit NOTIFY videoFitChanged)
     Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY volumeChanged)
     Q_PROPERTY(QString translationProvider READ translationProvider WRITE setTranslationProvider NOTIFY
                    translationProviderChanged)
@@ -88,6 +90,8 @@ public:
     void setNativeLang(const QString &v);
     QString layout() const;
     void setLayout(const QString &v);
+    QString videoFit() const;
+    void setVideoFit(const QString &v);
     double volume() const;
     void setVolume(double v);
     QString translationProvider() const;
@@ -201,6 +205,7 @@ signals:
     void studyLangChanged();
     void nativeLangChanged();
     void layoutChanged();
+    void videoFitChanged();
     void volumeChanged();
     void translationProviderChanged();
     void aiApisChanged();
