@@ -39,7 +39,7 @@ ApplicationWindow {
     Session {
         id: appSession
         player: playerView.player
-        onOsd: message => playerView.showOsd(message)
+        onOsd: (message, durationMs) => playerView.showOsd(message, durationMs)
         // The home screen's link field would otherwise keep keyboard focus while hidden and swallow
         // every player shortcut.
         onMediaChanged: {

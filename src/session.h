@@ -84,6 +84,11 @@ class Session : public QObject
     // "plugin:<index>" while that language is still downloading).
     Q_PROPERTY(QString translationKey READ translationKey NOTIFY tracksChanged)
     Q_PROPERTY(QString translationLabel READ translationLabel NOTIFY tracksChanged)
+    // Label of the plugin subtitle/translation track still downloading,
+    // empty when none is. Downloading can take tens of seconds, so the
+    // player shows this until the track loads or fails instead of a
+    // notice that disappears after a moment (issue #123).
+    Q_PROPERTY(QString subtitleLoadingLabel READ subtitleLoadingLabel NOTIFY tracksChanged)
 
 public:
     explicit Session(QObject *parent = nullptr);
@@ -125,6 +130,7 @@ public:
     QString subtitleStatus() const;
     QString translationKey() const { return m_translationKey; }
     QString translationLabel() const;
+    QString subtitleLoadingLabel() const;
 
     // A path, a file:// URL or an http(s) URL.
     Q_INVOKABLE void open(const QString &input);
@@ -184,8 +190,9 @@ signals:
     void dictionaryOpenChanged();
     void wordSavedChanged();
     void contextLinesChanged();
-    // A short message for the on-screen display.
-    void osd(const QString &message);
+    // A short message for the on-screen display. Failures pass a
+    // longer duration so they are not missed while looking elsewhere.
+    void osd(const QString &message, int durationMs = 1600);
     // Media time to seek to, for tests and anything without a player.
     void seekRequested(double seconds);
 
@@ -315,6 +322,10 @@ private:
     int m_pluginAudioIndex = -1;
     QVector<PluginSub> m_pluginSubs;
     int m_pendingPluginSub = -1;
+    // Tracks with a download in flight, wanted or not: picking another
+    // track clears the pending (wanted) flag, but re-picking this one
+    // must reuse the download instead of starting a second one.
+    QSet<int> m_pluginSubsDownloading;
     QString m_translationKey = QStringLiteral("auto");
     QString m_translationDescriptor;  // descriptor of the chosen track, empty = automatic
     QString m_savedTranslationChoice; // remembered choice for this video, not yet matched

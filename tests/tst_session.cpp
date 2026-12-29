@@ -1369,6 +1369,140 @@ private slots:
         noFailure();
     }
 
+
+    // Issue #123: Palash clicked Auto-generated, saw no warning, and
+    // nothing loaded or switched. The download can take tens of
+    // seconds while the old loading notice vanished after 1.6s, and a
+    // failure notice was just as brief. Loading must stay visible
+    // until the track arrives or fails, failure must stay up long
+    // enough to read, an auto-generated track from a video opened
+    // before the add-on update (no impersonate flag) must still be
+    // downloaded by the add-on, and picking another track meanwhile
+    // must not be overridden when the slow one arrives.
+    void autoSubtitleLoadingFeedback()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty() &&
+            QStandardPaths::findExecutable(QStringLiteral("python")).isEmpty())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Plugin subprocess needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pluginDir = dir.filePath(QStringLiteral("test.yt"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        const QString countFile = dir.filePath(QStringLiteral("calls.txt"));
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/main.py"),
+                          QStringLiteral("import json,sys,time\n"
+                                         "req=json.load(sys.stdin)\n"
+                                         "open(%1,'a').write(req.get('language','')+(' auto' if req.get('auto') else ' manual')+'\\n')\n"
+                                         "if req.get('language')=='xx':\n"
+                                         "    print(json.dumps({'ok':False,'message':'no'})); sys.exit()\n"
+                                         "if req.get('auto'):\n"
+                                         "    time.sleep(2)\n"
+                                         "lang=req.get('language','')\n"
+                                         "kind='auto' if req.get('auto') else 'manual'\n"
+                                         "text=('1\\n00:00:01,000 --> 00:00:03,000\\n%s %s one\\n\\n'\n"
+                                         "      '2\\n00:00:04,000 --> 00:00:06,000\\n%s %s two\\n')%(lang,kind,lang,kind)\n"
+                                         "print(json.dumps({'ok':True,'text':text,'format':'srt'}))\n")
+                              .arg(QStringLiteral("'%1'").arg(countFile))
+                              .toUtf8()));
+        Plugins::Plugin plugin;
+        plugin.id = QStringLiteral("test.yt");
+        plugin.name = QStringLiteral("YouTube");
+        plugin.entryType = QStringLiteral("python");
+        plugin.entryFile = QStringLiteral("main.py");
+        plugin.dir = pluginDir;
+        auto sub = [](const QString &lang, const QString &label, bool autoGen, bool impersonate) {
+            return QJsonObject{{QStringLiteral("language"), lang},
+                               {QStringLiteral("label"), label},
+                               {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:9/%1.srt").arg(lang)},
+                               {QStringLiteral("format"), QStringLiteral("srt")},
+                               {QStringLiteral("auto"), autoGen},
+                               {QStringLiteral("impersonate"), impersonate}};
+        };
+        Session s;
+        // Auto track has no impersonate flag, as in a video opened
+        // before the add-on update that started flagging it.
+        s.setPluginSubtitlesForTesting(plugin,
+                                       QJsonArray{sub(QStringLiteral("en"), QStringLiteral("English"), false, true),
+                                                  sub(QStringLiteral("en"), QStringLiteral("English"), true, false),
+                                                  sub(QStringLiteral("xx"), QStringLiteral("Nowhere"), true, false)},
+                                       QStringLiteral("https://www.youtube.com/watch?v=test123"));
+        auto keyFor = [&](const QString &label) {
+            for (const QVariant &v : s.subtitleOptions()) {
+                const QVariantMap m = v.toMap();
+                if (m.value("label").toString() == label)
+                    return m.value("key").toString();
+            }
+            return QString();
+        };
+        const QString englishKey = keyFor(QStringLiteral("English"));
+        const QString autoKey = keyFor(QStringLiteral("Auto-generated (English)"));
+        const QString nowhereKey = keyFor(QStringLiteral("Auto-generated (Nowhere)"));
+        QVERIFY(!englishKey.isEmpty() && !autoKey.isEmpty() && !nowhereKey.isEmpty());
+
+        QSignalSpy osd(&s, &Session::osd);
+        s.selectSubtitle(englishKey);
+        QTRY_COMPARE_WITH_TIMEOUT(s.cues()->count(), 2, 15000);
+        s.updateTime(1.5);
+        QCOMPARE(s.activeText(), QStringLiteral("en manual one"));
+        QVERIFY(s.subtitleLoadingLabel().isEmpty());
+
+        // Click Auto-generated (slow add-on download): loading stays
+        // visible the whole time, and clicking it again does not
+        // start a second download.
+        s.selectSubtitle(autoKey);
+        QVERIFY(s.subtitleLoadingLabel().contains(QStringLiteral("Auto-generated")));
+        QVERIFY(s.subtitleStatus().contains(QStringLiteral("Loading subtitles")));
+        s.selectSubtitle(autoKey);
+        QTest::qWait(500);
+        QVERIFY(s.subtitleLoadingLabel().contains(QStringLiteral("Auto-generated")));
+        // Pick the cached manual track meanwhile: the slow auto track
+        // must not override this choice when it arrives.
+        s.selectSubtitle(englishKey);
+        QCOMPARE(s.activeText(), QStringLiteral("en manual one"));
+        QVERIFY(s.subtitleLoadingLabel().isEmpty());
+        // Re-picking Auto-generated while it is still downloading
+        // reuses that download (no second call) and shows loading.
+        s.selectSubtitle(autoKey);
+        QVERIFY(s.subtitleLoadingLabel().contains(QStringLiteral("Auto-generated")));
+        QTRY_COMPARE_WITH_TIMEOUT(s.activeText(), QStringLiteral("en auto one"), 15000);
+        QVERIFY(s.subtitleLoadingLabel().isEmpty());
+        QFile calls(countFile);
+        QVERIFY(calls.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(calls.readAll()).count(QStringLiteral("en auto")), 1);
+        calls.close();
+
+        // Now the auto track is cached and switches instantly, a few
+        // times back and forth, subtitles and translations.
+        s.selectSubtitle(englishKey);
+        QCOMPARE(s.activeText(), QStringLiteral("en manual one"));
+        s.selectSubtitle(autoKey);
+        QCOMPARE(s.activeText(), QStringLiteral("en auto one"));
+        s.selectSubtitle(englishKey);
+        QCOMPARE(s.activeText(), QStringLiteral("en manual one"));
+        s.setTranslateEnabled(true);
+        s.selectTranslation(autoKey);
+        QCOMPARE(s.activeTranslation(), QStringLiteral("en auto one"));
+        s.selectTranslation(englishKey);
+        QCOMPARE(s.activeTranslation(), QStringLiteral("en manual one"));
+
+        // A track that cannot load: loading clears and the warning is
+        // shown for 6 seconds, not the usual 1.6.
+        osd.clear();
+        s.selectSubtitle(nowhereKey);
+        QVERIFY(!s.subtitleLoadingLabel().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(s.subtitleLoadingLabel().isEmpty(), 20000);
+        bool sawLongFailure = false;
+        for (const QList<QVariant> &args : osd) {
+            if (args.first().toString().contains(QStringLiteral("Couldn't load")))
+                sawLongFailure = args.size() > 1 && args.at(1).toInt() == 6000;
+        }
+        QVERIFY(sawLongFailure);
+        QCOMPARE(s.activeText(), QStringLiteral("en manual one")); // unchanged
+    }
+
     // Finished add-on status messages clear themselves; video fit choice
     // round-trips through Settings (Fit is the default in the menus).
     void statusAutoClearAndVideoFit()

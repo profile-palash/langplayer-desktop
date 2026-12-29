@@ -5,6 +5,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Choosing an auto-generated (or manual) YouTube subtitle or
+  translation now shows "Loading subtitles: …" on the player until
+  the track arrives or fails, instead of a notice that vanished
+  after a moment while the download was still running — a click no
+  longer looks like nothing happened. If it cannot load, the warning
+  stays up long enough to read. Auto-generated tracks are downloaded
+  by the YouTube add-on even when the video was opened before the
+  add-on was updated, and picking another track while one is still
+  downloading is no longer overridden when the first one arrives.
+
 ## [0.1.11] - 2026-12-29
 
 ### Fixed

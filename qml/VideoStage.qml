@@ -29,9 +29,10 @@ Item {
     signal openSubtitlesRequested()
     signal generateSubtitlesRequested()
 
-    function showOsd(message) {
+    function showOsd(message, durationMs) {
         osdLabel.text = message
         osd.opacity = 1
+        osdTimer.interval = durationMs || 1600
         osdTimer.restart()
     }
 
@@ -284,6 +285,38 @@ Item {
         }
     }
 
+    // A chosen subtitle/translation track can take tens of seconds to
+    // download. This stays on screen until it loads or fails, so a
+    // click never looks like nothing happened (issue #123).
+    Rectangle {
+        id: subtitleLoading
+        objectName: "subtitleLoading"
+        x: 16
+        y: 60
+        visible: stage.session.subtitleLoadingLabel.length > 0
+        radius: 6
+        color: Qt.rgba(0, 0, 0, 0.7)
+        width: loadingLabel.implicitWidth + 52
+        height: loadingLabel.implicitHeight + 12
+        BusyIndicator {
+            anchors.left: parent.left
+            anchors.leftMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            width: 22
+            height: 22
+            running: subtitleLoading.visible
+        }
+        Label {
+            id: loadingLabel
+            anchors.left: parent.left
+            anchors.leftMargin: 38
+            anchors.verticalCenter: parent.verticalCenter
+            color: "white"
+            font.pixelSize: 15
+            text: qsTr("Loading subtitles: %1…").arg(stage.session.subtitleLoadingLabel)
+        }
+    }
+
     ControlBar {
         id: controls
         anchors.left: parent.left
@@ -300,7 +333,7 @@ Item {
         onLoadTranslationRequested: stage.loadTranslationRequested()
         onOpenSubtitlesRequested: stage.openSubtitlesRequested()
         onGenerateSubtitlesRequested: stage.generateSubtitlesRequested()
-        onOsd: message => stage.showOsd(message)
+        onOsd: (message, durationMs) => stage.showOsd(message, durationMs)
         onInteracted: stage.poke()
     }
 

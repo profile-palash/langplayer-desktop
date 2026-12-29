@@ -22,8 +22,8 @@ Item {
     signal openSubtitlesRequested
     signal generateSubtitlesRequested
 
-    function showOsd(message) {
-        stage.showOsd(message);
+    function showOsd(message, durationMs) {
+        stage.showOsd(message, durationMs);
     }
 
     ColumnLayout {
