@@ -5,6 +5,27 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-29
+
+### Fixed
+
+- Choosing an auto-generated (or manual) YouTube subtitle or
+  translation now shows "Loading subtitles: …" on the player until
+  the track arrives or fails, instead of a notice that vanished
+  after a moment while the download was still running — a click no
+  longer looks like nothing happened. If it cannot load, the warning
+  stays up long enough to read. Auto-generated tracks are downloaded
+  by the YouTube add-on even when the video was opened before the
+  add-on was updated, and picking another track while one is still
+  downloading is no longer overridden when the first one arrives.
+- Auto-generated YouTube subtitles that YouTube serves directly
+  through its caption playlist load directly. Dead auto-translated
+  entries YouTube refuses to download (such as Auto-generated
+  Bangla on many videos) are hidden from the subtitle and
+  translation menus instead of appearing as choices that never
+  load; manual subtitles, original auto-generated captions, and
+  direct languages such as Spanish and Arabic stay.
+
 ## [0.1.11] - 2026-12-29
 
 ### Fixed
@@ -390,7 +411,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.11...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.12...HEAD
+[0.1.12]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.12
 [0.1.11]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.11
 [0.1.10]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.10
 [0.1.9]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.9
