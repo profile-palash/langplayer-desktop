@@ -175,7 +175,7 @@ ApplicationWindow {
     HomeView {
         id: homeView
         anchors.fill: parent
-        anchors.topMargin: 48
+        anchors.topMargin: window.fullscreen ? 0 : 48
         visible: !appSession.hasMedia && !window.learningOpen
         session: appSession
         player: window.player
@@ -185,7 +185,10 @@ ApplicationWindow {
     PlayerView {
         id: playerView
         anchors.fill: parent
-        anchors.topMargin: window.cinemaOverlay ? 0 : 48
+        // Fullscreen is exactly as before: no top bar and no reserved
+        // margin. Only windowed Cinema lets the player run under the
+        // transparent top bar.
+        anchors.topMargin: window.cinemaOverlay || window.fullscreen ? 0 : 48
         visible: appSession.hasMedia && !window.learningOpen
         session: appSession
         fullscreen: window.fullscreen
@@ -232,7 +235,7 @@ ApplicationWindow {
     LearningView {
         id: learningView
         anchors.fill: parent
-        anchors.topMargin: 48
+        anchors.topMargin: window.fullscreen ? 0 : 48
         visible: window.learningOpen
         session: appSession
         onBackRequested: window.learningOpen = false

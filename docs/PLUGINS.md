@@ -84,6 +84,28 @@ action should answer with the error object above; LangPlayer treats that
 the same as any other setup failure. Voice and translate plugins get the same setup run
 (see below); the speech add-on has no setup step.
 
+When the user picks a subtitle track marked `impersonate`, or a direct
+fetch of a track comes back empty, LangPlayer runs your plugin again
+with:
+
+```json
+{ "action": "subtitle", "url": "https://www.youtube.com/watch?v=…",
+  "language": "en", "auto": false }
+```
+
+Download that one track (uploaded when `auto` is false, auto-generated
+when true) and print its text:
+
+```json
+{ "ok": true, "text": "1\n00:00:01,000 --> 00:00:02,000\nHello\n",
+  "format": "srt", "language": "en", "auto": false }
+```
+
+You have **120 seconds**. On failure print the error object with one
+plain sentence. Plugins that do not know the `subtitle` action simply
+answer with the error object; LangPlayer then shows its usual
+"Couldn't load those subtitles" message, exactly as before.
+
 ## Contract rules
 
 - `title` is required and becomes the player and history name. Never return
@@ -100,7 +122,13 @@ the same as any other setup failure. Voice and translate plugins get the same se
   code (`en`, `es`, `pt-BR`…). Set `auto: true` for auto-generated captions.
   LangPlayer prefers an uploaded subtitle in the user's learning language,
   then auto-generated, then others — return everything you found and let
-  LangPlayer choose. Do not download subtitle files yourself; return URLs.
+  LangPlayer choose. Return URLs; LangPlayer downloads the chosen track
+  itself. Exception: if a track's URL only works when your plugin
+  downloads it (for example it needs browser impersonation, and a plain
+  fetch returns an empty body), set `"impersonate": true` on that
+  subtitle entry and answer the subtitle request below. LangPlayer also
+  asks the plugin as a fallback when a direct subtitle fetch comes back
+  empty, so implementing it makes every track more reliable.
 - Answer a `resolve` within **180 seconds** (setup gets five minutes, above)
   and keep stdout under **8 MB**. Print nothing else to stdout (logs go to
   stderr). Aim to answer far sooner: the long limit only covers a plugin

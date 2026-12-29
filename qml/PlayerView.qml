@@ -34,7 +34,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.margins: view.cinema ? 0 : 12
-            Layout.topMargin: view.cinema || view.layoutName === "study" ? 0 : 12
+            Layout.topMargin: view.cinema ? 0 : 12
             Layout.bottomMargin: view.cinema ? 0 : 4
             spacing: 0
 
