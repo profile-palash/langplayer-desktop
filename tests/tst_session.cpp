@@ -1369,7 +1369,6 @@ private slots:
         noFailure();
     }
 
-
     // Issue #123: Palash clicked Auto-generated, saw no warning, and
     // nothing loaded or switched. The download can take tens of
     // seconds while the old loading notice vanished after 1.6s, and a
@@ -1392,21 +1391,23 @@ private slots:
         const QString pluginDir = dir.filePath(QStringLiteral("test.yt"));
         QVERIFY(QDir().mkpath(pluginDir));
         const QString countFile = dir.filePath(QStringLiteral("calls.txt"));
-        QVERIFY(writeFile(pluginDir + QStringLiteral("/main.py"),
-                          QStringLiteral("import json,sys,time\n"
-                                         "req=json.load(sys.stdin)\n"
-                                         "open(%1,'a').write(req.get('language','')+(' auto' if req.get('auto') else ' manual')+'\\n')\n"
-                                         "if req.get('language')=='xx':\n"
-                                         "    print(json.dumps({'ok':False,'message':'no'})); sys.exit()\n"
-                                         "if req.get('auto'):\n"
-                                         "    time.sleep(2)\n"
-                                         "lang=req.get('language','')\n"
-                                         "kind='auto' if req.get('auto') else 'manual'\n"
-                                         "text=('1\\n00:00:01,000 --> 00:00:03,000\\n%s %s one\\n\\n'\n"
-                                         "      '2\\n00:00:04,000 --> 00:00:06,000\\n%s %s two\\n')%(lang,kind,lang,kind)\n"
-                                         "print(json.dumps({'ok':True,'text':text,'format':'srt'}))\n")
-                              .arg(QStringLiteral("'%1'").arg(countFile))
-                              .toUtf8()));
+        QVERIFY(writeFile(
+            pluginDir + QStringLiteral("/main.py"),
+            QStringLiteral(
+                "import json,sys,time\n"
+                "req=json.load(sys.stdin)\n"
+                "open(%1,'a').write(req.get('language','')+(' auto' if req.get('auto') else ' manual')+'\\n')\n"
+                "if req.get('language')=='xx':\n"
+                "    print(json.dumps({'ok':False,'message':'no'})); sys.exit()\n"
+                "if req.get('auto'):\n"
+                "    time.sleep(2)\n"
+                "lang=req.get('language','')\n"
+                "kind='auto' if req.get('auto') else 'manual'\n"
+                "text=('1\\n00:00:01,000 --> 00:00:03,000\\n%s %s one\\n\\n'\n"
+                "      '2\\n00:00:04,000 --> 00:00:06,000\\n%s %s two\\n')%(lang,kind,lang,kind)\n"
+                "print(json.dumps({'ok':True,'text':text,'format':'srt'}))\n")
+                .arg(QStringLiteral("'%1'").arg(countFile))
+                .toUtf8()));
         Plugins::Plugin plugin;
         plugin.id = QStringLiteral("test.yt");
         plugin.name = QStringLiteral("YouTube");
@@ -1521,13 +1522,12 @@ private slots:
         // choice from before hiding must be cleared to Automatic.
         settings->setStudyLang(QStringLiteral("bn"));
         settings->setTranslationChoice(
-            location,
-            QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("kind"), QStringLiteral("plugin")},
-                                                        {QStringLiteral("language"), QStringLiteral("bn")},
-                                                        {QStringLiteral("auto"), true},
-                                                        {QStringLiteral("label"),
-                                                         QStringLiteral("Auto-generated (Bangla)")}})
-                                  .toJson(QJsonDocument::Compact)));
+            location, QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("kind"), QStringLiteral("plugin")},
+                                                                  {QStringLiteral("language"), QStringLiteral("bn")},
+                                                                  {QStringLiteral("auto"), true},
+                                                                  {QStringLiteral("label"),
+                                                                   QStringLiteral("Auto-generated (Bangla)")}})
+                                            .toJson(QJsonDocument::Compact)));
 
         Plugins::Plugin plugin;
         plugin.id = QStringLiteral("test.yt");
@@ -1538,12 +1538,9 @@ private slots:
 
         auto sub = [](const QString &lang, const QString &label, const QString &url, const QString &format,
                       bool autoGen, bool translated = false) {
-            QJsonObject object{{QStringLiteral("language"), lang},
-                               {QStringLiteral("label"), label},
-                               {QStringLiteral("url"), url},
-                               {QStringLiteral("format"), format},
-                               {QStringLiteral("auto"), autoGen},
-                               {QStringLiteral("impersonate"), true}};
+            QJsonObject object{{QStringLiteral("language"), lang}, {QStringLiteral("label"), label},
+                               {QStringLiteral("url"), url},       {QStringLiteral("format"), format},
+                               {QStringLiteral("auto"), autoGen},  {QStringLiteral("impersonate"), true}};
             if (translated) {
                 object.insert(QStringLiteral("translated"), true);
                 object.insert(QStringLiteral("sourceLanguage"), QStringLiteral("en"));
@@ -1563,8 +1560,7 @@ private slots:
                     QStringLiteral("https://example.invalid/timedtext?lang=en&tlang=hi&kind=asr"),
                     QStringLiteral("srt"), false),
                 sub(QStringLiteral("en"), QStringLiteral("English"),
-                    QStringLiteral("https://example.invalid/timedtext?lang=en&kind=asr"), QStringLiteral("srt"),
-                    true),
+                    QStringLiteral("https://example.invalid/timedtext?lang=en&kind=asr"), QStringLiteral("srt"), true),
                 sub(QStringLiteral("es"), QStringLiteral("Spanish"),
                     QStringLiteral("https://example.invalid/api/manifest/hls_timedtext_playlist/x/playlist/index.m3u8"),
                     QStringLiteral("vtt"), true, true),

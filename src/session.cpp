@@ -1672,8 +1672,7 @@ void Session::queuePluginSubtitles(const QJsonArray &subtitles)
     if (!m_translationDescriptor.isEmpty() && translationKeyForDescriptor(m_translationDescriptor).isEmpty() &&
         matchesHidden(m_translationDescriptor)) {
         clearDeadTranslationChoice();
-    } else if (!m_savedTranslationChoice.isEmpty() &&
-               translationKeyForDescriptor(m_savedTranslationChoice).isEmpty() &&
+    } else if (!m_savedTranslationChoice.isEmpty() && translationKeyForDescriptor(m_savedTranslationChoice).isEmpty() &&
                matchesHidden(m_savedTranslationChoice)) {
         clearDeadTranslationChoice();
     }
