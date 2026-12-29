@@ -1249,6 +1249,25 @@ private slots:
         }
     }
 
+    // Finished add-on status messages clear themselves; video fit choice
+    // round-trips through Settings (Fit is the default in the menus).
+    void statusAutoClearAndVideoFit()
+    {
+        Plugins *plugins = Plugins::instance();
+        QVERIFY(!plugins->installFromFile(QUrl::fromLocalFile(QStringLiteral("/nonexistent.zip"))));
+        QVERIFY(!plugins->status().isEmpty());
+        QVERIFY(!plugins->busy());
+        QTRY_VERIFY_WITH_TIMEOUT(plugins->status().isEmpty(), 8000);
+
+        AppSettings *settings = AppSettings::instance();
+        const QString before = settings->videoFit();
+        settings->setVideoFit(QStringLiteral("fill"));
+        QCOMPARE(settings->videoFit(), QStringLiteral("fill"));
+        settings->setVideoFit(QStringLiteral("unscaled"));
+        QCOMPARE(settings->videoFit(), QStringLiteral("unscaled"));
+        settings->setVideoFit(before.isEmpty() ? QStringLiteral("fit") : before);
+    }
+
     // With nothing chosen, automatic translation behaves as before; choosing
     // a track replaces it and switching back restores it.
     void translationDefaultUnchanged()

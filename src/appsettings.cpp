@@ -176,6 +176,9 @@ void AppSettings::setNativeLang(const QString &v) { store("nativeLang", v, &AppS
 QString AppSettings::layout() const { return m_settings.value("layout", "study").toString(); }
 void AppSettings::setLayout(const QString &v) { store("layout", v, &AppSettings::layoutChanged); }
 
+QString AppSettings::videoFit() const { return m_settings.value("videoFit", "fit").toString(); }
+void AppSettings::setVideoFit(const QString &v) { store("videoFit", v, &AppSettings::videoFitChanged); }
+
 double AppSettings::volume() const { return m_settings.value("volume", 100.0).toDouble(); }
 void AppSettings::setVolume(double v) { store("volume", v, &AppSettings::volumeChanged); }
 

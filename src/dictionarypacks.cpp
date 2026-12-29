@@ -17,6 +17,7 @@
 #include <QSettings>
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#include <QTimer>
 namespace {
 DictionaryPacks *g = nullptr;
 constexpr qint64 kMax = 256 * 1024 * 1024;
@@ -64,6 +65,15 @@ void DictionaryPacks::setStatus(const QString &t, bool b)
     m_status = t;
     m_busy = b;
     emit statusChanged();
+    // Finished messages clear themselves; a busy status stays until done.
+    if (!b && !t.isEmpty()) {
+        QTimer::singleShot(6000, this, [this, t] {
+            if (!m_busy && m_status == t) {
+                m_status.clear();
+                emit statusChanged();
+            }
+        });
+    }
 }
 void DictionaryPacks::refresh()
 {

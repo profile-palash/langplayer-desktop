@@ -463,6 +463,15 @@ void Plugins::setStatus(const QString &text, bool busy)
     m_status = text;
     m_busy = busy;
     emit statusChanged();
+    // Finished messages clear themselves; a busy status stays until done.
+    if (!busy && !text.isEmpty()) {
+        QTimer::singleShot(6000, this, [this, text] {
+            if (!m_busy && m_status == text) {
+                m_status.clear();
+                emit statusChanged();
+            }
+        });
+    }
 }
 
 void Plugins::resolve(const Plugin &plugin, const QString &url, int qualityHeight,

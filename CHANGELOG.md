@@ -14,7 +14,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the transcript shows the translation lines themselves.
 - Add-on install status (like "Setting up…") now shows at the bottom of
   Settings beside the Close button, where it is always visible, instead
-  of at the end of the add-on list.
+  of at the end of the add-on list, and clears itself when finished.
+- Study layout has a transparent top bar with the video full height
+  under it. New video size switcher in the player controls (and
+  Settings → Video): Fit (whole picture, default), Fill (crop the
+  edges), or Original size (unscaled, centred).
 - Windows: add-ons no longer fail with "needs python installed" on a
   computer without Python. If Python is already installed it is used
   as-is; only when it is missing does installing your first add-on

@@ -34,6 +34,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.margins: view.cinema ? 0 : 12
+            Layout.topMargin: view.cinema || view.layoutName === "study" ? 0 : 12
             Layout.bottomMargin: view.cinema ? 0 : 4
             spacing: 0
 
@@ -54,10 +55,16 @@ Item {
 
                     VideoStage {
                         id: stage
-                        x: view.cinema ? 0 : Math.round((videoArea.width - width) / 2)
-                        y: view.cinema ? 0 : Math.round((videoArea.height - height - videoArea.stripSpace) / 2)
-                        width: view.cinema ? videoArea.width : Math.round(videoArea.fitWidth)
-                        height: view.cinema ? videoArea.height : Math.round(videoArea.fitWidth / videoArea.aspect)
+                        // Fit (default): card sized to the picture. Fill and
+                        // Original size: stage takes the whole area and mpv
+                        // crops (fill) or centres unscaled (original).
+                        readonly property bool fullArea: view.cinema || Settings.videoFit !== "fit"
+                        x: fullArea ? 0 : Math.round((videoArea.width - width) / 2)
+                        y: fullArea ? 0 : Math.round((videoArea.height - height - videoArea.stripSpace) / 2)
+                        width: fullArea ? videoArea.width : Math.round(videoArea.fitWidth)
+                        height: view.cinema ? videoArea.height
+                                : fullArea ? Math.max(0, videoArea.height - videoArea.stripSpace)
+                                           : Math.round(videoArea.fitWidth / videoArea.aspect)
                         session: view.session
                         fullscreen: view.fullscreen
                         rounded: !view.cinema

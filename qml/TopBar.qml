@@ -24,7 +24,8 @@ ToolBar {
     signal translateRequested()
     signal shortcutsRequested()
 
-    Material.background: Theme.bg
+    // Study: transparent top bar over the full-height video area.
+    Material.background: watching && Settings.layout === "study" ? "transparent" : Theme.bg
     Material.elevation: 0
     implicitHeight: 48
 

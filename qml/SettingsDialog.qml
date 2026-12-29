@@ -987,6 +987,18 @@ Dialog {
 
     component PlaybackPage: PageColumn {
         required property var host
+        Label { text: qsTr("Video size"); color: Theme.muted }
+        PlainComboBox {
+            id: videoFitBox
+            focusPolicy: Qt.NoFocus
+            Layout.fillWidth: true
+            readonly property var values: ["fit", "fill", "unscaled"]
+            model: [qsTr("Fit — whole picture (default)"), qsTr("Fill — crop the edges"),
+                    qsTr("Original size — centred, unscaled")]
+            function sync() { currentIndex = Math.max(0, values.indexOf(Settings.videoFit)) }
+            Component.onCompleted: sync()
+            onActivated: index => Settings.videoFit = values[index]
+        }
         Label { text: qsTr("Hardware decoding"); color: Theme.muted }
         PlainComboBox {
             id: hwdecBox

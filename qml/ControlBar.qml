@@ -11,7 +11,7 @@ Item {
     property Session session
     property MpvItem player
     property bool fullscreen: false
-    readonly property bool menuOpen: subMenu.opened || translationMenu.opened || audioMenu.opened || speedMenu.opened || qualityMenu.opened
+    readonly property bool menuOpen: subMenu.opened || translationMenu.opened || audioMenu.opened || speedMenu.opened || qualityMenu.opened || fitMenu.opened
     readonly property bool hovered: hover.hovered
     readonly property var speeds: [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
 
@@ -156,6 +156,14 @@ Item {
                 }
                 ToolTip.visible: pressed || hovered
                 ToolTip.text: qsTr("Volume %1% (9 and 0)").arg(Math.round(value))
+            }
+            IconButton {
+                objectName: "videoFitButton"
+                baseColor: Theme.overlayText
+                text: Settings.videoFit === "fill" ? qsTr("Fill")
+                      : Settings.videoFit === "unscaled" ? qsTr("Original") : qsTr("Fit")
+                tip: qsTr("Video size: Fit, Fill, or Original size centred")
+                onClicked: fitMenu.popup(this, width - fitMenu.width, -fitMenu.implicitHeight - 4)
             }
             IconButton {
                 baseColor: Theme.overlayText
@@ -372,6 +380,38 @@ Item {
             }
             onObjectAdded: (index, object) => qualityMenu.insertItem(index + 1, object)
             onObjectRemoved: (index, object) => qualityMenu.removeItem(object)
+        }
+    }
+
+    Menu {
+        id: fitMenu
+        width: 340
+        MenuItem {
+            text: qsTr("Fit — whole picture (default)")
+            checkable: true
+            checked: Settings.videoFit === "fit"
+            onTriggered: {
+                Settings.videoFit = "fit"
+                bar.osd(qsTr("Video: Fit"))
+            }
+        }
+        MenuItem {
+            text: qsTr("Fill — crop the edges")
+            checkable: true
+            checked: Settings.videoFit === "fill"
+            onTriggered: {
+                Settings.videoFit = "fill"
+                bar.osd(qsTr("Video: Fill"))
+            }
+        }
+        MenuItem {
+            text: qsTr("Original size (unscaled, centred)")
+            checkable: true
+            checked: Settings.videoFit === "unscaled"
+            onTriggered: {
+                Settings.videoFit = "unscaled"
+                bar.osd(qsTr("Video: Original size"))
+            }
         }
     }
 
