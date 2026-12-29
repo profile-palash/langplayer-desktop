@@ -256,6 +256,7 @@ ApplicationWindow {
         visible: window.learningOpen
         session: appSession
         onBackRequested: window.learningOpen = false
+        onSettingsRequested: settingsDialog.openPage("plugins")
     }
 
     DictionaryPopup {

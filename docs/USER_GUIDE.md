@@ -229,8 +229,15 @@ applies to every Practice screen: Match Game, Context Recall, Word List and Stat
 words saved in the chosen time. If a game says there are not enough words, widen the filter
 or save more words first; games never quietly fill a round with older words.
 
-- **Match Game** shows four words; match each word with its meaning.
-- **Context Recall** shows a saved subtitle line with the word hidden; recall it, then check.
+Games are add-ons: install them in Settings → **Add-ons** → **Games**, and each
+installed game gets its own Practice tab. With no game installed, Practice shows
+only Word List and Stats and where to install a game. Switching a game off or
+removing it hides its tab straight away.
+
+- **Match Game** (add-on) shows four words; match each word with its meaning.
+- **Context Recall** (add-on) shows a saved subtitle line with the word hidden; recall it, then check.
+- Other people can make word games and statistics add-ons too; a game only sees
+  the words in your current Practice filter and LangPlayer keeps the score.
 - **Word List** shows every saved word in the filter. Search it, open a word to see its
   details (including which dictionary source its meaning came from), or delete words:
   choose the filtered words shown now or all words, check the exact count for each, and
@@ -247,7 +254,7 @@ it again.
 ## Add-ons
 
 Settings → **Add-ons** lists extra features you can add: source plugins (open links from a
-website), Voices, Translation (online or offline), Context AI, the speech add-on
+website), Voices, Translation (online or offline), Context AI, Games, the speech add-on
 (make subtitles from speech on this computer) and offline dictionary packs (word
 meanings without internet). Online translation and Context AI send the word or line
 online; Context AI also receives the key from its own settings. Offline translation

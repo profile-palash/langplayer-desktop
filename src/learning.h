@@ -7,12 +7,13 @@
 #include <QVariantList>
 #include <QVariantMap>
 
-// Learning screen model: a four-pair match round, a four-card recall round, and the saved-word
-// library the list pages read. The saved-time range (day, week, month, all) and the language
-// filter apply to the whole Practice window: both games, the Word List, its counts and Stats
-// only ever see words saved inside the selected range. Match meanings follow the selected
-// source (mixed prefers the Context AI text, then the dictionary). Recall always prefers
-// Context AI, then the dictionary.
+// Practice host (#135): core keeps the saved-word library, filters, Word
+// List, basic Stats, standard game screens and result recording. Each game
+// is a word-game add-on: it receives filtered read-only words and returns
+// simple round data (match pairs, recall cards, choices, input, or
+// statistics rows). No plugin QML/HTML. A game tab exists only while its
+// add-on is installed and enabled. The saved-time range and language filter
+// apply to the whole Practice window.
 class LearningGame : public QObject
 {
     Q_OBJECT
@@ -63,6 +64,23 @@ class LearningGame : public QObject
     Q_PROPERTY(int recallPick READ recallPick NOTIFY changed)
     Q_PROPERTY(QVariantMap recallCard READ recallCard NOTIFY changed)
     Q_PROPERTY(QVariantList recallChoices READ recallChoices NOTIFY changed)
+    // Installed+enabled word-game add-ons: [{id,name,version,kind,tab,description}]
+    Q_PROPERTY(QVariantList games READ games NOTIFY changed)
+    Q_PROPERTY(bool gameBusy READ gameBusy NOTIFY changed)
+    Q_PROPERTY(QString gameError READ gameError NOTIFY changed)
+    Q_PROPERTY(QString activeGameId READ activeGameId NOTIFY changed)
+    // Generic choices/input/statistics round rendered by core.
+    Q_PROPERTY(bool genericActive READ genericActive NOTIFY changed)
+    Q_PROPERTY(QString genericKind READ genericKind NOTIFY changed)
+    Q_PROPERTY(QString genericTitle READ genericTitle NOTIFY changed)
+    Q_PROPERTY(QString genericQuestion READ genericQuestion NOTIFY changed)
+    Q_PROPERTY(QString genericCue READ genericCue NOTIFY changed)
+    Q_PROPERTY(QVariantList genericChoices READ genericChoices NOTIFY changed)
+    Q_PROPERTY(QVariantList genericStats READ genericStats NOTIFY changed)
+    Q_PROPERTY(int genericPick READ genericPick NOTIFY changed)
+    Q_PROPERTY(bool genericRevealed READ genericRevealed NOTIFY changed)
+    Q_PROPERTY(bool genericCorrect READ genericCorrect NOTIFY changed)
+    Q_PROPERTY(QString genericMessage READ genericMessage NOTIFY changed)
 
 public:
     explicit LearningGame(QObject *parent = nullptr);
@@ -112,6 +130,21 @@ public:
     int recallPick() const { return m_recallPick; }
     QVariantMap recallCard() const;
     QVariantList recallChoices() const { return m_choices; }
+    QVariantList games() const;
+    bool gameBusy() const { return m_gameBusy; }
+    QString gameError() const { return m_gameError; }
+    QString activeGameId() const { return m_activeGameId; }
+    bool genericActive() const { return m_genericActive; }
+    QString genericKind() const { return m_genericKind; }
+    QString genericTitle() const { return m_genericTitle; }
+    QString genericQuestion() const { return m_genericQuestion; }
+    QString genericCue() const { return m_genericCue; }
+    QVariantList genericChoices() const { return m_genericChoices; }
+    QVariantList genericStats() const { return m_genericStats; }
+    int genericPick() const { return m_genericPick; }
+    bool genericRevealed() const { return m_genericRevealed; }
+    bool genericCorrect() const { return m_genericCorrect; }
+    QString genericMessage() const { return m_genericMessage; }
 
     Q_INVOKABLE void reload();
     Q_INVOKABLE void startRound();
@@ -131,6 +164,11 @@ public:
     Q_INVOKABLE void pickRecall(int index);
     Q_INVOKABLE void confirmRecall();
     Q_INVOKABLE void nextRecallRound();
+    // Start any installed game by add-on id (match/recall/generic).
+    Q_INVOKABLE void startGame(const QString &id);
+    Q_INVOKABLE void pickGeneric(int index);
+    Q_INVOKABLE void answerGeneric(const QString &text);
+    Q_INVOKABLE void confirmGeneric();
 
 signals:
     void changed();
@@ -142,6 +180,9 @@ private:
     void clearMatch();
     void clearRecall();
     void deal(const QList<qint64> &avoid);
+    void requestRound(const QString &pluginId, const QList<qint64> &avoid);
+    void clearGeneric();
+    void onPluginsChanged();
     void evaluate(qint64 wordId, qint64 meaningId);
     void placeWord(qint64 wordId, qint64 meaningId);
     void gradePlacements();
@@ -193,4 +234,25 @@ private:
     QList<WordStore::Row> m_recallDeck;
     QVariantList m_choices;
     QList<qint64> m_recallLastIds;
+    QList<QVariantList> m_recallChoicesByCard;
+    QString m_matchPluginId;
+    QString m_recallPluginId;
+    QString m_activeGameId;
+    bool m_gameBusy = false;
+    QString m_gameError;
+    int m_gameToken = 0;
+    bool m_genericActive = false;
+    QString m_genericKind;
+    QString m_genericTitle;
+    QString m_genericQuestion;
+    QString m_genericCue;
+    QVariantList m_genericChoices;
+    QVariantList m_genericStats;
+    int m_genericPick = -1;
+    bool m_genericRevealed = false;
+    bool m_genericCorrect = false;
+    QString m_genericMessage;
+    QString m_genericAnswerId;
+    QStringList m_genericAnswers;
+    qint64 m_genericWordId = -1;
 };

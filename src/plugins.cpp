@@ -339,6 +339,40 @@ const Plugins::Plugin *Plugins::backupPlugin(const QString &id) const
     return nullptr;
 }
 
+bool Plugins::gameAvailable() const
+{
+    return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
+                       [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("word-game"); });
+}
+
+QList<Plugins::Plugin> Plugins::gamePlugins() const
+{
+    QList<Plugin> out;
+    for (const Plugin &p : m_plugins)
+        if (p.enabled && p.type == QStringLiteral("word-game"))
+            out << p;
+    return out;
+}
+
+const Plugins::Plugin *Plugins::gamePlugin(const QString &id) const
+{
+    for (const Plugin &p : m_plugins)
+        if (p.enabled && p.type == QStringLiteral("word-game") && p.id == id)
+            return &p;
+    return nullptr;
+}
+
+void Plugins::runGame(const Plugin &plugin, const QJsonObject &request,
+                      std::function<void(const QJsonObject &, const QString &)> done)
+{
+    const Plugin *current = gamePlugin(plugin.id);
+    if (!current) {
+        done({}, tr("That game add-on is not installed or is switched off."));
+        return;
+    }
+    runPlugin(*current, request, kGameTimeoutMs, std::move(done));
+}
+
 void Plugins::runBackup(const Plugin &plugin, const QJsonObject &request,
                         std::function<void(const QJsonObject &, const QString &)> done)
 {
@@ -477,11 +511,22 @@ void Plugins::refresh()
         plugin.settingsSchema = validatedSettingsSchema(json.value(QStringLiteral("settings")));
         plugin.auth = json.value(QStringLiteral("auth")).toString().left(40);
         plugin.fileExport = json.value(QStringLiteral("fileExport")).toBool();
+        const QJsonObject game = json.value(QStringLiteral("game")).toObject();
+        plugin.gameKind = game.value(QStringLiteral("kind")).toString().trimmed().left(40);
+        plugin.gameTab = game.value(QStringLiteral("tab")).toString().trimmed().left(40);
+        plugin.gameDescription = game.value(QStringLiteral("description")).toString().trimmed().left(300);
+        if (plugin.gameTab.isEmpty())
+            plugin.gameTab = plugin.name.left(40);
         // Source plugins claim hosts; speech, voice and translate add-ons
         // claim none.
         const bool noHosts = plugin.type == QStringLiteral("speech") || plugin.type == QStringLiteral("voice") ||
                              plugin.type == QStringLiteral("translate") || plugin.type == QStringLiteral("context") ||
-                             plugin.type == QStringLiteral("backup");
+                             plugin.type == QStringLiteral("backup") || plugin.type == QStringLiteral("word-game");
+        static const QStringList gameKinds = {QStringLiteral("match"), QStringLiteral("recall"),
+                                              QStringLiteral("choices"), QStringLiteral("input"),
+                                              QStringLiteral("statistics")};
+        if (plugin.type == QStringLiteral("word-game") && !gameKinds.contains(plugin.gameKind))
+            continue;
         if (!safePluginId(plugin.id) || plugin.name.isEmpty() || (!noHosts && plugin.hosts.isEmpty()) ||
             !safeEntryFile(plugin.entryFile) || json.value(QStringLiteral("apiVersion")).toInt() != kApiVersion)
             continue;
@@ -507,6 +552,9 @@ QVariantList Plugins::plugins() const
                            {QStringLiteral("settingValues"), pluginSettings(p).toVariantMap()},
                            {QStringLiteral("auth"), p.auth},
                            {QStringLiteral("fileExport"), p.fileExport},
+                           {QStringLiteral("gameKind"), p.gameKind},
+                           {QStringLiteral("gameTab"), p.gameTab},
+                           {QStringLiteral("gameDescription"), p.gameDescription},
                            {QStringLiteral("canUpdate"), !p.updateUrl.isEmpty()}};
     }
     return out;
@@ -965,7 +1013,7 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
         if (installed.type != QStringLiteral("speech") &&
             (!installed.hosts.isEmpty() || installed.type == QStringLiteral("voice") ||
              installed.type == QStringLiteral("translate") || installed.type == QStringLiteral("context") ||
-             installed.type == QStringLiteral("backup"))) {
+             installed.type == QStringLiteral("backup") || installed.type == QStringLiteral("word-game"))) {
             setStatus(tr("Setting up %1…").arg(name), true);
             runSetupAfterInstall(installed, version);
             return true;
