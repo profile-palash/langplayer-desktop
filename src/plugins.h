@@ -60,6 +60,14 @@ class Plugins : public QObject
     Q_PROPERTY(bool registryLoaded READ registryLoaded NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
+    // Installed-only feature UI (issue #133): core QML binds feature
+    // surfaces to these, so they appear/disappear on install, enable,
+    // disable, or remove without restarting. JSON schema stays limited
+    // to simple add-on settings fields; it never describes core UI.
+    Q_PROPERTY(bool translationAvailable READ translationAvailable NOTIFY changed)
+    Q_PROPERTY(bool contextAvailable READ contextAvailable NOTIFY changed)
+    Q_PROPERTY(bool voiceAvailable READ voiceAvailable NOTIFY changed)
+    Q_PROPERTY(bool speechAvailable READ speechAvailable NOTIFY changed)
 
 public:
     // A resolve may spend ~80 s across the plugin's own attempts, plus a
@@ -108,6 +116,10 @@ public:
     bool registryLoaded() const { return m_registryLoaded; }
     QString status() const { return m_status; }
     bool busy() const { return m_busy; }
+    bool translationAvailable() const;
+    bool contextAvailable() const;
+    bool voiceAvailable() const;
+    bool speechAvailable() const;
 
     // Enabled plugin claiming this URL's host, if any.
     const Plugin *match(const QUrl &url) const;

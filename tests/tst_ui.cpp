@@ -1,16 +1,19 @@
 #include "appsettings.h"
 #include "dictionarypacks.h"
 #include "learning.h"
+#include "plugins.h"
 #include "session.h"
 #include "wordstore.h"
 
 #include <QColor>
+#include <QDir>
 #include <QFile>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QtQml/QQmlExtensionPlugin>
 
@@ -543,6 +546,107 @@ private slots:
         QVERIFY(!m_window->grabWindow().isNull());
         QVERIFY(learning->setProperty("listQuery", QString()));
         m_window->setProperty("learningOpen", false);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    // Issue #133: add-on feature UI appears only while installed and
+    // enabled; manual translation tracks/load file stay core.
+    void installedOnlyFeatureUi()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins *plugins = Plugins::instance();
+        plugins->refresh();
+        QVERIFY(!plugins->translationAvailable() && !plugins->contextAvailable() && !plugins->speechAvailable());
+
+        QQuickItem *translateRow = m_window->findChild<QQuickItem *>(QStringLiteral("translateSwitchRow"));
+        QObject *settings = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
+        QObject *subtitleMenu = m_window->findChild<QObject *>(QStringLiteral("subtitleMenu"));
+        QObject *translationMenu = m_window->findChild<QObject *>(QStringLiteral("translationMenu"));
+        QQuickItem *contextSection = m_window->findChild<QQuickItem *>(QStringLiteral("dictionaryContext"));
+        QVERIFY(translateRow && settings && subtitleMenu && translationMenu && contextSection);
+        const auto pageIds = [&] {
+            QStringList ids;
+            for (const QVariant &page : settings->property("pages").toList())
+                ids << page.toMap().value(QStringLiteral("id")).toString();
+            return ids;
+        };
+        QVERIFY(!translateRow->property("visible").toBool());
+        QVERIFY(!pageIds().contains(QStringLiteral("translation")));
+        QVERIFY(!pageIds().contains(QStringLiteral("context")));
+        QVERIFY(!pageIds().contains(QStringLiteral("asr")));
+        QVERIFY(!subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
+        QVERIFY(translationMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Load")));
+        for (const QVariant &option : translationMenu->property("options").toList())
+            QVERIFY(option.toMap().value(QStringLiteral("key")).toString() != QStringLiteral("auto"));
+        QVERIFY(!contextSection->property("visible").toBool());
+        // Popup bindings wake when the card opens.
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openWord", Q_ARG(QVariant, QStringLiteral("Hello")),
+                                          Q_ARG(QVariant, QPointF(400, 400)), Q_ARG(QVariant, -1)));
+        QTRY_VERIFY(m_session->dictionaryOpen());
+        QVERIFY(!contextSection->property("visible").toBool());
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!m_session->dictionaryOpen());
+
+        const auto writePlugin = [&](const QString &folder, const QByteArray &manifest,
+                                     const QString &entry = QStringLiteral("main.py")) {
+            const QString pluginDir = dir.filePath(folder);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QFile manifestFile(pluginDir + QStringLiteral("/plugin.json"));
+            QVERIFY(manifestFile.open(QIODevice::WriteOnly));
+            QCOMPARE(manifestFile.write(manifest), manifest.size());
+            QFile entryFile(pluginDir + u'/' + entry);
+            QVERIFY(entryFile.open(QIODevice::WriteOnly));
+            entryFile.write(
+                "import sys,json; sys.stdin.read(); print(json.dumps({\"ok\":True,\"text\":\"fixture\"}))\n");
+        };
+        writePlugin(QStringLiteral("test.translate"),
+                    R"({"id":"test.translate","name":"Translator","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"translate","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("test.context"),
+                    R"({"id":"test.context","name":"Context","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"context","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("whisper"),
+                    R"({"id":"whisper","name":"Speech","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"speech","hosts":[],"entry":{"type":"executable","file":"langplayer-whisper-plugin"}})",
+                    QStringLiteral("langplayer-whisper-plugin"));
+        plugins->refresh();
+        // A previous run of this test disabled these fixture ids.
+        plugins->setEnabled(QStringLiteral("test.translate"), true);
+        plugins->setEnabled(QStringLiteral("test.context"), true);
+        plugins->setEnabled(QStringLiteral("whisper"), true);
+        QTRY_VERIFY(translateRow->property("visible").toBool());
+        QVERIFY(pageIds().contains(QStringLiteral("translation")));
+        QVERIFY(pageIds().contains(QStringLiteral("context")));
+        QVERIFY(pageIds().contains(QStringLiteral("asr")));
+        QVERIFY(subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
+        bool hasAuto = false;
+        for (const QVariant &option : translationMenu->property("options").toList())
+            hasAuto = hasAuto || option.toMap().value(QStringLiteral("key")).toString() == QStringLiteral("auto");
+        QVERIFY(hasAuto);
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openWord", Q_ARG(QVariant, QStringLiteral("Hello")),
+                                          Q_ARG(QVariant, QPointF(400, 400)), Q_ARG(QVariant, -1)));
+        QTRY_VERIFY(m_session->dictionaryOpen());
+        QTRY_VERIFY(contextSection->property("visible").toBool());
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!m_session->dictionaryOpen());
+        QVERIFY(!m_window->grabWindow().isNull());
+
+        plugins->setEnabled(QStringLiteral("test.translate"), false);
+        plugins->setEnabled(QStringLiteral("test.context"), false);
+        plugins->setEnabled(QStringLiteral("whisper"), false);
+        QTRY_VERIFY(!translateRow->isVisible());
+        QVERIFY(!pageIds().contains(QStringLiteral("translation")));
+        QVERIFY(!pageIds().contains(QStringLiteral("context")));
+        QVERIFY(!pageIds().contains(QStringLiteral("asr")));
+        QVERIFY(!contextSection->property("visible").toBool());
+
+        plugins->removePlugin(QStringLiteral("test.translate"));
+        plugins->removePlugin(QStringLiteral("test.context"));
+        plugins->removePlugin(QStringLiteral("whisper"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 

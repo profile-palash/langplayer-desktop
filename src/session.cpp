@@ -78,6 +78,25 @@ Session::Session(QObject *parent)
     connect(&m_openSubtitles, &OpenSubtitlesClient::subtitleReady, this,
             [this](const QString &name, const QString &text) { loadSubtitleData(name, text); });
     connect(&m_lookup, &WordLookup::changed, this, &Session::rememberSavedDetails);
+    // Installed-only feature UI (#133): when an add-on is removed or
+    // disabled, its live surface goes away at once. Manual translation
+    // tracks are core and stay; automatic translation and Context do not.
+    connect(Plugins::instance(), &Plugins::changed, this, [this] {
+        Plugins *plugins = Plugins::instance();
+        if (!plugins->contextAvailable())
+            m_context.clear();
+        if (!plugins->translationAvailable() && m_translationKey == u"auto") {
+            m_cueModel.clearTranslations();
+            if (!m_activeTranslation.isEmpty()) {
+                m_activeTranslation.clear();
+                emit activeTranslationChanged();
+            }
+        } else if (m_translationKey != u"auto") {
+            updateTranslationText();
+        } else if (plugins->translationAvailable()) {
+            translateActive();
+        }
+    });
     connect(&m_context, &ContextAi::changed, this, &Session::rememberSavedDetails);
     // Construct the shared sign-in and backup scheduler with the session so a missed
     // backup can run even if the user never opens Settings.
@@ -973,7 +992,10 @@ void Session::updateTranslationText()
     if (m_translationKey == u"auto")
         return; // automatic translation owns the text then
     QString text;
-    if (m_translateEnabled) {
+    // A chosen manual track is core: with no translation add-on the
+    // Translate switch is hidden, so the track shows on its own. With
+    // an add-on installed, the switch still turns it off.
+    if (m_translateEnabled || !Plugins::instance()->translationAvailable()) {
         // The chosen track follows its own cue timing, not the study cue's.
         const int index =
             Subtitles::findCueAt(m_translationCues, qRound64(m_timeSeconds * 1000) + kLeadMs - m_syncOffsetMs);
@@ -1868,7 +1890,8 @@ void Session::translateActive()
         updateTranslationText();
         return;
     }
-    if (!m_translateEnabled || m_activeIndex < 0 || m_activeIndex >= m_cues.size()) {
+    if (!m_translateEnabled || !Plugins::instance()->translationAvailable() || m_activeIndex < 0 ||
+        m_activeIndex >= m_cues.size()) {
         if (!m_activeTranslation.isEmpty()) {
             m_activeTranslation.clear();
             emit activeTranslationChanged();
@@ -1889,7 +1912,8 @@ void Session::translateActive()
 
 void Session::requestNextTranslationBatch()
 {
-    if (m_translationKey != u"auto" || !m_translateEnabled || m_activeIndex < 0 || m_activeIndex >= m_cues.size())
+    if (m_translationKey != u"auto" || !m_translateEnabled || !Plugins::instance()->translationAvailable() ||
+        m_activeIndex < 0 || m_activeIndex >= m_cues.size())
         return;
     // Only one in-flight batch.
     if (!m_translatingIds.isEmpty())
@@ -2142,7 +2166,10 @@ void Session::lookupWord(const QString &word, int cueIndex)
     }
     AppSettings *s = AppSettings::instance();
     m_lookup.lookup(word, s->studyLang(), s->nativeLang());
-    m_context.explain(word, m_contextLines, s->studyLang(), s->nativeLang());
+    if (Plugins::instance()->contextAvailable())
+        m_context.explain(word, m_contextLines, s->studyLang(), s->nativeLang());
+    else
+        m_context.clear();
     m_savedId = WordStore::instance()->findId(word, m_contextLines);
     const bool saved = m_savedId >= 0;
     if (m_wordSaved != saved) {

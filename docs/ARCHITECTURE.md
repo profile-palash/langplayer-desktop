@@ -295,7 +295,13 @@ plugins (sites change often; their tools update weekly), speech-to-text
 (Whisper), natural speak voices (Piper — only Qt system voices are in main),
 offline dictionary packs, translation providers (the `translate` plugin
 type, issues #98/#131) and Context AI provider code are add-ons, with no
-built-in fallback. Online dictionary and subtitle search are the same
+built-in fallback. Add-on feature UI is installed-only (issue #133):
+core QML binds the Translate switch/settings, Word help, Make
+subtitles and downloaded-voice hints to installed + enabled state, so
+they appear/disappear without a restart; manual translation tracks
+and Qt voices are core and stay. The manifest JSON schema describes
+only simple add-on settings fields, never core UI or player controls.
+Online dictionary and subtitle search are the same
 break risk and remain the known built-ins to move out next, rather than
 growing inside main.
 

@@ -104,6 +104,9 @@ class WordLookup : public QObject
     Q_PROPERTY(QString translation READ translation NOTIFY changed)
     Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
     Q_PROPERTY(bool translating READ translating NOTIFY changed)
+    // True when the shown translation was already cached, so the popup
+    // may keep showing it after the translation add-on is removed.
+    Q_PROPERTY(bool translationCached READ translationCached NOTIFY changed)
     Q_PROPERTY(bool lookingUp READ lookingUp NOTIFY changed)
     Q_PROPERTY(QString definitionText READ definitionText NOTIFY changed)
     // Active dictionary source for the word on screen (offline pack name or online).
@@ -126,6 +129,7 @@ public:
     QString source() const { return m_source; }
     bool offline() const { return m_offline; }
     bool translating() const { return m_translating; }
+    bool translationCached() const { return m_translationCached; }
     bool lookingUp() const { return m_lookingUp; }
     QString speechError() const { return m_speechError; }
     QVariantList systemVoices();
@@ -162,6 +166,7 @@ private:
     bool m_offline = false;
     QVariantList m_entries;
     bool m_translating = false;
+    bool m_translationCached = false;
     bool m_lookingUp = false;
     int m_serial = 0;
     int m_speechSerial = 0;

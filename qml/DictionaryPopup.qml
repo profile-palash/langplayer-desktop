@@ -93,6 +93,13 @@ Popup {
         function onChanged() { if (popup.opened) Qt.callLater(popup.place) }
     }
 
+    // Dictionary entries arrive after the card opens; without a translation
+    // or Context section changing size too, the card must still grow (#133).
+    Connections {
+        target: body
+        function onImplicitHeightChanged() { if (popup.opened) Qt.callLater(popup.place) }
+    }
+
     readonly property bool canSave: popup.lookup && popup.lookup.word.length > 0
                                     && !(popup.session && popup.session.wordSaved)
 
@@ -179,6 +186,11 @@ Popup {
         }
 
         Rectangle {
+            objectName: "dictionaryTranslation"
+            // Word translation is an add-on feature; an already-cached
+            // translation may stay after the add-on is removed (#133).
+            visible: Plugins.translationAvailable
+                     || (popup.lookup && popup.lookup.translationCached)
             Layout.fillWidth: true
             implicitHeight: translationRow.implicitHeight + 14
             radius: 6
@@ -306,12 +318,15 @@ Popup {
                 }
 
                 Rectangle {
+                    objectName: "dictionaryContext"
+                    visible: Plugins.contextAvailable
                     Layout.fillWidth: true
                     Layout.topMargin: 4
                     implicitHeight: 1
                     color: Theme.border
                 }
                 Label {
+                    visible: Plugins.contextAvailable
                     text: qsTr("Context AI")
                     color: Theme.cyan
                     font.bold: true
@@ -319,21 +334,21 @@ Popup {
                 }
                 Label {
                     Layout.fillWidth: true
-                    visible: popup.contextAi && popup.contextAi.busy
+                    visible: Plugins.contextAvailable && popup.contextAi && popup.contextAi.busy
                     text: qsTr("Explaining…")
                     color: Theme.muted
                     wrapMode: Text.Wrap
                 }
                 Label {
                     Layout.fillWidth: true
-                    visible: popup.contextAi && popup.contextAi.error.length > 0 && !popup.contextAi.busy
+                    visible: Plugins.contextAvailable && popup.contextAi && popup.contextAi.error.length > 0 && !popup.contextAi.busy
                     text: popup.contextAi ? popup.contextAi.error : ""
                     color: Theme.red
                     wrapMode: Text.Wrap
                 }
                 Label {
                     Layout.fillWidth: true
-                    visible: popup.contextAi && popup.contextAi.text.length > 0
+                    visible: Plugins.contextAvailable && popup.contextAi && popup.contextAi.text.length > 0
                     text: popup.contextAi ? popup.contextAi.text : ""
                     color: Theme.text
                     wrapMode: Text.Wrap

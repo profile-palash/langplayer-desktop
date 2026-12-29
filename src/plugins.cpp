@@ -22,6 +22,8 @@
 
 #include <zlib.h>
 
+#include <algorithm>
+
 namespace {
 Plugins *g_instance = nullptr;
 constexpr int kApiVersion = 1;
@@ -277,7 +279,41 @@ QString Plugins::speechPluginPath()
 
 bool Plugins::speechPluginInstalled() const
 {
-    return !speechPluginPath().isEmpty();
+    return speechAvailable();
+}
+
+bool Plugins::translationAvailable() const
+{
+    return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
+                       [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("translate"); });
+}
+
+bool Plugins::contextAvailable() const
+{
+    return contextPlugin() != nullptr;
+}
+
+bool Plugins::voiceAvailable() const
+{
+    return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
+                       [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("voice"); });
+}
+
+bool Plugins::speechAvailable() const
+{
+    if (speechPluginPath().isEmpty())
+        return false;
+    bool hasManifest = false;
+    for (const Plugin &p : m_plugins) {
+        if (p.type != QStringLiteral("speech"))
+            continue;
+        hasManifest = true;
+        if (p.enabled)
+            return true;
+    }
+    // A speech binary placed beside the app (no manifest to disable)
+    // still counts; an installed-but-disabled speech add-on does not.
+    return !hasManifest;
 }
 
 bool Plugins::hostMatches(const QString &pattern, const QString &host)

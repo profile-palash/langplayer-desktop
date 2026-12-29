@@ -39,7 +39,7 @@
 - **Works offline if you want.** Download dictionary packs in Settings → Add-ons, then turn on
   **Use offline dictionary only** so word lookups never ask an online service.
 - **Hear every word.** The speaker button uses the built-in voices on your computer
-  (listed in Settings → Word help). More voices can be downloaded in Settings → Add-ons
+  (listed in Settings → Dictionary). More voices can be downloaded in Settings → Add-ons
   under **Voices**; an installed voice for your study language speaks first, with a
   built-in voice as fallback.
 - **Separate subtitle and translation menus.** Clean icon buttons on the controls open

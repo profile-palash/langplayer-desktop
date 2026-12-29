@@ -402,6 +402,71 @@ private slots:
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 
+    // Issue #133: feature availability follows installed + enabled
+    // state for every add-on type, with no restart.
+    void pluginFeatureAvailability()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins plugins(nullptr);
+        QVERIFY(!plugins.translationAvailable());
+        QVERIFY(!plugins.contextAvailable());
+        QVERIFY(!plugins.voiceAvailable());
+        QVERIFY(!plugins.speechAvailable());
+
+        const auto writePlugin = [&](const QString &folder, const QByteArray &manifest,
+                                     const QString &entry = QStringLiteral("main.py")) {
+            const QString pluginDir = dir.filePath(folder);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QVERIFY(writeFile(pluginDir + QStringLiteral("/plugin.json"), manifest));
+            QVERIFY(writeFile(pluginDir + u'/' + entry, QByteArray("# fixture\n")));
+        };
+        writePlugin(QStringLiteral("test.translate"),
+                    R"({"id":"test.translate","name":"Translator","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"translate","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("test.context"),
+                    R"({"id":"test.context","name":"Context","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"context","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("test.voice"),
+                    R"({"id":"test.voice","name":"Voice","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"voice","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("whisper"),
+                    R"({"id":"whisper","name":"Speech","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"speech","hosts":[],"entry":{"type":"executable","file":"langplayer-whisper-plugin"}})",
+                    QStringLiteral("langplayer-whisper-plugin"));
+        plugins.refresh();
+        QVERIFY(plugins.translationAvailable());
+        QVERIFY(plugins.contextAvailable());
+        QVERIFY(plugins.voiceAvailable());
+        QVERIFY(plugins.speechAvailable());
+
+        plugins.setEnabled(QStringLiteral("test.translate"), false);
+        plugins.setEnabled(QStringLiteral("test.context"), false);
+        plugins.setEnabled(QStringLiteral("test.voice"), false);
+        plugins.setEnabled(QStringLiteral("whisper"), false);
+        QVERIFY(!plugins.translationAvailable());
+        QVERIFY(!plugins.contextAvailable());
+        QVERIFY(!plugins.voiceAvailable());
+        QVERIFY(!plugins.speechAvailable());
+
+        plugins.setEnabled(QStringLiteral("test.translate"), true);
+        plugins.setEnabled(QStringLiteral("test.context"), true);
+        plugins.setEnabled(QStringLiteral("test.voice"), true);
+        plugins.setEnabled(QStringLiteral("whisper"), true);
+        QVERIFY(plugins.translationAvailable() && plugins.contextAvailable() && plugins.voiceAvailable() &&
+                plugins.speechAvailable());
+        plugins.removePlugin(QStringLiteral("test.translate"));
+        plugins.removePlugin(QStringLiteral("test.context"));
+        plugins.removePlugin(QStringLiteral("test.voice"));
+        plugins.removePlugin(QStringLiteral("whisper"));
+        QVERIFY(!plugins.translationAvailable());
+        QVERIFY(!plugins.contextAvailable());
+        QVERIFY(!plugins.voiceAvailable());
+        QVERIFY(!plugins.speechAvailable());
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
     void voiceLanguageMatch()
     {
         QVERIFY(Plugins::languageMatches({QStringLiteral("en")}, QStringLiteral("en-US")));
@@ -1356,6 +1421,19 @@ private slots:
     // cue's, and Translate on/off still controls it.
     void translationTrackOwnTiming()
     {
+        // The Translate switch controls a manual track only while a
+        // translation add-on is installed (#133); give this test one.
+        QTemporaryDir pluginDir;
+        QVERIFY(pluginDir.isValid());
+        QVERIFY(QDir().mkpath(pluginDir.filePath(QStringLiteral("test.translate"))));
+        QVERIFY(writeFile(pluginDir.filePath(QStringLiteral("test.translate/plugin.json")),
+                          QByteArray(R"({"id":"test.translate","name":"Translator","version":"1.0.0",)"
+                                     R"("apiVersion":1,"type":"translate","hosts":[],)"
+                                     R"("entry":{"type":"python","file":"main.py"}})")));
+        QVERIFY(writeFile(pluginDir.filePath(QStringLiteral("test.translate/main.py")), QByteArray("# fixture\n")));
+        qputenv("LANGPLAYER_PLUGIN_DIR", pluginDir.path().toUtf8());
+        Plugins::instance()->refresh();
+        QVERIFY(Plugins::instance()->translationAvailable());
         Session s;
         s.setCuesForTesting(sampleCues()); // study: 1.0-2.5, 4.0-6.0, ...
         QVERIFY(s.loadSubtitleData(QStringLiteral("bangla.srt"), QStringLiteral("1\n00:00:03,000 --> 00:00:05,000\n"
@@ -1872,6 +1950,19 @@ private slots:
     // a track replaces it and switching back restores it.
     void translationDefaultUnchanged()
     {
+        // Automatic translation exists only while a translation
+        // add-on is installed (#133); give this test one.
+        QTemporaryDir pluginDir;
+        QVERIFY(pluginDir.isValid());
+        QVERIFY(QDir().mkpath(pluginDir.filePath(QStringLiteral("test.translate"))));
+        QVERIFY(writeFile(pluginDir.filePath(QStringLiteral("test.translate/plugin.json")),
+                          QByteArray(R"({"id":"test.translate","name":"Translator","version":"1.0.0",)"
+                                     R"("apiVersion":1,"type":"translate","hosts":[],)"
+                                     R"("entry":{"type":"python","file":"main.py"}})")));
+        QVERIFY(writeFile(pluginDir.filePath(QStringLiteral("test.translate/main.py")), QByteArray("# fixture\n")));
+        qputenv("LANGPLAYER_PLUGIN_DIR", pluginDir.path().toUtf8());
+        Plugins::instance()->refresh();
+        QVERIFY(Plugins::instance()->translationAvailable());
         AppSettings *settings = AppSettings::instance();
         const QString study = settings->studyLang();
         const QString native = settings->nativeLang();
@@ -1899,6 +1990,8 @@ private slots:
 
         settings->setStudyLang(study);
         settings->setNativeLang(native);
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
     }
 
     // The choice is remembered per video (source link/path) and restored on

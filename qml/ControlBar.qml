@@ -100,6 +100,7 @@ Item {
 
             IconButton {
                 id: subtitleButton
+                objectName: "subtitleButton"
                 baseColor: Theme.overlayMuted
                 activeColor: Theme.overlayText
                 iconName: "subtitles"
@@ -109,10 +110,13 @@ Item {
             }
             IconButton {
                 id: translationButton
+                objectName: "translationButton"
                 baseColor: Theme.overlayMuted
                 activeColor: Theme.overlayText
                 iconName: "translate"
-                active: bar.session.translateEnabled
+                // Manual translation tracks are core; automatic needs the add-on.
+                active: bar.session.translationKey !== "auto"
+                        || (Plugins.translationAvailable && bar.session.translateEnabled)
                 tip: qsTr("Translation")
                 onClicked: translationMenu.openAbove(translationButton)
             }
@@ -321,27 +325,37 @@ Item {
 
     TrackMenu {
         id: subMenu
+        objectName: "subtitleMenu"
         heading: qsTr("Subtitles")
         options: bar.session.subtitleOptions.slice()
-        footerLabels: [qsTr("Load subtitle file…"), qsTr("Find on OpenSubtitles…"),
-                       qsTr("Generate subtitles (local)…")]
+        // Generate subtitles is the speech add-on's feature: it only
+        // appears while that add-on is installed and enabled (#133).
+        footerLabels: Plugins.speechAvailable
+                      ? [qsTr("Load subtitle file…"), qsTr("Find on OpenSubtitles…"),
+                         qsTr("Generate subtitles (local)…")]
+                      : [qsTr("Load subtitle file…"), qsTr("Find on OpenSubtitles…")]
         onChosen: key => bar.session.selectSubtitle(key)
         onFooterAction: index => {
             if (index === 0)
                 bar.loadSubtitleRequested()
             else if (index === 1)
                 bar.openSubtitlesRequested()
-            else
+            else if (Plugins.speechAvailable)
                 bar.generateSubtitlesRequested()
         }
     }
 
     TrackMenu {
         id: translationMenu
+        objectName: "translationMenu"
         heading: qsTr("Translation")
         translation: true
-        options: [{ "key": "auto", "label": qsTr("Automatic (default)"),
-                    "translationActive": bar.session.translationKey === "auto" }]
+        // Automatic translation only with its add-on; manual tracks and
+        // Load translation file are core and always stay (#133).
+        options: (Plugins.translationAvailable
+                  ? [{ "key": "auto", "label": qsTr("Automatic (default)"),
+                       "translationActive": bar.session.translationKey === "auto" }]
+                  : [])
                  .concat(bar.session.subtitleOptions.filter(option => option.canTranslate))
         footerLabels: [qsTr("Load translation file…")]
         onChosen: key => bar.session.selectTranslation(key)

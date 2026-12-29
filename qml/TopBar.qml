@@ -109,7 +109,11 @@ ToolBar {
                 spacing: 2
                 opacity: bar.controlsOpacity
                 // Translate on/off, right beside the layout switcher.
+                // Automatic translation is an add-on feature: no enabled
+                // translation add-on, no switch (#133).
                 RowLayout {
+                    objectName: "translateSwitchRow"
+                    visible: Plugins.translationAvailable
                     spacing: 2
                     Label {
                         visible: !bar.compactCinema

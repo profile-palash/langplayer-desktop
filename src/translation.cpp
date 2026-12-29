@@ -482,6 +482,7 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
     m_offline = false;
     m_entries.clear();
     m_translating = m_lookingUp = true;
+    m_translationCached = !m_service->cachedTranslation(word, studyLang, nativeLang).isEmpty();
     emit changed();
 
     if (AppSettings::instance()->offlineDictionary()) {

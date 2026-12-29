@@ -6,6 +6,7 @@ import LangPlayer
 
 Dialog {
     id: dialog
+    objectName: "settingsDialog"
 
     property Session session
 
@@ -21,8 +22,11 @@ Dialog {
     property string pendingSection: ""
     property int currentTab: 0
     function openPage(pageId) {
-        pendingSection = pageId
-        currentTab = pageId === "plugins" ? 1 : 0
+        // An add-on page that is not installed/enabled has no surface;
+        // its install path is the Add-ons tab (#133).
+        const shown = pages.some(page => page.id === pageId)
+        pendingSection = shown ? pageId : ""
+        currentTab = pageId === "plugins" || !shown ? 1 : 0
         open()
         if (currentTab === 0)
             scrollToSection(pageId)
@@ -63,7 +67,10 @@ Dialog {
     Overlay.modal: ModalDim {}
     background: Rectangle { color: Theme.bg; radius: 12; border.color: Theme.border }
 
-    readonly property var pages: [
+    // Core pages always show. Add-on feature pages show only while
+    // that add-on is installed and enabled (#133); search and the left
+    // navigation use this same filtered list, so nothing dead remains.
+    readonly property var allPages: [
         { id: "languages", group: qsTr("Start"), icon: "translate", title: qsTr("Languages"), info: qsTr("The language you study and your own language.") },
         { id: "appearance", group: qsTr("Start"), icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, or follow your desktop.") },
         { id: "translation", group: qsTr("Watching"), icon: "translate", title: qsTr("Translation"), info: qsTr("Translation add-on for your language.") },
@@ -75,8 +82,12 @@ Dialog {
         { id: "backup", group: qsTr("More"), icon: "download", title: qsTr("Backup"), info: qsTr("Keep your saved words safe.") },
         { id: "about", group: qsTr("More"), icon: "check", title: qsTr("About"), info: qsTr("Version, updates and links.") }
     ]
-    // Translation and Word help are add-on only: Settings shows whether
-    // the add-on is ready, instead of a dead provider picker.
+    readonly property var pages: allPages.filter(page =>
+        page.id !== "translation" || Plugins.translationAvailable)
+        .filter(page => page.id !== "asr" || Plugins.speechAvailable)
+        .filter(page => page.id !== "context" || Plugins.contextAvailable)
+    // Translation and Word help pages exist only with their add-on;
+    // they show the ready add-on, never a dead provider picker.
     readonly property var translationAddons: Plugins.plugins.filter(pl => pl.type === "translate")
     readonly property var contextAddons: Plugins.plugins.filter(pl => pl.type === "context")
     function addonStatus(list, noneText) {
@@ -166,6 +177,7 @@ Dialog {
                     model: dialog.pages
                     delegate: ColumnLayout {
                         id: navGroup
+                        objectName: "settingsNav-" + modelData.id
                         required property var modelData
                         required property int index
                         Layout.fillWidth: true
@@ -221,6 +233,7 @@ Dialog {
                 model: dialog.pages
                 delegate: ColumnLayout {
                     id: sectionCol
+                    objectName: "settingsSection-" + modelData.id
                     required property var modelData
                     required property int index
                     visible: dialog.pageMatches(modelData)
@@ -315,7 +328,7 @@ Dialog {
     Component { id: languagesComp; LanguagesPage { host: dialog } }
     Component { id: appearanceComp; AppearancePage {} }
     Component { id: translationComp; TranslationPage { host: dialog } }
-    Component { id: dictionaryComp; DictionaryPage {} }
+    Component { id: dictionaryComp; DictionaryPage { host: dialog } }
     Component { id: contextComp; ContextPage { host: dialog } }
     Component { id: asrComp; AsrPage {} }
     Component { id: subtitlesComp; SubtitlesPage { host: dialog } }
@@ -416,8 +429,11 @@ Dialog {
                     }
                 }
             }
-            // Translation toggle right beside the language switchers.
+            // Translation toggle right beside the language switchers,
+            // only while a translation add-on is enabled (#133).
             ColumnLayout {
+                objectName: "settingsTranslateToggle"
+                visible: Plugins.translationAvailable
                 spacing: 6
                 Label { text: qsTr("Translation"); color: Theme.muted }
                 RowLayout {
@@ -431,7 +447,11 @@ Dialog {
                 }
             }
         }
-        Hint { text: qsTr("Subtitles are in the language you are learning. Turn Translation on to see your language under each subtitle.") }
+        Hint {
+            text: Plugins.translationAvailable
+                  ? qsTr("Subtitles are in the language you are learning. Turn Translation on to see your language under each subtitle.")
+                  : qsTr("Subtitles are in the language you are learning.")
+        }
     }
 
     component AppearancePage: PageColumn {
@@ -462,9 +482,8 @@ Dialog {
         required property var host
         Label { text: qsTr("Translation add-on"); color: Theme.muted }
         Hint {
-            text: host.addonStatus(host.translationAddons,
-                                   qsTr("No translation add-on yet. Install one in Add-ons to translate new lines."))
-            color: host.translationAddons.some(pl => pl.enabled) ? Theme.muted : Theme.red
+            text: host.addonStatus(host.translationAddons, "")
+            color: Theme.muted
         }
         Button {
             text: qsTr("Open Add-ons")
@@ -476,7 +495,7 @@ Dialog {
             text: qsTr("Translation comes from the add-on, so it can be fixed or updated without a LangPlayer update. Updating the add-on takes effect for new lines without restarting LangPlayer; lines already translated may stay as shown.")
         }
         Hint {
-            text: qsTr("An online translation add-on sends the word or line online to translate it. An offline translation add-on works on this computer after its download. Lines already translated and the dictionary keep working with no add-on.")
+            text: qsTr("An online translation add-on sends the word or line online to translate it. An offline translation add-on works on this computer after its download.")
         }
         Button {
             text: qsTr("Translate this video again")
@@ -488,6 +507,7 @@ Dialog {
     }
 
     component DictionaryPage: PageColumn {
+        required property var host
         OptionSwitch {
             label: qsTr("Use offline dictionary only")
             checked: Settings.offlineDictionary
@@ -525,7 +545,25 @@ Dialog {
 
         SectionTitle { text: qsTr("Pronunciation") }
         Hint {
-            text: qsTr("Words are spoken by a voice on this computer, or by a downloaded voice from Add-ons when one is installed for your study language. The voices on this computer are listed under Word help below.")
+            text: Plugins.voiceAvailable
+                  ? qsTr("Words are spoken by a downloaded voice for your study language when it can, otherwise by a voice on this computer.")
+                  : qsTr("Words are spoken by a voice on this computer.")
+        }
+        Hint {
+            visible: !host.session || host.session.lookup.systemVoices.length === 0
+            text: Plugins.voiceAvailable
+                  ? qsTr("No built-in voices were found on this computer. The downloaded voice can still speak words.")
+                  : qsTr("No built-in voices were found on this computer.")
+        }
+        Repeater {
+            model: host.session ? host.session.lookup.systemVoices : []
+            delegate: Label {
+                required property var modelData
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.text
+                text: qsTr("%1 · %2").arg(modelData.name).arg(modelData.locale)
+            }
         }
     }
 
@@ -533,9 +571,8 @@ Dialog {
         required property var host
         Label { text: qsTr("Context AI add-on"); color: Theme.muted }
         Hint {
-            text: host.addonStatus(host.contextAddons,
-                                   qsTr("No Context AI add-on yet. Install one in Add-ons for word help."))
-            color: host.contextAddons.some(pl => pl.enabled) ? Theme.muted : Theme.red
+            text: host.addonStatus(host.contextAddons, "")
+            color: Theme.muted
         }
         Button {
             text: qsTr("Open Add-ons")
@@ -552,24 +589,6 @@ Dialog {
             Layout.fillWidth: true
             plugin: host.contextAddons.find(pl => pl.enabled) || host.contextAddons[0] || null
         }
-        SectionTitle { text: qsTr("Voices") }
-        Hint {
-            text: qsTr("These built-in voices on this computer speak a word when you tap its speaker button. More voices can be downloaded in Add-ons: when one is installed for your study language, LangPlayer uses it first and falls back to a built-in voice if it cannot speak.")
-        }
-        Hint {
-            visible: !host.session || host.session.lookup.systemVoices.length === 0
-            text: qsTr("No built-in voices were found on this computer. A downloaded voice from Add-ons can still speak words.")
-        }
-        Repeater {
-            model: host.session ? host.session.lookup.systemVoices : []
-            delegate: Label {
-                required property var modelData
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: Theme.text
-                text: qsTr("%1 · %2").arg(modelData.name).arg(modelData.locale)
-            }
-        }
     }
 
     // Generic add-on settings (issue #132): the add-on declares fields in
@@ -580,7 +599,8 @@ Dialog {
         id: addonSettings
         required property var plugin
         spacing: 6
-        visible: plugin !== null && plugin !== undefined && (plugin.settings || []).length > 0
+        visible: plugin !== null && plugin !== undefined && plugin.enabled
+                 && (plugin.settings || []).length > 0
         Repeater {
             model: addonSettings.plugin ? (addonSettings.plugin.settings || []) : []
             delegate: ColumnLayout {
@@ -670,7 +690,7 @@ Dialog {
             onActivated: index => Settings.asrModel = asrModels[index].id
         }
         Hint {
-            text: qsTr("Speech runs in the separate Whisper add-on (Settings → Add-ons to install it), so the app itself stays small. Choose a model size here; models download on demand from the subtitle menu → Generate subtitles (local).")
+            text: qsTr("Speech runs in the separate Whisper add-on, so the app itself stays small. Choose a model size here; models download on demand from the subtitle menu → Generate subtitles (local).")
         }
     }
 

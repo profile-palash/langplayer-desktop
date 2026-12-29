@@ -36,9 +36,10 @@ LangPlayer plays everything mpv plays: MKV, MP4, WebM, AVI, MOV, TS, and most co
 
 ## The screen
 
-**The top bar** has the **Play / Practice** switch, the **Translate** switch, the layout
-button, and buttons for opening files, history, the shortcut list and settings. Your
-languages live in Settings: **I am learning** and **My language**.
+**The top bar** has the **Play / Practice** switch, the layout button, and buttons for
+opening files, history, the shortcut list and settings. The **Translate** switch shows
+only while a translation add-on is installed and switched on. Your languages live in
+Settings: **I am learning** and **My language**.
 
 **Layouts** (<kbd>L</kbd> or the layout button cycles through them):
 
@@ -63,7 +64,7 @@ leave it. With the mouse, drag left for the next subtitle or right for the previ
   part-by-part bars (darker in the light theme, lighter in the dark theme). The bright line
   is now. Click a bar to jump to that subtitle.
 - **The subtitle panel** shows the current line in large text, with its translation underneath
-  when **Translate** is on. The buttons on its sides are previous, repeat and next, and **Auto**
+  when translation is shown. The buttons on its sides are previous, repeat and next, and **Auto**
   (Auto repeat: play each line a chosen number of times, then continue).
 - **The status row** says which subtitle track is shown and how many lines it has, whether
   hardware decoding is in use, and how many seconds of video are buffered ahead.
@@ -149,10 +150,11 @@ legacy encoding all work.
 
 **Using a subtitle track as the translation.** If the video already has subtitles in your
 language, open the translation menu (the translate icon on the controls) and choose that track
-or language. Both menus have a search box, so a long list of languages is easy to filter. It is shown under the study subtitle by its own timing, the **Translate**
-switch still turns it on and off, and LangPlayer remembers your choice for that video.
-Choose **Automatic (default)** to go back to automatic translation. **Load translation file…**
-in the same menu loads a subtitle file directly as the translation.
+or language. Both menus have a search box, so a long list of languages is easy to filter. It is shown under the study subtitle by its own timing, and LangPlayer remembers your
+choice for that video. Manual translation tracks always stay, even with no translation
+add-on. With a translation add-on installed, the **Translate** switch turns translation
+on and off, and **Automatic (default)** in the menu goes back to automatic translation.
+**Load translation file…** in the same menu loads a subtitle file directly as the translation.
 
 **Auto repeat.** Turn **Auto** on (the Auto button, <kbd>Q</kbd>, or Settings → Subtitles) and
 each subtitle plays again when it ends — 3, 5, 10 or 20 times, or it keeps repeating. Pick
@@ -174,14 +176,15 @@ come too late. Each press moves them by 0.1 s. Settings shows the current delay 
 **Click a word** in the subtitle panel, the transcript or the on-video subtitles. The video pauses
 and a card shows:
 
-- the translation into your Native language;
+- the translation into your Native language, when a translation add-on is installed
+  (a translation already shown before may stay);
 - definitions from Wiktionary in your Study language's entry (for English, from the Free
   Dictionary API);
 - a speaker button that speaks the word (auto-play can be turned off in
   Settings → Dictionary). The built-in voices on your computer are listed in
-  Settings → Word help, and more voices can be downloaded in Settings → Add-ons
-  under **Voices**. A downloaded voice installed for your Study language speaks
-  first; if it cannot speak, a built-in voice is used instead;
+  Settings → Dictionary under **Pronunciation**. More voices can be downloaded in
+  Settings → Add-ons under **Voices**; a downloaded voice installed for your Study
+  language speaks first, and if it cannot speak, a built-in voice is used instead;
 - buttons to copy the word and to open its full Wiktionary page.
 
 Press <kbd>Space</kbd>, <kbd>A</kbd>, <kbd>S</kbd> or <kbd>D</kbd> (or resume from the controls) to
@@ -197,25 +200,25 @@ word-help service is asked for the clicked word. A translation that was already 
 before is kept, and saving the word saves the offline content, that translation and the
 dictionary source. The source is shown on the word card and in the saved word details.
 
-**Translate lines** with <kbd>T</kbd>. Each subtitle line is translated once and remembered, so
-going back with <kbd>A</kbd> or watching again costs nothing. Translations also appear under lines
-in the transcript.
+**Translate lines** with <kbd>T</kbd>, while a translation add-on is installed and
+switched on. Each subtitle line is translated once and remembered, so going back with
+<kbd>A</kbd> or watching again costs nothing. Translations also appear under lines in
+the transcript.
 
-**Translation add-on** (Settings → Translation): translation comes from an
-add-on you install in Settings → **Add-ons** — online translation sends the
-word or line online, offline translation works on this computer after its
-download. With no translation add-on, new lines show a plain message asking
-you to install one; lines already translated and the dictionary keep
-working. Updating the add-on takes effect for new lines without restarting
-LangPlayer. **Translate this video again** in Settings clears the
-translations already made for this video.
+**Translation add-on**: translation comes from an add-on you install in Settings →
+**Add-ons** — online translation sends the word or line online, offline translation
+works on this computer after its download. The Translate switch, automatic translation
+and Settings → Translation show only while the add-on is installed and switched on;
+switch it off or remove it and they disappear, with no restart. Updating the add-on
+takes effect for new lines without restarting LangPlayer. **Translate this video
+again** in Settings clears the translations already made for this video.
 
-Word help under a word meaning likewise needs the **Context AI add-on**
-(Settings → Add-ons). The AI service, key, model and prompt are the
-add-on's own settings, shown under its Add-ons row and in Settings →
-Word help; LangPlayer stores them on this computer (key hidden) and
-passes them only to that add-on. With no Context AI add-on installed,
-there are no AI settings to fill in.
+Word help under a word meaning likewise shows only with the **Context AI add-on**
+installed and switched on (Settings → Add-ons). The AI service, key, model and prompt
+are the add-on's own settings, shown under its Add-ons row and in Settings → Word
+help; LangPlayer stores them on this computer (key hidden) and passes them only to
+that add-on. With no Context AI add-on, there is no Word help section and no AI
+settings to fill in. Make subtitles likewise shows only with the speech add-on.
 
 ## Practice
 
@@ -264,10 +267,10 @@ Watching, Words and More, with plain labels like **I am learning** and **My lang
 |---|---|
 | Languages | The language you study and your own language |
 | Look | Light, dark, or follow your desktop |
-| Translation | Whether a translation add-on is ready, and a button to open Add-ons |
-| Dictionary | Word sounds, **Use offline dictionary only**, and offline dictionary packs |
-| Word help | Extra help under a word meaning, from the Context AI add-on; its service, key, model and prompt settings live with the add-on |
-| Make subtitles | Speech model size for the speech add-on |
+| Translation | Shown only with a translation add-on: whether it is ready, and a button to open Add-ons |
+| Dictionary | Word sounds and built-in voices, **Use offline dictionary only**, and offline dictionary packs |
+| Word help | Shown only with the Context AI add-on: extra help under a word meaning; its service, key, model and prompt settings live with the add-on |
+| Make subtitles | Shown only with the speech add-on: speech model size |
 | Text size | Size of the subtitle text in every layout |
 | Auto repeat | Play each subtitle 3, 5, 10 or 20 times, or keep repeating, then continue |
 | Delay | The current subtitle delay (<kbd>Z</kbd>/<kbd>X</kbd>), with a reset button |

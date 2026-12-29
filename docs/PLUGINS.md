@@ -540,8 +540,8 @@ is add-on only — there is no built-in Context provider and no AI settings
 in LangPlayer itself. Declare your service/key/model/prompt fields as
 add-on settings (below); LangPlayer shows them under your Add-ons row and
 in Settings → Word help, stores them on the user's computer, and passes
-them as request `settings`. With none installed/enabled, or on failure,
-the user sees one plain message. Request:
+them as request `settings`. Word help UI shows only while a context
+add-on is installed and enabled. Request:
 `{"action":"explain","word":...,"lines":[...],"studyLang":...,"nativeLang":...,"settings":{...}}`
 — never store or log a key from `settings`. Answer
 `{"ok":true,"text":...}`. Setup `{"action":"setup"}` may answer
@@ -575,8 +575,12 @@ Field types: `text`, `password` (masked; never included in backups),
 `textarea`, `choice` (with `options`), and `switch` (true/false).
 `label`, `help` and `placeholder` are plain words for regular users.
 Keys start with a letter and use letters, digits, `-` or `_`; at most 20
-fields. Invalid fields are dropped. With no add-on installed, its
-settings are not shown at all.
+fields. Invalid fields are dropped. Settings show only while the
+add-on is installed and enabled. The schema describes settings fields
+only — never core screens or player controls, which stay fixed QML in
+main. Add-on feature UI in main (Translate switch, Word help, Make
+subtitles, downloaded-voice hints) likewise shows only while the
+matching add-on is installed and enabled.
 
 ## Dictionary packs (data only)
 
@@ -615,5 +619,7 @@ binary. Its manifest has `"type": "speech"`, `"hosts": []`, and an
 It prints `{"cues":[{"start":s,"end":s,"text":"..."}]}` (times include the
 offset) on stdout and exits non-zero with a message on stderr on failure.
 Models are chosen and downloaded by the user in the app (tiny/base/small/
-medium) and are never bundled with the plugin or the app. The official
+medium) and are never bundled with the plugin or the app. Make
+subtitles UI shows only while the speech add-on is installed and
+enabled. The official
 plugin lives in its own repository: `langplayer-plugin-whisper`.

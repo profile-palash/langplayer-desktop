@@ -117,6 +117,8 @@ ApplicationWindow {
     }
 
     function toggleTranslate() {
+        if (!Plugins.translationAvailable)
+            return
         appSession.translateEnabled = !appSession.translateEnabled
         playerView.showOsd(appSession.translateEnabled ? qsTr("Translation on") : qsTr("Translation off"))
     }
@@ -212,7 +214,7 @@ ApplicationWindow {
         onLoadSubtitleRequested: subtitleDialog.open()
         onLoadTranslationRequested: translationDialog.open()
         onOpenSubtitlesRequested: openSubtitlesDialog.open()
-        onGenerateSubtitlesRequested: asrDialog.open()
+        onGenerateSubtitlesRequested: if (Plugins.speechAvailable) asrDialog.open()
     }
 
     DropArea {
@@ -313,7 +315,17 @@ ApplicationWindow {
 
     AsrDialog {
         id: asrDialog
+        objectName: "asrDialog"
         session: appSession
+    }
+    // Speech add-on removed/disabled while its dialog is open: the
+    // feature surface goes away with it (#133).
+    Connections {
+        target: Plugins
+        function onChanged() {
+            if (!Plugins.speechAvailable && asrDialog.opened)
+                asrDialog.close()
+        }
     }
 
     // ── Keyboard (mpv-like) ──
@@ -384,7 +396,7 @@ ApplicationWindow {
     Shortcut { sequence: "V"; enabled: window.playerKeys; onActivated: window.toggleSubtitlesVisible() }
     Shortcut {
         sequence: "T"
-        enabled: window.playerKeys
+        enabled: window.playerKeys && Plugins.translationAvailable
         onActivated: window.toggleTranslate()
     }
     Shortcut { sequence: "Z"; enabled: window.playerKeys; onActivated: appSession.adjustSync(-100) }

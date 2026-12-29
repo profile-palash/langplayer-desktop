@@ -40,6 +40,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
   with no LangPlayer update. Settings you already saved move over
   automatically. With no Context AI add-on installed, there are no AI
   settings to fill in.
+- Add-on features now show only while their add-on is installed and
+  switched on: the Translate switch and Translation settings, Word
+  help, Make subtitles, and downloaded-voice hints appear when you
+  install the add-on and disappear when you switch it off or remove
+  it, with no restart. Manual translation subtitle tracks and Load
+  translation file always stay, and built-in voices stay listed under
+  Settings → Dictionary.
 
 ## [0.1.12] - 2026-12-29
 

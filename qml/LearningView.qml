@@ -1711,7 +1711,7 @@ Item {
                     spacing: 12
                     visible: view.shownRows.length > 0
                     Label { text: qsTr("Word"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colWord }
-                    Label { text: qsTr("Subtitle Cue & AI Context"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true }
+                    Label { text: qsTr("Subtitle Cue & Context"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true }
                     Label { text: qsTr("Status"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colStatus }
                     Label { text: qsTr("Matches (R / W)"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colMatches }
                     Label { text: qsTr("Streak"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colStreak }
@@ -2191,6 +2191,10 @@ Item {
                         }
                     }
                     Rectangle {
+                        // Saved Context text is the user's data and stays;
+                        // with none saved and no add-on, no empty AI block.
+                        visible: Plugins.contextAvailable
+                                 || (view.detailRow && (view.detailRow.aiContextDefinition || "").length > 0)
                         Layout.fillWidth: true
                         radius: Theme.radius
                         color: Theme.glass
