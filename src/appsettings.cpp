@@ -672,9 +672,10 @@ QJsonObject AppSettings::exportJson() const
     for (const QString &key : keys) {
         if (key.startsWith(QStringLiteral("speech/")))
             continue;
-        // Bring-your-own Google credentials are secrets for this computer only;
-        // they must never travel inside a backup file.
-        if (key.startsWith(QStringLiteral("google/ownClient")))
+        // Google sign-in state is for this computer only: the refresh token
+        // is a secret, and the email/own-client values must never travel
+        // inside a backup file (#134).
+        if (key.startsWith(QStringLiteral("google/")))
             continue;
         // Add-on settings never travel in a backup: they can hold
         // secrets (password fields), and core does not know which.
@@ -711,7 +712,8 @@ void AppSettings::importJson(const QJsonObject &object)
         // Backups from older versions may carry speech-source settings and API keys; ignore them.
         if (it.key().startsWith(QStringLiteral("speech/")))
             continue;
-        if (it.key().startsWith(QStringLiteral("google/ownClient")))
+        // Older backups may carry Google sign-in state; never import it.
+        if (it.key().startsWith(QStringLiteral("google/")))
             continue;
         if (it.key().startsWith(QStringLiteral("pluginSettings/")))
             continue;

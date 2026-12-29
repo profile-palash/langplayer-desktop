@@ -46,9 +46,8 @@ class AppSettings : public QObject
     Q_PROPERTY(int cacheForwardMiB READ cacheForwardMiB WRITE setCacheForwardMiB NOTIFY cacheForwardMiBChanged)
     Q_PROPERTY(int cacheBackMiB READ cacheBackMiB WRITE setCacheBackMiB NOTIFY cacheBackMiBChanged)
     Q_PROPERTY(QString asrModel READ asrModel WRITE setAsrModel NOTIFY asrModelChanged)
-    Q_PROPERTY(QString googleEmail READ googleEmail WRITE setGoogleEmail NOTIFY googleEmailChanged)
-    Q_PROPERTY(
-        QString googleRefreshToken READ googleRefreshToken WRITE setGoogleRefreshToken NOTIFY googleRefreshTokenChanged)
+    // Google email/refresh token stay C++-only: QML shows sign-in state
+    // through GoogleAuth, never the token itself (#134).
     Q_PROPERTY(QString backupSchedule READ backupSchedule WRITE setBackupSchedule NOTIFY backupScheduleChanged)
     Q_PROPERTY(QString lastBackupAt READ lastBackupAt WRITE setLastBackupAt NOTIFY lastBackupAtChanged)
     Q_PROPERTY(qint64 lastBackupBytes READ lastBackupBytes WRITE setLastBackupBytes NOTIFY lastBackupBytesChanged)

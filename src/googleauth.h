@@ -28,13 +28,16 @@ bool parseClientJson(const QByteArray &json, QString *clientId, QString *clientS
 
 } // namespace GoogleApi
 
-// One Google account for Translation Free channels and Drive backups.
+// Core Google OAuth/token service for the Google backup add-on (#134).
 // Scopes requested together so the user signs in once:
 //   openid, email, https://www.googleapis.com/auth/drive.appdata
 //
-// The OAuth client is LangPlayer's own Desktop client. Its ID is built into googleauth.cpp;
-// its secret lives on the LangPlayer server, never in the app.
-// Neither is a setting, and neither is written to the settings file.
+// Palash's decision: the client secret stays compiled into the core binary
+// from the Actions secret, so the backup plugin can use sign-in without
+// ever receiving the secret. Core does sign-in, code exchange and refresh,
+// keeps the refresh token in core storage, and hands the plugin only a
+// short-lived access token. The secret is never in a plugin repo/package,
+// add-on settings, logs, screenshots or backup archives.
 class GoogleAuth : public QObject
 {
     Q_OBJECT

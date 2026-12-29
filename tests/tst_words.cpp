@@ -324,10 +324,25 @@ private slots:
         QVERIFY(!auth.signedIn());
         QVERIFY(AppSettings::instance()->googleRefreshToken().isEmpty());
 
-        // Own credentials must never travel inside a backup export.
+        // Google sign-in state must never travel inside a backup export:
+        // not the own-client secret, not the refresh token, not the email.
+        AppSettings::instance()->setGoogleEmail(QStringLiteral("user@example.com"));
+        AppSettings::instance()->setGoogleRefreshToken(QStringLiteral("refresh-token"));
         const QJsonObject exported = AppSettings::instance()->exportJson();
         QVERIFY(!exported.contains(QStringLiteral("google/ownClientId")));
         QVERIFY(!exported.contains(QStringLiteral("google/ownClientSecret")));
+        QVERIFY(!exported.contains(QStringLiteral("google/email")));
+        QVERIFY(!exported.contains(QStringLiteral("google/refreshToken")));
+        // And an older backup carrying them must not import them.
+        AppSettings::instance()->setGoogleEmail({});
+        AppSettings::instance()->setGoogleRefreshToken({});
+        AppSettings::instance()->importJson(
+            QJsonObject{{QStringLiteral("google/email"), QStringLiteral("x@y.z")},
+                        {QStringLiteral("google/refreshToken"), QStringLiteral("tok")},
+                        {QStringLiteral("google/ownClientSecret"), QStringLiteral("s")}});
+        QVERIFY(AppSettings::instance()->googleEmail().isEmpty());
+        QVERIFY(AppSettings::instance()->googleRefreshToken().isEmpty());
+        QCOMPARE(AppSettings::instance()->googleOwnClientSecret(), QStringLiteral("own-secret"));
 
         auth.clearOwnClient();
         QVERIFY(!auth.usingOwnClient());
