@@ -19,6 +19,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Fit, Fill and Original, with just its icon changing — no menu.
 - Practice now shows the same small copyright line at the bottom centre
   as the home screen and player.
+- In Cinema mode, the three top-bar groups (title, Play/Practice, and
+  the right-hand controls) each sit on their own rounded, slightly
+  transparent background, so they stay readable over bright video.
+  Fullscreen still has no top bar.
+- Touchpad swipe and mouse drag now go the other way: left for the
+  next subtitle, right for the previous one.
 
 ## [0.1.12] - 2026-12-29
 

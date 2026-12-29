@@ -4,6 +4,7 @@
 #include "session.h"
 #include "wordstore.h"
 
+#include <QColor>
 #include <QFile>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -216,20 +217,41 @@ private slots:
         QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, centre);
         QTRY_COMPARE(player->property("paused").toBool(), pausedBefore);
 
-        // Mouse drag right goes to the next subtitle, drag left back.
-        QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, centre);
-        for (int i = 1; i <= 6; ++i) {
-            QTest::mouseMove(m_window, centre + QPoint(i * 20, 0));
-            QTest::qWait(30);
-        }
-        QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, centre + QPoint(120, 0));
-        QTRY_COMPARE(m_session->activeIndex(), 1);
+        // One shared DragHandler serves mouse drag and touchpad swipe
+        // (#129): left goes to the next subtitle, right to the previous.
+        QObject *dragHandler = m_window->findChild<QObject *>(QStringLiteral("subtitleDragHandler"));
+        QVERIFY(dragHandler);
+        QVERIFY(dragHandler->property("acceptedDevices").toInt() != 0);
         QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, centre);
         for (int i = 1; i <= 6; ++i) {
             QTest::mouseMove(m_window, centre - QPoint(i * 20, 0));
             QTest::qWait(30);
         }
         QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, centre - QPoint(120, 0));
+        QTRY_COMPARE(m_session->activeIndex(), 1);
+        QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, centre);
+        for (int i = 1; i <= 6; ++i) {
+            QTest::mouseMove(m_window, centre + QPoint(i * 20, 0));
+            QTest::qWait(30);
+        }
+        QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, centre + QPoint(120, 0));
+        QTRY_COMPARE(m_session->activeIndex(), 0);
+
+        // Touch swipe uses the same handler and direction.
+        QPointingDevice *touch = QTest::createTouchDevice();
+        QTest::touchEvent(m_window, touch).press(0, centre, m_window).commit();
+        for (int i = 1; i <= 6; ++i) {
+            QTest::touchEvent(m_window, touch).move(0, centre - QPoint(i * 20, 0), m_window).commit();
+            QTest::qWait(30);
+        }
+        QTest::touchEvent(m_window, touch).release(0, centre - QPoint(120, 0), m_window).commit();
+        QTRY_COMPARE(m_session->activeIndex(), 1);
+        QTest::touchEvent(m_window, touch).press(0, centre, m_window).commit();
+        for (int i = 1; i <= 6; ++i) {
+            QTest::touchEvent(m_window, touch).move(0, centre + QPoint(i * 20, 0), m_window).commit();
+            QTest::qWait(30);
+        }
+        QTest::touchEvent(m_window, touch).release(0, centre + QPoint(120, 0), m_window).commit();
         QTRY_COMPARE(m_session->activeIndex(), 0);
 
         // Mouse right click does not repeat the subtitle.
@@ -377,6 +399,51 @@ private slots:
         QCOMPARE(AppSettings::instance()->videoFit(), QStringLiteral("unscaled"));
         QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
         QCOMPARE(AppSettings::instance()->videoFit(), QStringLiteral("fit"));
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    void cinemaTopBarPills()
+    {
+        if (!m_session->hasMedia()) {
+            CueList cues;
+            cues << Cue{1, 1000, 2500, "Hello there"};
+            m_session->setCuesForTesting(cues);
+        }
+        QVERIFY(m_session->hasMedia());
+        m_window->setProperty("learningOpen", false);
+        m_window->resize(1280, 800);
+
+        AppSettings::instance()->setLayout(QStringLiteral("cinema"));
+        QVERIFY(!m_window->grabWindow().isNull());
+        QQuickItem *left = m_window->findChild<QQuickItem *>(QStringLiteral("cinemaLeftPill"));
+        QQuickItem *centre = m_window->findChild<QQuickItem *>(QStringLiteral("cinemaCentrePill"));
+        QQuickItem *right = m_window->findChild<QQuickItem *>(QStringLiteral("cinemaRightPill"));
+        QVERIFY(left && centre && right);
+        for (QQuickItem *pill : {left, centre, right}) {
+            QVERIFY(pill->isVisible());
+            QVERIFY(pill->width() > 0);
+            const QColor color = pill->property("color").value<QColor>();
+            QVERIFY2(color.alphaF() > 0.4 && color.alphaF() < 0.85, qPrintable(color.name(QColor::HexArgb)));
+        }
+        const auto sceneRect = [](QQuickItem *item) {
+            return QRectF(item->mapToScene(QPointF(0, 0)), QSizeF(item->width(), item->height()));
+        };
+        QVERIFY(sceneRect(left).right() < sceneRect(centre).left());
+        QVERIFY(sceneRect(centre).right() < sceneRect(right).left());
+
+        // Smaller Cinema window: the three groups still do not overlap.
+        m_window->resize(760, 520);
+        QVERIFY(!m_window->grabWindow().isNull());
+        QVERIFY(sceneRect(left).right() < sceneRect(centre).left());
+        QVERIFY(sceneRect(centre).right() < sceneRect(right).left());
+        m_window->resize(1280, 800);
+
+        // Clean keeps the normal header: no left/right pill backgrounds.
+        AppSettings::instance()->setLayout(QStringLiteral("clean"));
+        QVERIFY(!m_window->grabWindow().isNull());
+        QCOMPARE(left->property("color").value<QColor>().alpha(), 0);
+        QCOMPARE(right->property("color").value<QColor>().alpha(), 0);
+        QVERIFY(centre->property("color").value<QColor>().alphaF() < 0.2);
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 

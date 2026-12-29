@@ -52,11 +52,10 @@ Fullscreen (<kbd>F</kbd>, or pinch out on the touchpad) always uses the Cinema l
 
 **Touchpad gestures** on the video are on by default; turn them off in
 Settings → Video. Tap pauses or resumes. Two-finger tap repeats the
-subtitle. Swipe left or right goes to the previous or next subtitle. Double
+subtitle. Swipe left goes to the next subtitle and swipe right to the previous. Double
 tap toggles fullscreen. Two-finger scroll up or down changes volume, and
 left or right moves 5 seconds. Pinch out for fullscreen and pinch in to
-leave it. With the mouse, drag left or right for the previous or next
-subtitle; click pauses or resumes and double click toggles fullscreen.
+leave it. With the mouse, drag left for the next subtitle or right for the previous; click pauses or resumes and double click toggles fullscreen.
 
 **Under the video**, in Clean and Study:
 

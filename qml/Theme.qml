@@ -40,6 +40,10 @@ QtObject {
     // panels alike, stronger when selected or hovered. No borders needed.
     readonly property color glass: dark ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(0, 0, 0, 0.06)
     readonly property color glassStrong: dark ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(0, 0, 0, 0.13)
+    // Cinema top-bar groups float over the picture: a stronger translucent
+    // pill behind the normal theme text, light in light mode and dark in
+    // dark mode, so the groups stay readable over bright/busy video.
+    readonly property color cinemaPill: dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(1, 1, 1, 0.72)
     // Eye-catching translation colour, readable on light and dark backgrounds.
     readonly property color translation: dark ? "#ffb74d" : "#b34700"
     readonly property color translationOverlay: "#ffcc66"

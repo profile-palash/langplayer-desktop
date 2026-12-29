@@ -130,11 +130,11 @@ top of **All settings**.
 ## Touchpad gestures do something I did not expect
 
 Touchpad gestures on the video are on by default: tap pauses or resumes,
-two-finger tap repeats the subtitle, swipe left/right goes to the
-previous/next subtitle, two-finger scroll changes volume and moves
+two-finger tap repeats the subtitle, swipe left goes to the next
+subtitle and swipe right to the previous, two-finger scroll changes volume and moves
 5 seconds, and pinch or double tap enters or leaves fullscreen. Turn them
 off in Settings → Video → **Touchpad gestures on the video**. With the
-mouse, drag left or right for the previous or next subtitle; click pauses
+mouse, drag left for the next subtitle or right for the previous; click pauses
 or resumes and double click toggles fullscreen.
 
 ## Keyboard shortcuts don't work

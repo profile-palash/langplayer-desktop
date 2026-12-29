@@ -37,7 +37,7 @@ Popup {
             [qsTr("Tap"), qsTr("Play / pause")],
             [qsTr("Double tap"), qsTr("Fullscreen / exit")],
             [qsTr("Two-finger tap"), qsTr("Repeat subtitle")],
-            [qsTr("Swipe / mouse drag ← / →"), qsTr("Previous / next subtitle")],
+            [qsTr("Swipe / mouse drag ← / →"), qsTr("Next / previous subtitle")],
             [qsTr("Scroll ↑ / ↓"), qsTr("Volume up / down")],
             [qsTr("Scroll ← / →"), qsTr("Back / forward 5 s")],
             [qsTr("Pinch out / in"), qsTr("Fullscreen / exit")]
