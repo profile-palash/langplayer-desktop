@@ -65,6 +65,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.13" date="2026-12-30">
+      <description>
+        <p>Translation, Word help, backup and Practice games are now add-ons that show only while installed; Cinema top-bar groups stay readable over bright video, history playback keeps player shortcuts, and swipe or drag left goes to the next subtitle.</p>
+      </description>
+    </release>
     <release version="0.1.12" date="2026-12-29">
       <description>
         <p>YouTube subtitle loading now stays visible until the track arrives or fails, direct auto-generated languages load directly, and dead auto-translated entries that never load are hidden from subtitle and translation menus.</p>
