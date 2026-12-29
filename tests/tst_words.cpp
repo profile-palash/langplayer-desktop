@@ -274,79 +274,34 @@ private slots:
         QVERIFY(!auth.busy());
     }
 
-    void googleClientJsonParsing()
+    void googleSecretsNeverInBackup()
     {
-        QString id;
-        QString secret;
-        QString error;
-        const QByteArray good = QByteArrayLiteral(
-            "{\"installed\":{\"client_id\":\"123-abc.apps.googleusercontent.com\","
-            "\"client_secret\":\"s3cr3t\",\"auth_uri\":\"https://accounts.google.com/o/oauth2/auth\"}}");
-        QVERIFY(GoogleApi::parseClientJson(good, &id, &secret, &error));
-        QCOMPARE(id, QStringLiteral("123-abc.apps.googleusercontent.com"));
-        QCOMPARE(secret, QStringLiteral("s3cr3t"));
-        QVERIFY(error.isEmpty());
-
-        QVERIFY(!GoogleApi::parseClientJson(QByteArrayLiteral("not json"), &id, &secret, &error));
-        QVERIFY(!error.isEmpty());
-        QVERIFY(!GoogleApi::parseClientJson(
-            QByteArrayLiteral("{\"web\":{\"client_id\":\"1.apps.googleusercontent.com\",\"client_secret\":\"x\"}}"),
-            &id, &secret, &error));
-        QVERIFY(error.contains(QStringLiteral("Desktop app")));
-        QVERIFY(!GoogleApi::parseClientJson(QByteArrayLiteral("{\"installed\":{\"client_id\":\"nope\"}}"), &id, &secret,
-                                            &error));
-    }
-
-    void googleOwnClientPrecedence()
-    {
-        GoogleAuth auth(nullptr);
-        auth.clearOwnClient();
-        auth.signOut();
-        const QString compiledId = auth.clientId();
-        QVERIFY(!compiledId.isEmpty());
-
-        QVERIFY(!auth.setOwnClient(QStringLiteral("bad-id"), QStringLiteral("secret")));
-        QVERIFY(!auth.usingOwnClient());
-
-        // Pretend to be signed in under the previous client.
-        AppSettings::instance()->setGoogleEmail(QStringLiteral("user@example.com"));
-        AppSettings::instance()->setGoogleRefreshToken(QStringLiteral("refresh-token"));
-        auth.reload();
-        QVERIFY(auth.signedIn());
-
-        QVERIFY(auth.setOwnClient(QStringLiteral("123-abc.apps.googleusercontent.com"), QStringLiteral("own-secret")));
-        QVERIFY(auth.usingOwnClient());
-        QVERIFY(auth.configured());
-        QCOMPARE(auth.clientId(), QStringLiteral("123-abc.apps.googleusercontent.com"));
-        QCOMPARE(auth.clientSecret(), QStringLiteral("own-secret"));
-        // Changing client ends the old sign-in: its refresh token belongs to
-        // the previous client.
-        QVERIFY(!auth.signedIn());
-        QVERIFY(AppSettings::instance()->googleRefreshToken().isEmpty());
-
-        // Google sign-in state must never travel inside a backup export:
-        // not the own-client secret, not the refresh token, not the email.
-        AppSettings::instance()->setGoogleEmail(QStringLiteral("user@example.com"));
-        AppSettings::instance()->setGoogleRefreshToken(QStringLiteral("refresh-token"));
-        const QJsonObject exported = AppSettings::instance()->exportJson();
-        QVERIFY(!exported.contains(QStringLiteral("google/ownClientId")));
-        QVERIFY(!exported.contains(QStringLiteral("google/ownClientSecret")));
-        QVERIFY(!exported.contains(QStringLiteral("google/email")));
-        QVERIFY(!exported.contains(QStringLiteral("google/refreshToken")));
-        // And an older backup carrying them must not import them.
-        AppSettings::instance()->setGoogleEmail({});
-        AppSettings::instance()->setGoogleRefreshToken({});
-        AppSettings::instance()->importJson(
-            QJsonObject{{QStringLiteral("google/email"), QStringLiteral("x@y.z")},
-                        {QStringLiteral("google/refreshToken"), QStringLiteral("tok")},
-                        {QStringLiteral("google/ownClientSecret"), QStringLiteral("s")}});
-        QVERIFY(AppSettings::instance()->googleEmail().isEmpty());
-        QVERIFY(AppSettings::instance()->googleRefreshToken().isEmpty());
-        QCOMPARE(AppSettings::instance()->googleOwnClientSecret(), QStringLiteral("own-secret"));
-
-        auth.clearOwnClient();
-        QVERIFY(!auth.usingOwnClient());
-        QCOMPARE(auth.clientId(), compiledId);
+        // #134: one Google path, secret compiled in core. Sign-in state,
+        // add-on settings and per-add-on backup state must never travel
+        // inside a backup export, and older backups carrying them must
+        // not import them.
+        AppSettings *settings = AppSettings::instance();
+        settings->setGoogleEmail(QStringLiteral("user@example.com"));
+        settings->setGoogleRefreshToken(QStringLiteral("refresh-token"));
+        settings->setBackupState(QStringLiteral("org.langplayer.backup.google"), QStringLiteral("lastAt"),
+                                 QStringLiteral("2026-12-30T00:00:00Z"));
+        const QJsonObject exported = settings->exportJson();
+        for (auto it = exported.begin(); it != exported.end(); ++it) {
+            QVERIFY2(!it.key().startsWith(QStringLiteral("google/")), qPrintable(it.key()));
+            QVERIFY2(!it.key().startsWith(QStringLiteral("pluginSettings/")), qPrintable(it.key()));
+            QVERIFY2(!it.key().startsWith(QStringLiteral("backupState/")), qPrintable(it.key()));
+            QVERIFY2(!it.key().startsWith(QStringLiteral("backup/")), qPrintable(it.key()));
+        }
+        settings->setGoogleEmail({});
+        settings->setGoogleRefreshToken({});
+        settings->importJson(QJsonObject{{QStringLiteral("google/email"), QStringLiteral("x@y.z")},
+                                         {QStringLiteral("google/refreshToken"), QStringLiteral("tok")},
+                                         {QStringLiteral("google/ownClientSecret"), QStringLiteral("s")},
+                                         {QStringLiteral("backupState/x/lastAt"), QStringLiteral("t")}});
+        QVERIFY(settings->googleEmail().isEmpty());
+        QVERIFY(settings->googleRefreshToken().isEmpty());
+        QCOMPARE(settings->backupState(QStringLiteral("org.langplayer.backup.google"), QStringLiteral("lastAt")),
+                 QStringLiteral("2026-12-30T00:00:00Z"));
     }
 
     void archiveRoundTrip()

@@ -2,7 +2,8 @@
 
 A source plugin teaches LangPlayer to open links from one website, a voice
 plugin speaks words in one or more languages, and a translate plugin
-translates a word or a subtitle line. LangPlayer core stays stable; when a
+translates a word or a subtitle line, and a backup plugin stores
+backups (Local, Google, or another cloud). LangPlayer core stays stable; when a
 site, a voice, or a translation provider changes, only its plugin needs an
 update — users install/update the plugin without waiting for a LangPlayer
 release. This guide covers source plugins first, then voice and translate
@@ -196,7 +197,8 @@ my-plugin/
   domain — list both if you want both). Voice, translate and speech add-ons
   use `"hosts": []`.
 - `type`: omit it (or use `"source"`) for a source plugin, `"voice"` for a
-  voice add-on, `"translate"` for a translate add-on, `"speech"` for the
+  voice add-on, `"translate"` for a translate add-on, `"context"` for a
+  Context AI add-on, `"backup"` for a backup add-on, `"speech"` for the
   speech add-on.
 - `languages`: voice and translate add-ons — for a voice, the language codes
   it can speak, e.g. `["en", "es"]`; for a translator, the codes it can
@@ -581,6 +583,49 @@ only — never core screens or player controls, which stay fixed QML in
 main. Add-on feature UI in main (Translate switch, Word help, Make
 subtitles, downloaded-voice hints) likewise shows only while the
 matching add-on is installed and enabled.
+
+## Backup add-ons
+
+A backup add-on only stores/retrieves the backup archive LangPlayer
+makes; it never sees the word database directly and never decides
+what is inside. Core makes/restores the archive safely, runs the
+schedule, renders simple settings fields, and shows the Backup page
+only while a backup add-on is installed and enabled. Official
+add-ons: Local backup (folder on this computer, keeps the latest 5
+by default, Export/Import to a file) and Google backup (hidden Drive
+app folder). Community cloud backup add-ons use the same open entry:
+registry kind `plugin`, type `backup`, listed under **Backup**.
+
+Manifest: `"type": "backup"`, `"hosts": []`. Optional `"auth":
+"google"` (core hands a short-lived Google access token per request;
+the client secret stays compiled in core and the add-on must never
+log or store the token) and `"fileExport": true` (the add-on can
+export/import a chosen file, like Local backup).
+
+Requests (one JSON on stdin, one JSON answer on stdout; generic
+`settings` ride along):
+
+```json
+{ "action": "backup", "archivePath": "...", "name": "langplayer-backup-20261230T000000Z.tar", "settings": {} }
+{ "ok": true, "id": "...", "name": "langplayer-backup-20261230T000000Z.tar", "size": 123 }
+{ "action": "list", "settings": {} }
+{ "ok": true, "backups": [{ "id": "...", "name": "...", "size": 123, "when": "2026-12-30T00:00:00Z" }] }
+{ "action": "download", "id": "...", "archivePath": "...", "settings": {} }
+{ "ok": true }
+{ "action": "delete", "id": "...", "settings": {} }
+{ "action": "export", "archivePath": "...", "path": "/chosen/file.tar", "settings": {} }
+{ "action": "import", "path": "/chosen/file.tar", "archivePath": "...", "settings": {} }
+{ "action": "status", "settings": {} }
+{ "ok": true, "label": "..." }
+```
+
+List newest first; core shows the latest 200. Failures are
+`{ "ok": false, "error": "...", "message": "plain words" }`. A Google
+add-on answering `error: "unauthorized"` gets one retry with a
+force-refreshed token. Only ever delete your own
+`langplayer-backup-<stamp>.tar` backups, and only after the new
+backup is safely stored and listed. Password settings are masked,
+stored per add-on on this computer, and never in a backup archive.
 
 ## Dictionary packs (data only)
 

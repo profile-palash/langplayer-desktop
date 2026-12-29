@@ -13,7 +13,8 @@ Dialog {
     signal shortcutsRequested()
     signal signInRequested(string purpose, string key)
 
-    function askRestore(id, name) {
+    function askRestore(pluginId, id, name) {
+        confirmRestore.pluginId = pluginId
         confirmRestore.fileId = id
         confirmRestore.fileName = name
         confirmRestore.open()
@@ -86,6 +87,7 @@ Dialog {
         page.id !== "translation" || Plugins.translationAvailable)
         .filter(page => page.id !== "asr" || Plugins.speechAvailable)
         .filter(page => page.id !== "context" || Plugins.contextAvailable)
+        .filter(page => page.id !== "backup" || Plugins.backupAvailable)
     // Translation and Word help pages exist only with their add-on;
     // they show the ready add-on, never a dead provider picker.
     readonly property var translationAddons: Plugins.plugins.filter(pl => pl.type === "translate")
@@ -824,48 +826,29 @@ Dialog {
 
     component BackupPage: PageColumn {
         required property var host
-        SectionTitle { text: qsTr("Google account") }
         Hint {
-            visible: !GoogleAuth.configured
-            text: qsTr("Google Drive backup is not available in this build. Use Export to file / Import from file below.")
+            text: qsTr("Backup comes from an add-on, so it can be fixed or updated without a LangPlayer update. LangPlayer makes the backup file; the add-on stores it. Sign-in secrets never go into a backup file.")
         }
-        Hint {
-            visible: GoogleAuth.configured
-            text: qsTr("Google sign-in is only used for backups to Google Drive. Translation and the other features work without it. When you sign in, words from your Drive backups are merged with the words saved on this computer, so nothing is lost.")
-        }
-        Label {
-            text: GoogleAuth.signedIn ? qsTr("Signed in as %1").arg(GoogleAuth.email) : qsTr("Not signed in")
-            color: GoogleAuth.signedIn ? Theme.green : Theme.muted
-        }
-        Hint {
-            visible: GoogleAuth.error.length > 0
-            text: GoogleAuth.error
-            color: Theme.red
-        }
-        RowLayout {
-            Button {
-                text: qsTr("Sign in")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                visible: GoogleAuth.configured && !GoogleAuth.signedIn
-                onClicked: host.signInRequested("account", "")
+        // Schedule: core trigger, chosen installed backup add-on.
+        SectionTitle { text: qsTr("Automatic backup") }
+        Label { text: qsTr("Back up with"); color: Theme.muted }
+        PlainComboBox {
+            id: backupPluginBox
+            focusPolicy: Qt.NoFocus
+            Layout.fillWidth: true
+            model: BackupService.sections
+            textRole: "name"
+            valueRole: "id"
+            function sync() { currentIndex = Math.max(0, indexOfValue(Settings.backupPluginId)) }
+            Component.onCompleted: sync()
+            onActivated: Settings.backupPluginId = currentValue
+            Connections {
+                target: Settings
+                function onBackupPluginIdChanged() { backupPluginBox.sync() }
             }
-            Button {
-                text: qsTr("Sign out")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                visible: GoogleAuth.signedIn
-                onClicked: GoogleAuth.signOut()
-            }
-        }
-
-        SectionTitle { text: qsTr("Google Drive backup") }
-        Hint {
-            text: qsTr("Off, every hour, twice a day, daily or weekly. Archives go to the hidden Drive app folder and include saved words, settings and the prompt template. Only the latest backup is kept; older LangPlayer backups are deleted after each successful backup.")
         }
         PlainComboBox {
             id: scheduleBox
-            enabled: GoogleAuth.configured
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
             readonly property var schedules: [
@@ -879,22 +862,12 @@ Dialog {
             textRole: "label"
             function sync() { currentIndex = Math.max(0, schedules.findIndex(s => s.key === Settings.backupSchedule)) }
             Component.onCompleted: sync()
-            onActivated: index => {
-                const key = schedules[index].key
-                if (key !== "off" && !GoogleAuth.signedIn) {
-                    sync()
-                    host.signInRequested("backup-schedule", key)
-                    return
-                }
-                Settings.backupSchedule = key
-            }
+            onActivated: index => Settings.backupSchedule = schedules[index].key
             Connections {
                 target: Settings
                 function onBackupScheduleChanged() { scheduleBox.sync() }
             }
         }
-        Hint { text: qsTr("Last backup: %1 · %2").arg(BackupService.lastBackupLabel).arg(BackupService.sizeLabel) }
-        Hint { text: qsTr("Next run: %1").arg(BackupService.nextRunLabel) }
         Hint {
             visible: BackupService.status.length > 0
             text: BackupService.status
@@ -904,82 +877,152 @@ Dialog {
             text: BackupService.error
             color: Theme.red
         }
-        RowLayout {
-            Button {
-                text: qsTr("Back up now")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                enabled: GoogleAuth.configured && !BackupService.busy
-                onClicked: {
-                    if (!GoogleAuth.signedIn)
-                        host.signInRequested("backup", "")
-                    else
-                        BackupService.backupNow()
+        // One section per installed+enabled backup add-on. Removing or
+        // switching off the add-on removes its section (and the whole
+        // Backup page when none remain).
+        Repeater {
+            model: BackupService.sections
+            delegate: ColumnLayout {
+                id: backupSection
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 8
+                SectionTitle { text: backupSection.modelData.name + " " + backupSection.modelData.version }
+                // Google sign-in is core, shown only with the Google
+                // backup add-on installed. The add-on never sees the
+                // secret, only a short-lived access token.
+                ColumnLayout {
+                    visible: backupSection.modelData.auth === "google"
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Hint {
+                        visible: !GoogleAuth.configured
+                        text: qsTr("Google backup is not available in this build. Local backup still works.")
+                    }
+                    Hint {
+                        visible: GoogleAuth.configured
+                        text: qsTr("Google sign-in is only used for Google backup. When you sign in, words from your Google backups are merged with the words saved on this computer, so nothing is lost.")
+                    }
+                    Label {
+                        text: GoogleAuth.signedIn ? qsTr("Signed in as %1").arg(GoogleAuth.email) : qsTr("Not signed in")
+                        color: GoogleAuth.signedIn ? Theme.green : Theme.muted
+                    }
+                    Hint {
+                        visible: GoogleAuth.error.length > 0
+                        text: GoogleAuth.error
+                        color: Theme.red
+                    }
+                    RowLayout {
+                        Button {
+                            text: qsTr("Sign in")
+                            flat: true
+                            focusPolicy: Qt.NoFocus
+                            visible: GoogleAuth.configured && !GoogleAuth.signedIn
+                            onClicked: host.signInRequested("account", "")
+                        }
+                        Button {
+                            text: qsTr("Sign out")
+                            flat: true
+                            focusPolicy: Qt.NoFocus
+                            visible: GoogleAuth.signedIn
+                            onClicked: GoogleAuth.signOut()
+                        }
+                    }
                 }
-            }
-            Button {
-                text: qsTr("Refresh list")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                enabled: GoogleAuth.configured && !BackupService.busy
-                onClicked: BackupService.refreshArchives()
-            }
-        }
-        SectionTitle { text: qsTr("Local backup file") }
-        Hint {
-            text: qsTr("Export saves your saved words, settings and prompt template to a file on this computer. Import adds the words from such a file to the words saved here, keeping both.")
-        }
-        RowLayout {
-            Button {
-                text: qsTr("Export to file…")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                enabled: !BackupService.busy
-                onClicked: exportDialog.open()
-            }
-            Button {
-                text: qsTr("Import from file…")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                enabled: !BackupService.busy
-                onClicked: importDialog.open()
+                AddonSettings {
+                    Layout.fillWidth: true
+                    plugin: Plugins.plugins.find(pl => pl.id === backupSection.modelData.id) || null
+                }
+                Hint { text: qsTr("Last backup: %1 · %2").arg(backupSection.modelData.lastLabel).arg(backupSection.modelData.sizeLabel) }
+                Hint {
+                    visible: Settings.backupPluginId === backupSection.modelData.id && Settings.backupSchedule !== "off"
+                    text: qsTr("Next run: %1").arg(backupSection.modelData.nextLabel)
+                }
+                RowLayout {
+                    Button {
+                        text: qsTr("Back up now")
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        enabled: !BackupService.busy
+                                 && (backupSection.modelData.auth !== "google" || GoogleAuth.configured)
+                        onClicked: {
+                            if (backupSection.modelData.auth === "google" && !GoogleAuth.signedIn)
+                                host.signInRequested("backup", backupSection.modelData.id)
+                            else
+                                BackupService.backupNow(backupSection.modelData.id)
+                        }
+                    }
+                    Button {
+                        text: qsTr("Refresh list")
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        enabled: !BackupService.busy
+                        onClicked: BackupService.refreshArchives(backupSection.modelData.id)
+                    }
+                }
+                // Export/Import belong to the Local backup add-on.
+                RowLayout {
+                    visible: backupSection.modelData.fileExport
+                    Button {
+                        text: qsTr("Export to file…")
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        enabled: !BackupService.busy
+                        onClicked: { exportDialog.pluginId = backupSection.modelData.id; exportDialog.open() }
+                    }
+                    Button {
+                        text: qsTr("Import from file…")
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        enabled: !BackupService.busy
+                        onClicked: { importDialog.pluginId = backupSection.modelData.id; importDialog.open() }
+                    }
+                }
+                Repeater {
+                    model: backupSection.modelData.archives
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Label {
+                            Layout.fillWidth: true
+                            text: modelData.name + "  ·  " + modelData.size
+                            elide: Text.ElideMiddle
+                            color: Theme.text
+                        }
+                        Button {
+                            text: qsTr("Restore")
+                            flat: true
+                            focusPolicy: Qt.NoFocus
+                            enabled: !BackupService.busy
+                            onClicked: host.askRestore(backupSection.modelData.id, modelData.id, modelData.name)
+                        }
+                        Button {
+                            text: qsTr("Delete")
+                            flat: true
+                            focusPolicy: Qt.NoFocus
+                            enabled: !BackupService.busy
+                            onClicked: BackupService.deleteArchive(backupSection.modelData.id, modelData.id)
+                        }
+                    }
+                }
             }
         }
         FileDialog {
             id: exportDialog
+            property string pluginId: ""
             title: qsTr("Export backup")
             fileMode: FileDialog.SaveFile
             defaultSuffix: "tar"
             nameFilters: [qsTr("LangPlayer backup (*.tar)")]
-            onAccepted: BackupService.exportToFile(selectedFile)
+            onAccepted: BackupService.exportToFile(pluginId, selectedFile)
         }
         FileDialog {
             id: importDialog
+            property string pluginId: ""
             title: qsTr("Import backup")
             fileMode: FileDialog.OpenFile
             nameFilters: [qsTr("LangPlayer backup (*.tar)"), qsTr("All files (*)")]
-            onAccepted: BackupService.importFromFile(selectedFile)
-        }
-
-        Repeater {
-            model: BackupService.archives
-            delegate: RowLayout {
-                required property var modelData
-                Layout.fillWidth: true
-                Label {
-                    Layout.fillWidth: true
-                    text: modelData.name + "  ·  " + modelData.size
-                    elide: Text.ElideMiddle
-                    color: Theme.text
-                }
-                Button {
-                    text: qsTr("Restore")
-                    flat: true
-                    focusPolicy: Qt.NoFocus
-                    enabled: !BackupService.busy
-                    onClicked: host.askRestore(modelData.id, modelData.name)
-                }
-            }
+            onAccepted: BackupService.importFromFile(pluginId, selectedFile)
         }
     }
 
@@ -1074,6 +1117,7 @@ Dialog {
         id: pluginsPage
         property string query: ""
         function groupOf(e) {
+            if (e.kind === "backup" || e.type === "backup") return qsTr("Backup")
             if (e.kind === "context" || e.type === "context") return qsTr("Context AI")
             if (e.kind === "translate" || e.type === "translate") return qsTr("Translation")
             if (e.kind === "voice" || e.type === "voice") return qsTr("Voices")
@@ -1095,7 +1139,7 @@ Dialog {
         readonly property var otherPlugins: Plugins.plugins.filter(pl =>
             !Plugins.registry.some(e => e.id === pl.id))
         readonly property var groups: {
-            const order = [qsTr("Video sources"), qsTr("Translation"), qsTr("Context AI"), qsTr("Voices"), qsTr("Speech"), qsTr("Dictionaries (offline)")]
+            const order = [qsTr("Video sources"), qsTr("Translation"), qsTr("Context AI"), qsTr("Voices"), qsTr("Speech"), qsTr("Backup"), qsTr("Dictionaries (offline)")]
             const out = []
             for (const g of order) {
                 const items = Plugins.registry.filter(e => groupOf(e) === g && matches(e))
@@ -1287,6 +1331,7 @@ Dialog {
 
     Dialog {
         id: confirmRestore
+        property string pluginId
         property string fileId
         property string fileName
         parent: Overlay.overlay
@@ -1300,6 +1345,6 @@ Dialog {
             wrapMode: Text.Wrap
             text: qsTr("Merge the saved words from %1 with the words saved on this computer? Words on this computer are kept.").arg(confirmRestore.fileName)
         }
-        onAccepted: BackupService.restoreArchive(confirmRestore.fileId)
+        onAccepted: BackupService.restoreArchive(confirmRestore.pluginId, confirmRestore.fileId)
     }
 }

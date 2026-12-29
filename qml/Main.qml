@@ -126,8 +126,8 @@ ApplicationWindow {
     function applySignIn(purpose, key) {
         if (purpose === "backup-schedule" && key.length > 0)
             Settings.backupSchedule = key
-        else if (purpose === "backup")
-            BackupService.backupNow()
+        else if (purpose === "backup" && key.length > 0)
+            BackupService.backupNow(key)
     }
 
     // Popups opened while studying close when playback continues, so Space / A / S / D stay on the

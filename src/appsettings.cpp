@@ -41,6 +41,32 @@ void AppSettings::migrate()
     // and secret; drop both so no secret stays in the settings file.
     m_settings.remove(QStringLiteral("google/clientId"));
     m_settings.remove(QStringLiteral("google/clientSecret"));
+    // #134: bring-your-own Google client is removed; one Google path,
+    // secret compiled in core. A refresh token made under an own client
+    // belongs to that client, so sign out rather than keep a dead token.
+    if (m_settings.contains(QStringLiteral("google/ownClientId")) ||
+        m_settings.contains(QStringLiteral("google/ownClientSecret"))) {
+        m_settings.remove(QStringLiteral("google/ownClientId"));
+        m_settings.remove(QStringLiteral("google/ownClientSecret"));
+        m_settings.remove(QStringLiteral("google/email"));
+        m_settings.remove(QStringLiteral("google/refreshToken"));
+    }
+    // Old single last-backup state belonged to built-in Google backup;
+    // move it under the Google backup add-on id, then drop the old keys.
+    if (m_settings.contains(QStringLiteral("backup/lastAt"))) {
+        const QString googleId = QStringLiteral("org.langplayer.backup.google");
+        if (!m_settings.contains(QStringLiteral("backupState/%1/lastAt").arg(googleId))) {
+            m_settings.setValue(QStringLiteral("backupState/%1/lastAt").arg(googleId),
+                                m_settings.value(QStringLiteral("backup/lastAt")));
+            m_settings.setValue(QStringLiteral("backupState/%1/lastBytes").arg(googleId),
+                                m_settings.value(QStringLiteral("backup/lastBytes")));
+            m_settings.setValue(QStringLiteral("backupState/%1/lastId").arg(googleId),
+                                m_settings.value(QStringLiteral("backup/lastFileId")));
+        }
+        m_settings.remove(QStringLiteral("backup/lastAt"));
+        m_settings.remove(QStringLiteral("backup/lastBytes"));
+        m_settings.remove(QStringLiteral("backup/lastFileId"));
+    }
 
     // Speaking a word uses Qt text-to-speech only. Drop the old speech-source settings
     // (including any API keys stored for them) so they are ignored and do not linger.
@@ -268,24 +294,6 @@ void AppSettings::setGoogleRefreshToken(const QString &v)
     store("google/refreshToken", v, &AppSettings::googleRefreshTokenChanged);
 }
 
-QString AppSettings::googleOwnClientId() const
-{
-    return m_settings.value("google/ownClientId").toString();
-}
-void AppSettings::setGoogleOwnClientId(const QString &v)
-{
-    store("google/ownClientId", v, &AppSettings::googleOwnClientChanged);
-}
-
-QString AppSettings::googleOwnClientSecret() const
-{
-    return m_settings.value("google/ownClientSecret").toString();
-}
-void AppSettings::setGoogleOwnClientSecret(const QString &v)
-{
-    store("google/ownClientSecret", v, &AppSettings::googleOwnClientChanged);
-}
-
 QString AppSettings::backupSchedule() const
 {
     return m_settings.value("backup/schedule", "off").toString();
@@ -295,31 +303,24 @@ void AppSettings::setBackupSchedule(const QString &v)
     store("backup/schedule", v, &AppSettings::backupScheduleChanged);
 }
 
-QString AppSettings::lastBackupAt() const
+QString AppSettings::backupPluginId() const
 {
-    return m_settings.value("backup/lastAt").toString();
+    return m_settings.value("backup/pluginId").toString();
 }
-void AppSettings::setLastBackupAt(const QString &v)
+void AppSettings::setBackupPluginId(const QString &v)
 {
-    store("backup/lastAt", v, &AppSettings::lastBackupAtChanged);
-}
-
-qint64 AppSettings::lastBackupBytes() const
-{
-    return m_settings.value("backup/lastBytes", 0).toLongLong();
-}
-void AppSettings::setLastBackupBytes(qint64 v)
-{
-    store("backup/lastBytes", v, &AppSettings::lastBackupBytesChanged);
+    store("backup/pluginId", v, &AppSettings::backupPluginIdChanged);
 }
 
-QString AppSettings::lastBackupFileId() const
+QString AppSettings::backupState(const QString &pluginId, const QString &field) const
 {
-    return m_settings.value("backup/lastFileId").toString();
+    return m_settings.value(QStringLiteral("backupState/%1/%2").arg(pluginId, field)).toString();
 }
-void AppSettings::setLastBackupFileId(const QString &v)
+void AppSettings::setBackupState(const QString &pluginId, const QString &field, const QString &value)
 {
-    store("backup/lastFileId", v, &AppSettings::lastBackupFileIdChanged);
+    m_settings.setValue(QStringLiteral("backupState/%1/%2").arg(pluginId, field), value);
+    m_settings.sync();
+    emit backupStateChanged();
 }
 
 namespace {
@@ -681,6 +682,8 @@ QJsonObject AppSettings::exportJson() const
         // secrets (password fields), and core does not know which.
         if (key.startsWith(QStringLiteral("pluginSettings/")))
             continue;
+        if (key.startsWith(QStringLiteral("backupState/")) || key.startsWith(QStringLiteral("backup/")))
+            continue;
         // Dead built-in AI/translation settings never travel.
         if (key.startsWith(QStringLiteral("ai/")) || key.startsWith(QStringLiteral("contextAi/")) ||
             key.startsWith(QStringLiteral("translation/")))
@@ -716,6 +719,8 @@ void AppSettings::importJson(const QJsonObject &object)
         if (it.key().startsWith(QStringLiteral("google/")))
             continue;
         if (it.key().startsWith(QStringLiteral("pluginSettings/")))
+            continue;
+        if (it.key().startsWith(QStringLiteral("backupState/")) || it.key().startsWith(QStringLiteral("backup/")))
             continue;
         if (it.key() == QStringLiteral("watchHistory"))
             continue;
@@ -767,8 +772,7 @@ void AppSettings::importJson(const QJsonObject &object)
     emit googleEmailChanged();
     emit googleRefreshTokenChanged();
     emit backupScheduleChanged();
-    emit lastBackupAtChanged();
-    emit lastBackupBytesChanged();
-    emit lastBackupFileIdChanged();
+    emit backupPluginIdChanged();
+    emit backupStateChanged();
     emit recentChanged();
 }

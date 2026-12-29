@@ -42,6 +42,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
   with no LangPlayer update. Settings you already saved move over
   automatically. With no Context AI add-on installed, there are no AI
   settings to fill in.
+- Backup is now an add-on too: install Local backup for backups on
+  this computer (keeps the latest 5 by default, and Export/Import to
+  a file), or Google backup for your Google Drive, in
+  Settings → Add-ons → Backup. Other cloud backup add-ons can use the
+  same open entry later. The Backup settings page shows only while a
+  backup add-on is installed and switched on. Google sign-in stays in
+  LangPlayer and the Google backup add-on never sees your sign-in
+  secret; existing Google backups stay visible. The old
+  bring-your-own Google client option is removed.
 - Add-on features now show only while their add-on is installed and
   switched on: the Translate switch and Translation settings, Word
   help, Make subtitles, and downloaded-voice hints appear when you

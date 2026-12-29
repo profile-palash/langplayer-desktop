@@ -106,7 +106,7 @@ talks to the internet when you ask it to: to play a link, to translate with an o
 translation add-on you installed (the text of the subtitle line goes to that add-on's
 service), to look up a word (the word goes to Wiktionary
 or dictionaryapi.dev, unless you turn on **Use offline dictionary only**), to download add-ons
-you choose, and to back up to your own Google Drive if you sign in for that. Translations are
+you choose, and to back up with a backup add-on you installed (Local backup on this computer, or Google backup to your own Google Drive if you sign in for that). Translations are
 cached on your computer. Add-on settings, including any key you give an
 add-on, are stored in the app's settings file, in plain text, on your
 computer only, shown hidden, and never included in backups.

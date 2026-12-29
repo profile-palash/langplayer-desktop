@@ -1,12 +1,15 @@
 #pragma once
 
 #include <QDateTime>
+#include <QJsonObject>
+#include <QMap>
 #include <QObject>
 #include <QString>
-#include <QStringList>
 #include <QtQml/qqmlregistration.h>
 #include <QUrl>
 #include <QVariantList>
+
+#include <functional>
 
 class QJSEngine;
 class QQmlEngine;
@@ -19,9 +22,15 @@ QDateTime nextRunUtc(const QString &lastIso, const QString &schedule, const QDat
 
 } // namespace BackupSchedule
 
-// WhatsApp-style Drive backup: Off, hourly, twice a day, daily, weekly.
-// The archive is a tar of a SQLite snapshot (VACUUM INTO), settings,
-// uploaded to the hidden Drive appDataFolder of the shared Google sign-in.
+// Backup add-ons (#134): core keeps the stable data work — making the
+// archive, restoring/merging it safely, the schedule trigger, generic
+// add-on settings and installed-only UI. A backup add-on (type
+// "backup") only stores/retrieves the archive: Local backup, Google
+// backup, and community cloud add-ons later use the same contract.
+// The Google client secret stays compiled in core; core OAuth hands
+// the Google add-on a short-lived access token per request, never
+// the secret or refresh token. No backup add-on installed/enabled
+// means no Backup page or controls at all.
 class BackupService : public QObject
 {
     Q_OBJECT
@@ -30,13 +39,12 @@ class BackupService : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
-    Q_PROPERTY(QString lastBackupLabel READ lastBackupLabel NOTIFY changed)
-    Q_PROPERTY(QString nextRunLabel READ nextRunLabel NOTIFY changed)
-    Q_PROPERTY(QString sizeLabel READ sizeLabel NOTIFY changed)
-    Q_PROPERTY(QVariantList archives READ archives NOTIFY changed)
+    // One section per installed+enabled backup add-on, for the fixed
+    // core Backup page: id, name, version, auth, fileExport,
+    // lastLabel, sizeLabel, nextLabel, archives (latest 200).
+    Q_PROPERTY(QVariantList sections READ sections NOTIFY changed)
 
 public:
-    // No default parent: QML must use create() below, so QML and C++ share one instance.
     explicit BackupService(QObject *parent);
 
     static BackupService *instance();
@@ -45,20 +53,17 @@ public:
     bool busy() const { return m_busy; }
     QString status() const { return m_status; }
     QString error() const { return m_error; }
-    QString lastBackupLabel() const;
-    QString nextRunLabel() const;
-    QString sizeLabel() const;
-    QVariantList archives() const { return m_archives; }
+    QVariantList sections() const;
 
     Q_INVOKABLE void checkSchedule();
-    Q_INVOKABLE void backupNow();
-    Q_INVOKABLE void refreshArchives();
-    Q_INVOKABLE void restoreArchive(const QString &fileId);
-    // Local backup file (same tar format as Drive backups).
-    Q_INVOKABLE bool exportToFile(const QUrl &file);
-    Q_INVOKABLE bool importFromFile(const QUrl &file);
-    // Downloads every LangPlayer backup in Drive and merges its words into this computer.
-    Q_INVOKABLE void mergeDriveBackups();
+    Q_INVOKABLE void backupNow(const QString &pluginId);
+    Q_INVOKABLE void refreshArchives(const QString &pluginId);
+    Q_INVOKABLE void restoreArchive(const QString &pluginId, const QString &archiveId);
+    Q_INVOKABLE void deleteArchive(const QString &pluginId, const QString &archiveId);
+    // Export/Import are the Local backup add-on's job (installed-only):
+    // core builds/applies the archive, the add-on copies the file.
+    Q_INVOKABLE void exportToFile(const QString &pluginId, const QUrl &file);
+    Q_INVOKABLE void importFromFile(const QString &pluginId, const QUrl &file);
 
 signals:
     void changed();
@@ -69,20 +74,21 @@ private:
     void setError(const QString &text);
     bool buildArchive(const QString &path, QString *error);
     bool applyArchive(const QString &path, QString *error);
-    // After a successful upload: delete every older LangPlayer backup in the Drive app folder.
-    void pruneOldBackups(const QString &token, const QString &keepId);
-    void listBackupsForPrune(const QString &token, const QString &keepId, const QString &pageToken, QStringList found,
-                             bool keepSeen);
-    // retried: this attempt already used a force-refreshed token after a 401.
-    // keepMessage: do not clear/overwrite the current status/error on success (the caller,
-    // e.g. merge or prune, has a more specific message to keep on screen).
-    void refreshArchives(bool retried, bool keepMessage);
-    void mergeDriveBackups(bool retried);
+    QString tempArchivePath(const QString &name) const;
+    // One contract request through an add-on, adding a short-lived
+    // Google access token when the add-on declares auth "google", with
+    // one force-refresh retry when it answers "unauthorized".
+    void runBackup(const QString &pluginId, const QJsonObject &request,
+                   std::function<void(const QJsonObject &, const QString &)> done);
+    void runBackupOnce(const QString &pluginId, const QJsonObject &request, bool retried,
+                       std::function<void(const QJsonObject &, const QString &)> done);
+    void finishWithError(const QString &error);
+    void mergeGoogleBackups(const QString &pluginId);
 
     bool m_busy = false;
     QDateTime m_lastAutoAttempt;
     QString m_status;
     QString m_error;
-    QVariantList m_archives;
+    QMap<QString, QVariantList> m_archives;
     class QTimer *m_timer = nullptr;
 };

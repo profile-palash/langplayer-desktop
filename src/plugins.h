@@ -68,6 +68,7 @@ class Plugins : public QObject
     Q_PROPERTY(bool contextAvailable READ contextAvailable NOTIFY changed)
     Q_PROPERTY(bool voiceAvailable READ voiceAvailable NOTIFY changed)
     Q_PROPERTY(bool speechAvailable READ speechAvailable NOTIFY changed)
+    Q_PROPERTY(bool backupAvailable READ backupAvailable NOTIFY changed)
 
 public:
     // A resolve may spend ~80 s across the plugin's own attempts, plus a
@@ -83,6 +84,9 @@ public:
     // failure message, there is no built-in provider behind it.
     static constexpr int kTranslateTimeoutMs = 30000;
     static constexpr int kContextTimeoutMs = 60000;
+    // Backup add-on storing/retrieving one archive (Drive upload allows
+    // 120 s today); a hang is a plain failure, core data stays safe.
+    static constexpr int kBackupTimeoutMs = 180000;
 
     struct Plugin {
         QString id;
@@ -102,6 +106,12 @@ public:
         QString updateUrl;
         QString dir;
         bool enabled = true;
+        // Backup add-ons (#134): "google" means core hands this add-on a
+        // short-lived Google access token per request (secret stays in
+        // core). fileExport means it can export/import a chosen file
+        // (Local backup); cloud add-ons leave it off.
+        QString auth;
+        bool fileExport = false;
         // Validated manifest "settings" schema (generic, see above).
         QJsonArray settingsSchema;
     };
@@ -120,6 +130,7 @@ public:
     bool contextAvailable() const;
     bool voiceAvailable() const;
     bool speechAvailable() const;
+    bool backupAvailable() const;
 
     // Enabled plugin claiming this URL's host, if any.
     const Plugin *match(const QUrl &url) const;
@@ -158,6 +169,15 @@ public:
     void translate(const Plugin &plugin, const QString &text, const QString &source, const QString &target,
                    std::function<void(const QString &, const QString &)> done);
     const Plugin *contextPlugin() const;
+    // Enabled backup add-ons, in install order (#134).
+    QList<Plugin> backupPlugins() const;
+    const Plugin *backupPlugin(const QString &id) const;
+    // Run one backup contract request. Callback gets the answer JSON
+    // (ok true/false inside), or a plain error. Settings ride along
+    // generically; a Google access token, when needed, is added by
+    // BackupService for that one request only.
+    void runBackup(const Plugin &plugin, const QJsonObject &request,
+                   std::function<void(const QJsonObject &, const QString &)> done);
     void explain(const Plugin &plugin, const QJsonObject &request,
                  std::function<void(const QString &, const QString &)> done);
     // Does a voice plugin's "languages" cover lang? Base codes are compared,

@@ -67,7 +67,7 @@ flowchart LR
 | `src/wordstore.*` | Saved words in SQLite (`QStandardPaths::AppDataLocation`) |
 | `src/contextai.*` | Word help: sends word + dialogue to the Context add-on (no AI code/settings in main) |
 | `src/googleauth.*` | Shared Google OAuth session (email + Drive `appDataFolder`) |
-| `src/backup.*` | Scheduled Drive backups of the database, settings and prompt |
+| `src/backup.*` | Backup archive make/restore, schedule, and the backup add-on contract runner (#134) |
 | `src/learning.*` | Practice: Match Game, Context Recall, Word List and Stats over saved words |
 | `src/plugins.*` | Source/voice/translate/speech add-ons: registry, install, update, running a plugin per link, word, or line |
 | `src/dictionarypacks.*` | Offline dictionary packs (data only): install, update, lookup |
@@ -289,12 +289,13 @@ When unsure, prefer the add-on: main stays simple for a regular user, and the
 add-on can move fast.
 
 Examples: Qt/QML, mpv playback, subtitle parsing and transcript, clickable
-words, saved words/Practice, watch history, Settings, Drive backup, Qt system
+words, saved words/Practice, watch history, Settings, backup archive/schedule and Google sign-in (secret in core, short-lived token to the Google backup add-on), Qt system
 text-to-speech voices, and the add-on registry machinery are main. Video-source
 plugins (sites change often; their tools update weekly), speech-to-text
 (Whisper), natural speak voices (Piper — only Qt system voices are in main),
 offline dictionary packs, translation providers (the `translate` plugin
-type, issues #98/#131) and Context AI provider code are add-ons, with no
+type, issues #98/#131), Context AI provider code and backup storage
+(Local/Google/cloud, the `backup` plugin type, issue #134) are add-ons, with no
 built-in fallback. Add-on feature UI is installed-only (issue #133):
 core QML binds the Translate switch/settings, Word help, Make
 subtitles and downloaded-voice hints to installed + enabled state, so

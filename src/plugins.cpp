@@ -316,6 +316,42 @@ bool Plugins::speechAvailable() const
     return !hasManifest;
 }
 
+bool Plugins::backupAvailable() const
+{
+    return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
+                       [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("backup"); });
+}
+
+QList<Plugins::Plugin> Plugins::backupPlugins() const
+{
+    QList<Plugin> out;
+    for (const Plugin &p : m_plugins)
+        if (p.enabled && p.type == QStringLiteral("backup"))
+            out << p;
+    return out;
+}
+
+const Plugins::Plugin *Plugins::backupPlugin(const QString &id) const
+{
+    for (const Plugin &p : m_plugins)
+        if (p.enabled && p.type == QStringLiteral("backup") && p.id == id)
+            return &p;
+    return nullptr;
+}
+
+void Plugins::runBackup(const Plugin &plugin, const QJsonObject &request,
+                        std::function<void(const QJsonObject &, const QString &)> done)
+{
+    // Re-look-up by id so an updated add-on is used without restarting,
+    // and a removed/disabled one fails plainly instead of running stale.
+    const Plugin *current = backupPlugin(plugin.id);
+    if (!current) {
+        done({}, tr("That backup add-on is not installed or is switched off."));
+        return;
+    }
+    runPlugin(*current, request, kBackupTimeoutMs, std::move(done));
+}
+
 bool Plugins::hostMatches(const QString &pattern, const QString &host)
 {
     const QString p = pattern.trimmed().toLower();
@@ -439,10 +475,13 @@ void Plugins::refresh()
         plugin.dir = dir.filePath();
         plugin.enabled = !disabled.contains(plugin.id);
         plugin.settingsSchema = validatedSettingsSchema(json.value(QStringLiteral("settings")));
+        plugin.auth = json.value(QStringLiteral("auth")).toString().left(40);
+        plugin.fileExport = json.value(QStringLiteral("fileExport")).toBool();
         // Source plugins claim hosts; speech, voice and translate add-ons
         // claim none.
         const bool noHosts = plugin.type == QStringLiteral("speech") || plugin.type == QStringLiteral("voice") ||
-                             plugin.type == QStringLiteral("translate") || plugin.type == QStringLiteral("context");
+                             plugin.type == QStringLiteral("translate") || plugin.type == QStringLiteral("context") ||
+                             plugin.type == QStringLiteral("backup");
         if (!safePluginId(plugin.id) || plugin.name.isEmpty() || (!noHosts && plugin.hosts.isEmpty()) ||
             !safeEntryFile(plugin.entryFile) || json.value(QStringLiteral("apiVersion")).toInt() != kApiVersion)
             continue;
@@ -466,6 +505,8 @@ QVariantList Plugins::plugins() const
                            {QStringLiteral("enabled"), p.enabled},
                            {QStringLiteral("settings"), p.settingsSchema.toVariantList()},
                            {QStringLiteral("settingValues"), pluginSettings(p).toVariantMap()},
+                           {QStringLiteral("auth"), p.auth},
+                           {QStringLiteral("fileExport"), p.fileExport},
                            {QStringLiteral("canUpdate"), !p.updateUrl.isEmpty()}};
     }
     return out;
@@ -923,7 +964,8 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
             continue;
         if (installed.type != QStringLiteral("speech") &&
             (!installed.hosts.isEmpty() || installed.type == QStringLiteral("voice") ||
-             installed.type == QStringLiteral("translate") || installed.type == QStringLiteral("context"))) {
+             installed.type == QStringLiteral("translate") || installed.type == QStringLiteral("context") ||
+             installed.type == QStringLiteral("backup"))) {
             setStatus(tr("Setting up %1…").arg(name), true);
             runSetupAfterInstall(installed, version);
             return true;
