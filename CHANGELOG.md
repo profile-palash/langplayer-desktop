@@ -9,8 +9,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- YouTube auto-generated subtitles and translations load again instead of
-  showing "Couldn't load those subtitles" with an empty transcript.
+- YouTube subtitles load again instead of showing "Couldn't load those
+  subtitles" with an empty transcript: auto-generated captions, and
+  uploaded (manual) subtitles such as English and Arabic, which the
+  YouTube add-on now downloads itself when a direct fetch comes back
+  empty. Switching between manual and auto-generated subtitles and
+  translations in the menus works repeatedly, and J cycles through
+  them.
 - A subtitle track chosen as the translation now also shows in the
   transcript, under each subtitle line; with no study subtitle picked,
   the transcript shows the translation lines themselves.
@@ -22,12 +27,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Transcript words are hover-only now (hover shows the meaning);
   clicking a transcript line still seeks. Subtitle words keep both
   hover and click.
-- The Auto repeat button now clearly says **Auto ON** (filled) or
-  **Auto OFF**, so its state is easy to see.
-- Cinema layout has a transparent top bar over the video, and the
-  player takes the full window under it. New video size switcher in the player controls (and
-  Settings → Video): Fit (whole picture, default), Fill (crop the
-  edges), or Original size (unscaled, centred).
+- The Auto repeat state now clearly says **Auto ON** or **Auto OFF** in
+  the subtitle line, so it is easy to see whether it is on.
+- Cinema mode has a transparent top bar over the video. Fullscreen and
+  the other layouts are unchanged, and player controls still hide
+  themselves after a few seconds as before. New video size switcher
+  (icon) in the player controls and Settings → Video: Fit (whole
+  picture, default), Fill (crop the edges), or Original size
+  (unscaled, centred).
 - Windows: add-ons no longer fail with "needs python installed" on a
   computer without Python. If Python is already installed it is used
   as-is; only when it is missing does installing your first add-on

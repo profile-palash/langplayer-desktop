@@ -88,16 +88,6 @@ Item {
                 tip: qsTr("Next subtitle (D)")
                 onClicked: bar.session.stepSubtitle(1)
             }
-            IconButton {
-                baseColor: Theme.overlayMuted
-                activeColor: Theme.overlayText
-                iconName: "autoRepeat"
-                text: bar.session.autoRepeat ? qsTr("Auto ON") : qsTr("Auto OFF")
-                active: bar.session.autoRepeat
-                font.bold: bar.session.autoRepeat
-                tip: bar.session.autoRepeat ? qsTr("Auto repeat is ON (Q to turn off)") : qsTr("Auto repeat is OFF (Q to turn on)")
-                onClicked: bar.session.autoRepeat = !bar.session.autoRepeat
-            }
             Label {
                 Layout.leftMargin: 6
                 text: bar.session.formatTime(bar.player.position) + " / " + bar.session.formatTime(bar.player.duration)

@@ -1249,6 +1249,126 @@ private slots:
         }
     }
 
+    // Issue #121: manual YouTube subtitles are listed but a plain app
+    // fetch of their timedtext URL can return an empty body, so the
+    // menu said "Couldn't load those subtitles". Tracks the add-on
+    // marks impersonate are downloaded by the add-on itself, and any
+    // other plugin track whose direct fetch comes back empty falls
+    // back to the add-on too. Switching manually a few times (manual
+    // A -> manual B -> auto -> back to A, translations too) and the
+    // J cycle must keep working.
+    void manualPluginSubtitlesViaAddon()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty() &&
+            QStandardPaths::findExecutable(QStringLiteral("python")).isEmpty())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Plugin subprocess needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pluginDir = dir.filePath(QStringLiteral("test.yt"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/main.py"),
+                          "import json,sys\n"
+                          "req=json.load(sys.stdin)\n"
+                          "if req.get('action')!='subtitle':\n"
+                          "    print(json.dumps({'ok':False,'message':'no'})); sys.exit()\n"
+                          "lang=req.get('language','')\n"
+                          "kind='auto' if req.get('auto') else 'manual'\n"
+                          "text=('1\\n00:00:01,000 --> 00:00:03,000\\n%s %s one\\n\\n'\n"
+                          "      '2\\n00:00:04,000 --> 00:00:06,000\\n%s %s two\\n')%(lang,kind,lang,kind)\n"
+                          "print(json.dumps({'ok':True,'text':text,'format':'srt'}))\n"));
+        Plugins::Plugin plugin;
+        plugin.id = QStringLiteral("test.yt");
+        plugin.name = QStringLiteral("YouTube");
+        plugin.entryType = QStringLiteral("python");
+        plugin.entryFile = QStringLiteral("main.py");
+        plugin.dir = pluginDir;
+
+        auto sub = [](const QString &lang, const QString &label, bool autoGen, bool impersonate) {
+            return QJsonObject{{QStringLiteral("language"), lang},
+                               {QStringLiteral("label"), label},
+                               {QStringLiteral("url"), QStringLiteral("http://127.0.0.1:9/%1.srt").arg(lang)},
+                               {QStringLiteral("format"), QStringLiteral("srt")},
+                               {QStringLiteral("auto"), autoGen},
+                               {QStringLiteral("impersonate"), impersonate}};
+        };
+        Session s;
+        s.setPluginSubtitlesForTesting(plugin,
+                                       QJsonArray{sub(QStringLiteral("ar"), QStringLiteral("Arabic"), false, true),
+                                                  sub(QStringLiteral("en"), QStringLiteral("English"), false, true),
+                                                  sub(QStringLiteral("en"), QStringLiteral("English"), true, false)},
+                                       QStringLiteral("https://www.youtube.com/watch?v=test121"));
+        // Menu order: manual Arabic, manual English, auto-generated.
+        auto keyFor = [&](const QString &label) {
+            for (const QVariant &v : s.subtitleOptions()) {
+                const QVariantMap m = v.toMap();
+                if (m.value("label").toString() == label)
+                    return m.value("key").toString();
+            }
+            return QString();
+        };
+        const QString arabicKey = keyFor(QStringLiteral("Arabic"));
+        const QString englishKey = keyFor(QStringLiteral("English"));
+        const QString autoKey = keyFor(QStringLiteral("Auto-generated (English)"));
+        QVERIFY(arabicKey.startsWith(QStringLiteral("plugin:")));
+        QVERIFY(englishKey.startsWith(QStringLiteral("plugin:")));
+        QVERIFY(autoKey.startsWith(QStringLiteral("plugin:")));
+
+        QSignalSpy osd(&s, &Session::osd);
+        auto noFailure = [&] {
+            for (const QList<QVariant> &args : osd)
+                QVERIFY2(!args.first().toString().contains(QStringLiteral("Couldn't load")),
+                         qPrintable(args.first().toString()));
+        };
+
+        // Manual Arabic -> manual English -> auto-generated -> Arabic.
+        s.selectSubtitle(arabicKey);
+        QTRY_COMPARE_WITH_TIMEOUT(s.cues()->count(), 2, 15000);
+        s.updateTime(1.5);
+        QCOMPARE(s.activeText(), QStringLiteral("ar manual one"));
+        noFailure();
+
+        s.selectSubtitle(englishKey);
+        QTRY_COMPARE_WITH_TIMEOUT(s.activeText(), QStringLiteral("en manual one"), 15000);
+        QCOMPARE(s.cues()->count(), 2);
+        noFailure();
+
+        // Auto track is not impersonate: its direct fetch fails (dead
+        // port), so this also proves the empty-fetch add-on fallback.
+        s.selectSubtitle(autoKey);
+        QTRY_COMPARE_WITH_TIMEOUT(s.activeText(), QStringLiteral("en auto one"), 20000);
+        noFailure();
+
+        s.selectSubtitle(arabicKey); // cached, instant
+        QCOMPARE(s.activeText(), QStringLiteral("ar manual one"));
+
+        // Translations: manual English -> auto -> manual English again.
+        s.setTranslateEnabled(true);
+        s.selectTranslation(englishKey);
+        QTRY_COMPARE_WITH_TIMEOUT(s.activeTranslation(), QStringLiteral("en manual one"), 15000);
+        s.selectTranslation(autoKey);
+        QTRY_COMPARE_WITH_TIMEOUT(s.activeTranslation(), QStringLiteral("en auto one"), 15000);
+        s.selectTranslation(englishKey);
+        QCOMPARE(s.activeTranslation(), QStringLiteral("en manual one"));
+        noFailure();
+
+        // J cycles through the plugin tracks instead of re-selecting
+        // the first one (loaded plugin key is file:N, menu plugin:I).
+        s.selectSubtitle(arabicKey);
+        QCOMPARE(s.activeText(), QStringLiteral("ar manual one"));
+        s.cycleSubtitle();
+        QTRY_COMPARE_WITH_TIMEOUT(s.activeText(), QStringLiteral("en manual one"), 15000);
+        s.cycleSubtitle();
+        QTRY_COMPARE_WITH_TIMEOUT(s.activeText(), QStringLiteral("en auto one"), 15000);
+        s.cycleSubtitle(); // wraps to Off (transcript keeps the translation track)
+        QCOMPARE(s.subtitleKey(), QStringLiteral("off"));
+        s.cycleSubtitle(); // and back to the first track
+        QTRY_COMPARE_WITH_TIMEOUT(s.activeText(), QStringLiteral("ar manual one"), 15000);
+        noFailure();
+    }
+
     // Finished add-on status messages clear themselves; video fit choice
     // round-trips through Settings (Fit is the default in the menus).
     void statusAutoClearAndVideoFit()
