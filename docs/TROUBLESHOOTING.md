@@ -74,10 +74,12 @@ encoding. Re-save the file as UTF-8 in a text editor.
 
 ## Translation says *Translating…* forever, or shows an error
 
-- The free Google endpoint sometimes rate-limits. Switch to MyMemory, or use an API key with DeepL,
-  Gemini or an OpenAI-compatible service.
-- With an API key, the error message from the service is shown in place of the translation.
-  *401* or *403* means the key is wrong or lacks access.
+- Translation needs a translation add-on: install or switch one on in
+  Settings → **Add-ons** (online or offline). With none ready, new lines
+  show a plain message asking you to install one.
+- If the add-on cannot translate, update it in Settings → **Add-ons**, or
+  try the other translation add-on (online ↔ offline). Updating takes
+  effect for new lines without restarting LangPlayer.
 - Check that **Study** is the language of the subtitles: translating "from Spanish" text that is
   actually English gives odd results.
 

@@ -319,7 +319,7 @@ void GoogleAuth::cancel()
 
 void GoogleAuth::signOut()
 {
-    // Drop the cached email immediately so the next MyMemory call omits `de`.
+    // Drop the cached email and tokens immediately.
     m_accessToken.clear();
     m_accessExpiryMs = 0;
     AppSettings::instance()->setGoogleRefreshToken({});

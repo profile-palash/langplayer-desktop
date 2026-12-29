@@ -289,6 +289,95 @@ bool Plugins::hostMatches(const QString &pattern, const QString &host)
     return p == h;
 }
 
+QJsonArray Plugins::validatedSettingsSchema(const QJsonValue &value)
+{
+    // A manifest is untrusted input: keep only well-formed fields, cap
+    // counts/lengths, and drop anything core does not know how to render.
+    static const QStringList types = {QStringLiteral("text"), QStringLiteral("password"), QStringLiteral("textarea"),
+                                      QStringLiteral("choice"), QStringLiteral("switch")};
+    static const QRegularExpression keyPattern(QStringLiteral("^[A-Za-z][A-Za-z0-9_-]{0,63}$"));
+    QJsonArray out;
+    QStringList seen;
+    for (const QJsonValue &item : value.toArray()) {
+        if (out.size() >= 20)
+            break;
+        const QJsonObject field = item.toObject();
+        const QString key = field.value(QStringLiteral("key")).toString();
+        const QString label = field.value(QStringLiteral("label")).toString().trimmed().left(80);
+        const QString type = field.value(QStringLiteral("type")).toString();
+        if (!keyPattern.match(key).hasMatch() || seen.contains(key) || label.isEmpty() || !types.contains(type))
+            continue;
+        QJsonObject clean{
+            {QStringLiteral("key"), key},
+            {QStringLiteral("label"), label},
+            {QStringLiteral("type"), type},
+            {QStringLiteral("help"), field.value(QStringLiteral("help")).toString().left(300)},
+            {QStringLiteral("placeholder"), field.value(QStringLiteral("placeholder")).toString().left(120)}};
+        if (type == QStringLiteral("choice")) {
+            QJsonArray options;
+            for (const QJsonValue &option : field.value(QStringLiteral("options")).toArray()) {
+                if (options.size() >= 50)
+                    break;
+                const QJsonObject o = option.toObject();
+                const QString v = o.value(QStringLiteral("value")).toString().left(120);
+                const QString l = o.value(QStringLiteral("label")).toString().trimmed().left(80);
+                if (!v.isEmpty() && !l.isEmpty())
+                    options << QJsonObject{{QStringLiteral("value"), v}, {QStringLiteral("label"), l}};
+            }
+            if (options.isEmpty())
+                continue;
+            clean.insert(QStringLiteral("options"), options);
+        }
+        const QJsonValue fallback = field.value(QStringLiteral("default"));
+        if (type == QStringLiteral("switch"))
+            clean.insert(QStringLiteral("default"), fallback.toBool(false));
+        else
+            clean.insert(QStringLiteral("default"), fallback.toString().left(4000));
+        seen << key;
+        out << clean;
+    }
+    return out;
+}
+
+QJsonObject Plugins::pluginSettings(const Plugin &plugin) const
+{
+    QSettings settings;
+    QJsonObject values;
+    for (const QJsonValue &item : plugin.settingsSchema) {
+        const QJsonObject field = item.toObject();
+        const QString key = field.value(QStringLiteral("key")).toString();
+        const QVariant stored = settings.value(QStringLiteral("pluginSettings/%1/%2").arg(plugin.id, key));
+        if (field.value(QStringLiteral("type")).toString() == QStringLiteral("switch"))
+            values.insert(key,
+                          stored.isValid() ? stored.toBool() : field.value(QStringLiteral("default")).toBool(false));
+        else
+            values.insert(key,
+                          stored.isValid() ? stored.toString() : field.value(QStringLiteral("default")).toString());
+    }
+    return values;
+}
+
+void Plugins::setPluginSetting(const QString &id, const QString &key, const QVariant &value)
+{
+    for (const Plugin &plugin : m_plugins) {
+        if (plugin.id != id)
+            continue;
+        for (const QJsonValue &item : plugin.settingsSchema) {
+            const QJsonObject field = item.toObject();
+            if (field.value(QStringLiteral("key")).toString() != key)
+                continue;
+            QSettings settings;
+            const QString storageKey = QStringLiteral("pluginSettings/%1/%2").arg(id, key);
+            if (field.value(QStringLiteral("type")).toString() == QStringLiteral("switch"))
+                settings.setValue(storageKey, value.toBool());
+            else
+                settings.setValue(storageKey, value.toString().left(8000));
+            emit changed();
+            return;
+        }
+    }
+}
+
 void Plugins::refresh()
 {
     const QStringList disabled = QSettings().value(QStringLiteral("plugins/disabled")).toStringList();
@@ -313,6 +402,7 @@ void Plugins::refresh()
         plugin.updateUrl = json.value(QStringLiteral("updateUrl")).toString();
         plugin.dir = dir.filePath();
         plugin.enabled = !disabled.contains(plugin.id);
+        plugin.settingsSchema = validatedSettingsSchema(json.value(QStringLiteral("settings")));
         // Source plugins claim hosts; speech, voice and translate add-ons
         // claim none.
         const bool noHosts = plugin.type == QStringLiteral("speech") || plugin.type == QStringLiteral("voice") ||
@@ -338,6 +428,8 @@ QVariantList Plugins::plugins() const
                            {QStringLiteral("languages"), p.languages.join(QStringLiteral(", "))},
                            {QStringLiteral("permissions"), p.permissions.join(QStringLiteral(", "))},
                            {QStringLiteral("enabled"), p.enabled},
+                           {QStringLiteral("settings"), p.settingsSchema.toVariantList()},
+                           {QStringLiteral("settingValues"), pluginSettings(p).toVariantMap()},
                            {QStringLiteral("canUpdate"), !p.updateUrl.isEmpty()}};
     }
     return out;
@@ -428,8 +520,7 @@ void Plugins::translate(const Plugin &plugin, const QString &text, const QString
                               {QStringLiteral("target"), target}};
     runPlugin(plugin, request, kTranslateTimeoutMs, [done](const QJsonObject &json, const QString &error) {
         // Only an explicit ok with real text counts as a translation;
-        // anything else lets the caller fall back to the built-in
-        // providers, so a broken add-on never blanks a line.
+        // anything else is a plain failure for the caller to report.
         const QString translated = json.value(QStringLiteral("text")).toString().trimmed();
         if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool() && !translated.isEmpty())
             done(translated, {});
@@ -627,9 +718,14 @@ void Plugins::ensurePython(bool announce, std::function<void(const QString &, co
     });
 }
 
-void Plugins::runPlugin(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
+void Plugins::runPlugin(const Plugin &plugin, const QJsonObject &requestIn, int timeoutMs,
                         std::function<void(const QJsonObject &, const QString &)> done, bool announcePythonDownload)
 {
+    // Generic add-on settings ride along on every request (setup too),
+    // unless the caller already set them.
+    QJsonObject request = requestIn;
+    if (!plugin.settingsSchema.isEmpty() && !request.contains(QStringLiteral("settings")))
+        request.insert(QStringLiteral("settings"), pluginSettings(plugin));
     const QString entry = QDir::toNativeSeparators(QDir(plugin.dir).filePath(plugin.entryFile));
     if (plugin.entryType == u"python") {
         // Installing (setup) or first using a Python add-on is the one
@@ -782,7 +878,7 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
     }
     refresh();
     const QString version = manifest.value(QStringLiteral("version")).toString();
-    // Source, voice and translate plugins get a setup run right away, whether this was
+    // Source, voice, translate and context plugins get a setup run right away, whether this was
     // a first install (registry or file) or an update: installPackage is
     // the one path all three share. The speech add-on speaks a different
     // protocol and has no setup step, so it is done as soon as installed.

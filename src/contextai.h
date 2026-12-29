@@ -4,9 +4,11 @@
 #include <QStringList>
 #include <QtQml/qqmlregistration.h>
 
-// One Context AI explanation for the word that was just clicked. The app is only a client:
-// it posts the prompt to Gemini or an OpenAI-compatible endpoint and shows the reply.
-// The request stays off the playback path; the result arrives through signals.
+// One Context AI explanation for the word that was just clicked. The
+// provider request code lives in the Context add-on only (issue #131);
+// the add-on declares its own AI settings; core passes them to the
+// add-on. The request stays off the playback path; the result arrives
+// through signals.
 class ContextAi : public QObject
 {
     Q_OBJECT
@@ -33,9 +35,6 @@ signals:
 
 private:
     void finish(int serial, const QString &text, const QString &error);
-    void explainBuiltIn(int serial, const QString &word, const QStringList &lines);
-
-    class QNetworkAccessManager *m_nam = nullptr;
     QString m_text;
     QString m_error;
     QStringList m_lines;

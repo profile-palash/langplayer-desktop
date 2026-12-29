@@ -23,19 +23,6 @@ class AppSettings : public QObject
     // "fit" (default, whole picture), "fill" (crop edges), "unscaled" (original size, centred).
     Q_PROPERTY(QString videoFit READ videoFit WRITE setVideoFit NOTIFY videoFitChanged)
     Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY volumeChanged)
-    Q_PROPERTY(QString translationProvider READ translationProvider WRITE setTranslationProvider NOTIFY
-                   translationProviderChanged)
-    // AI APIs (Settings → AI APIs). Translation and Context AI only pick one of these.
-    Q_PROPERTY(QString deeplApiKey READ deeplApiKey WRITE setDeeplApiKey NOTIFY aiApisChanged)
-    Q_PROPERTY(QString geminiApiKey READ geminiApiKey WRITE setGeminiApiKey NOTIFY aiApisChanged)
-    Q_PROPERTY(QString openaiApiKey READ openaiApiKey WRITE setOpenaiApiKey NOTIFY aiApisChanged)
-    Q_PROPERTY(QString openaiBaseUrl READ openaiBaseUrl WRITE setOpenaiBaseUrl NOTIFY aiApisChanged)
-    Q_PROPERTY(QString openaiModel READ openaiModel WRITE setOpenaiModel NOTIFY aiApisChanged)
-    // Bumped whenever an AI API key, base URL or model changes, so QML can rebuild its lists.
-    Q_PROPERTY(int aiApisRevision READ aiApisRevision NOTIFY aiApisChanged)
-    // Managed list of AI APIs. Each entry: {id, name, type, apiKey, baseUrl, model}.
-    // type is openai | gemini | deepl | anthropic.
-    Q_PROPERTY(QVariantList aiApis READ aiApis NOTIFY aiApisChanged)
     Q_PROPERTY(double subtitleScale READ subtitleScale WRITE setSubtitleScale NOTIFY subtitleScaleChanged)
     // Text size in the Practice games (0.8-1.4, chosen beside the language picker there).
     Q_PROPERTY(double gameFontScale READ gameFontScale WRITE setGameFontScale NOTIFY gameFontScaleChanged)
@@ -59,13 +46,6 @@ class AppSettings : public QObject
     Q_PROPERTY(int cacheForwardMiB READ cacheForwardMiB WRITE setCacheForwardMiB NOTIFY cacheForwardMiBChanged)
     Q_PROPERTY(int cacheBackMiB READ cacheBackMiB WRITE setCacheBackMiB NOTIFY cacheBackMiBChanged)
     Q_PROPERTY(QString asrModel READ asrModel WRITE setAsrModel NOTIFY asrModelChanged)
-    Q_PROPERTY(QString contextProvider READ contextProvider WRITE setContextProvider NOTIFY contextProviderChanged)
-    Q_PROPERTY(QString contextPrompt READ contextPrompt WRITE setContextPrompt NOTIFY contextPromptChanged)
-    // Model chosen for Context AI on the selected AI API. Empty means the model saved on that API.
-    Q_PROPERTY(QString contextModel READ contextModel WRITE setContextModel NOTIFY contextModelChanged)
-    Q_PROPERTY(QStringList contextModelChoices READ contextModelChoices NOTIFY contextModelsChanged)
-    Q_PROPERTY(bool contextModelsBusy READ contextModelsBusy NOTIFY contextModelsChanged)
-    Q_PROPERTY(QString contextModelsError READ contextModelsError NOTIFY contextModelsChanged)
     Q_PROPERTY(QString googleEmail READ googleEmail WRITE setGoogleEmail NOTIFY googleEmailChanged)
     Q_PROPERTY(
         QString googleRefreshToken READ googleRefreshToken WRITE setGoogleRefreshToken NOTIFY googleRefreshTokenChanged)
@@ -94,40 +74,6 @@ public:
     void setVideoFit(const QString &v);
     double volume() const;
     void setVolume(double v);
-    QString translationProvider() const;
-    void setTranslationProvider(const QString &v);
-    QString deeplApiKey() const;
-    void setDeeplApiKey(const QString &v);
-    QString geminiApiKey() const;
-    void setGeminiApiKey(const QString &v);
-    QString openaiApiKey() const;
-    void setOpenaiApiKey(const QString &v);
-    QString openaiBaseUrl() const;
-    void setOpenaiBaseUrl(const QString &v);
-    QString openaiModel() const;
-    void setOpenaiModel(const QString &v);
-    int aiApisRevision() const { return m_aiApisRevision; }
-    // The key Translation or Context AI should send for "deepl", "gemini" or "openai".
-    QString aiApiKey(const QString &provider) const;
-    // True when that AI API has what it needs (a key; OpenAI-compatible also a base URL).
-    Q_INVOKABLE bool aiApiConfigured(const QString &provider) const;
-    QVariantList aiApis() const;
-    Q_INVOKABLE QString addAiApi(const QString &name, const QString &type);
-    Q_INVOKABLE void updateAiApi(const QString &id, const QString &field, const QString &value);
-    Q_INVOKABLE void removeAiApi(const QString &id);
-    // Entry with this id, or empty map.
-    Q_INVOKABLE QVariantMap aiApi(const QString &id) const;
-    // The AI API entry chosen for Translation / Context AI (empty if none).
-    QVariantMap translationApi() const;
-    QVariantMap contextApi() const;
-    QString contextModel() const;
-    void setContextModel(const QString &v);
-    QStringList contextModelChoices() const { return m_contextModelChoices; }
-    bool contextModelsBusy() const { return m_contextModelsBusy; }
-    QString contextModelsError() const { return m_contextModelsError; }
-    // Asks the selected Context AI API for its model list (OpenAI-compatible /models,
-    // Gemini models, Anthropic /v1/models). Typing a model name always stays possible.
-    Q_INVOKABLE void refreshContextModels();
     double subtitleScale() const;
     void setSubtitleScale(double v);
     double gameFontScale() const;
@@ -156,11 +102,6 @@ public:
     void setCacheBackMiB(int v);
     QString asrModel() const;
     void setAsrModel(const QString &v);
-    QString contextProvider() const;
-    void setContextProvider(const QString &v);
-    QString contextPrompt() const;
-    void setContextPrompt(const QString &v);
-    Q_INVOKABLE void resetContextPrompt();
     QString googleEmail() const;
     void setGoogleEmail(const QString &v);
     QString googleRefreshToken() const;
@@ -207,8 +148,6 @@ signals:
     void layoutChanged();
     void videoFitChanged();
     void volumeChanged();
-    void translationProviderChanged();
-    void aiApisChanged();
     void subtitleScaleChanged();
     void gameFontScaleChanged();
     void autoPlayWordAudioChanged();
@@ -223,10 +162,6 @@ signals:
     void cacheForwardMiBChanged();
     void cacheBackMiBChanged();
     void asrModelChanged();
-    void contextProviderChanged();
-    void contextPromptChanged();
-    void contextModelChanged();
-    void contextModelsChanged();
     void googleEmailChanged();
     void googleRefreshTokenChanged();
     void googleOwnClientChanged();
@@ -241,16 +176,6 @@ private:
     void store(const char *key, const T &value, void (AppSettings::*signal)());
 
     void migrate();
-    void migrateAiList();
-    QJsonArray aiList() const;
-    void setAiList(const QJsonArray &list);
 
     mutable QSettings m_settings; // history migration runs from const getters
-    int m_aiApisRevision = 0;
-    QStringList m_contextModelChoices;
-    QString m_contextModelsError;
-    QString m_contextModelsApiId;
-    bool m_contextModelsBusy = false;
-    int m_contextModelsSerial = 0;
-    class QNetworkAccessManager *m_nam = nullptr;
 };

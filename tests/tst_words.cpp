@@ -222,40 +222,6 @@ private slots:
         QCOMPARE(window.at(2), QStringLiteral("only"));
         QCOMPARE(window.at(3), QString());
         QCOMPARE(window.at(4), QString());
-        QVERIFY(ContextPrompt::defaultTemplate().contains(QStringLiteral("{word}")));
-        QVERIFY(ContextPrompt::defaultTemplate().contains(QStringLiteral("{cues}")));
-        const QString rendered =
-            ContextPrompt::render(QStringLiteral("{word}\n{cues}\n{line3}"), QStringLiteral("only"), window);
-        QVERIFY(!rendered.contains(QStringLiteral("{word}")));
-        QVERIFY(!rendered.contains(QStringLiteral("{cues}")));
-        QVERIFY(rendered.contains(QStringLiteral("3. only")));
-        QVERIFY(rendered.endsWith(QStringLiteral("only")));
-        const QString fromDefault =
-            ContextPrompt::render(ContextPrompt::defaultTemplate(), QStringLiteral("only"), window);
-        QVERIFY(fromDefault.contains(QStringLiteral("3. only")));
-        QVERIFY(!fromDefault.contains(QStringLiteral("{cues}")));
-        const QString legacy =
-            ContextPrompt::render(QStringLiteral("explain {word} in line 3"), QStringLiteral("only"), window);
-        QVERIFY(legacy.contains(QStringLiteral("explain only in line 3")));
-        QVERIFY(legacy.contains(QStringLiteral("3. only")));
-    }
-
-    void myMemoryEmailParameter()
-    {
-        const QUrl anon = TranslationService::myMemoryRequestUrl(QStringLiteral("hello there"), QStringLiteral("en"),
-                                                                 QStringLiteral("bn"), {});
-        const QUrlQuery anonQuery(anon);
-        QCOMPARE(anon.path(), QStringLiteral("/get"));
-        QVERIFY(!anonQuery.hasQueryItem(QStringLiteral("de")));
-        QCOMPARE(anonQuery.queryItemValue(QStringLiteral("q"), QUrl::FullyDecoded), QStringLiteral("hello there"));
-        QCOMPARE(anonQuery.queryItemValue(QStringLiteral("langpair"), QUrl::FullyDecoded), QStringLiteral("en|bn"));
-
-        const QUrl signedIn = TranslationService::myMemoryRequestUrl(
-            QStringLiteral("a&b"), QStringLiteral("en"), QStringLiteral("bn"), QStringLiteral("user+test@example.com"));
-        const QUrlQuery signedQuery(signedIn);
-        QCOMPARE(signedQuery.queryItemValue(QStringLiteral("de"), QUrl::FullyDecoded),
-                 QStringLiteral("user+test@example.com"));
-        QVERIFY(signedIn.toString().contains(QStringLiteral("de=")));
     }
 
     void backupScheduleDue()

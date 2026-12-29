@@ -248,10 +248,9 @@ bool BackupService::buildArchive(const QString &path, QString *error)
         return false;
     }
     const QByteArray settingsJson = QJsonDocument(AppSettings::instance()->exportJson()).toJson(QJsonDocument::Compact);
-    const QByteArray prompt = AppSettings::instance()->contextPrompt().toUtf8();
+    // Add-on settings (which can hold secrets) never travel in a backup.
     QList<Archive::File> files{{QStringLiteral("words.sqlite"), db.readAll()},
-                               {QStringLiteral("settings.json"), settingsJson},
-                               {QStringLiteral("context-prompt.txt"), prompt}};
+                               {QStringLiteral("settings.json"), settingsJson}};
     return Archive::writeTar(path, files, error);
 }
 

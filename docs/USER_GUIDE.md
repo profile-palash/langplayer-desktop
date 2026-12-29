@@ -201,18 +201,21 @@ dictionary source. The source is shown on the word card and in the saved word de
 going back with <kbd>A</kbd> or watching again costs nothing. Translations also appear under lines
 in the transcript.
 
-**Translation services** (Settings → Translation):
+**Translation add-on** (Settings → Translation): translation comes from an
+add-on you install in Settings → **Add-ons** — online translation sends the
+word or line online, offline translation works on this computer after its
+download. With no translation add-on, new lines show a plain message asking
+you to install one; lines already translated and the dictionary keep
+working. Updating the add-on takes effect for new lines without restarting
+LangPlayer. **Translate this video again** in Settings clears the
+translations already made for this video.
 
-| Service | Account | Notes |
-|---|---|---|
-| Google Translate | None | The default. Unofficial free endpoint; may be rate-limited. |
-| MyMemory | None | Free with a daily limit. |
-| DeepL | API key | Free keys (ending in `:fx`) and Pro keys both work. |
-| Google Gemini | API key | From Google AI Studio. Uses Gemini 2.5 Flash. |
-| OpenAI-compatible | API key | OpenAI, or any service with the same API (OpenRouter, a local Ollama or LM Studio server, …). Set the base URL and model. |
-
-If you change the service or the languages, **Translate this video again** in Settings clears the
-translations already made.
+Word help under a word meaning likewise needs the **Context AI add-on**
+(Settings → Add-ons). The AI service, key, model and prompt are the
+add-on's own settings, shown under its Add-ons row and in Settings →
+Word help; LangPlayer stores them on this computer (key hidden) and
+passes them only to that add-on. With no Context AI add-on installed,
+there are no AI settings to fill in.
 
 ## Practice
 
@@ -244,7 +247,7 @@ Settings → **Add-ons** lists extra features you can add: source plugins (open 
 website), Voices, Translation (online or offline), Context AI, the speech add-on
 (make subtitles from speech on this computer) and offline dictionary packs (word
 meanings without internet). Online translation and Context AI send the word or line
-online; Context AI also receives the AI API key you selected. Offline translation
+online; Context AI also receives the key from its own settings. Offline translation
 and dictionary packs work without internet after download. Install, update, switch off or remove
 each add-on there, or install one from a file with **Install from a file…**. Only install
 add-ons you trust: plugins are programs that run on your computer. Official add-ons are
@@ -261,10 +264,9 @@ Watching, Words and More, with plain labels like **I am learning** and **My lang
 |---|---|
 | Languages | The language you study and your own language |
 | Look | Light, dark, or follow your desktop |
-| Provider | The translation service, see above. DeepL, Gemini and OpenAI-compatible use what is saved under Extra AI |
-| Extra AI (optional) | API keys for DeepL and Google Gemini, and the API key, base URL and model for an OpenAI-compatible service. Translation and word help pick from these |
+| Translation | Whether a translation add-on is ready, and a button to open Add-ons |
 | Dictionary | Word sounds, **Use offline dictionary only**, and offline dictionary packs |
-| Word help | Extra help under a word meaning, from an AI service you choose |
+| Word help | Extra help under a word meaning, from the Context AI add-on; its service, key, model and prompt settings live with the add-on |
 | Make subtitles | Speech model size for the speech add-on |
 | Text size | Size of the subtitle text in every layout |
 | Auto repeat | Play each subtitle 3, 5, 10 or 20 times, or keep repeating, then continue |
@@ -275,12 +277,13 @@ Watching, Words and More, with plain labels like **I am learning** and **My lang
 | Full transcript | Fetches every subtitle when an MKV file opens |
 
 The languages, the layout, the volume and watch history (the newest 200) are remembered too.
-Long text boxes in Settings, like the word-help prompt template, wrap inside the box.
+Long text boxes in Settings, like an add-on prompt, wrap inside the box.
 
 ## Backups
 
-Settings → Backup can back up your saved words, settings and prompt template
-to a hidden folder in your Google Drive, on a schedule or on demand. Sign in
+Settings → Backup can back up your saved words and settings
+to a hidden folder in your Google Drive, on a schedule or on demand.
+Add-on settings are not backed up, so keys never travel in a backup. Sign in
 with Google there; words from Drive backups are merged with the words on this
 computer. Only the latest backup is kept.
 

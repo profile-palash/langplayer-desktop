@@ -25,12 +25,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Fullscreen still has no top bar.
 - Touchpad swipe and mouse drag now go the other way: left for the
   next subtitle, right for the previous one.
-- Translation still uses an installed translation add-on first and the
-  built-in translator as fallback. Updating the add-on now is checked
-  end to end: new lines use the updated add-on without restarting
-  LangPlayer, and disabling, removing, or breaking the add-on falls
-  back to the built-in translator. Lines already translated may stay
-  as shown.
+- Translation and Word help are now add-on only: the built-in
+  translation and Context providers were removed from the main app, so
+  a provider change is fixed by updating the add-on, with no LangPlayer
+  update. Install a translation add-on in Settings → Add-ons to
+  translate new lines, and the Context AI add-on for word help.
+  Updating an add-on takes effect for new lines and words without
+  restarting LangPlayer; lines already translated may stay as shown,
+  and the dictionary keeps working with no add-on.
+- AI settings now belong to the Context AI add-on, not the main app:
+  the add-on declares its own service, key, model and prompt settings,
+  LangPlayer shows and stores them under Settings → Add-ons (the key
+  masked, on this computer only), and an add-on update can change them
+  with no LangPlayer update. Settings you already saved move over
+  automatically. With no Context AI add-on installed, there are no AI
+  settings to fill in.
 
 ## [0.1.12] - 2026-12-29
 

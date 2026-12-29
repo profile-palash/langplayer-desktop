@@ -13,11 +13,12 @@
 #include <functional>
 
 // Sentence translation and dictionary lookups, with an on-disk cache so a
-// repeated line never costs a second request. An installed translate add-on
-// (plugin type "translate", issue #98) is tried first, so provider changes
-// ship as an add-on update; the built-in providers (free, or your own API
-// key) remain as the fallback when no add-on is installed or it fails, until
-// they can move out without breaking users who have no add-on.
+// repeated line never costs a second request. Translation itself is
+// add-on only (plugin type "translate", issues #98/#131): provider code
+// lives in the add-on, so a provider change ships as an add-on update,
+// never a LangPlayer release. With no enabled add-on for the language
+// pair, new lines get one plain install message; cached translations
+// and dictionary lookups keep working.
 class TranslationService : public QObject
 {
     Q_OBJECT
@@ -47,7 +48,7 @@ public:
     // The callback runs on this object's thread, unless context is destroyed first.
     void translate(const QString &text, const QString &from, const QString &to, QObject *context,
                    TranslateCallback callback);
-    // Translates several lines in as few HTTP requests as the provider allows (lookahead batches).
+    // Translates several lines through the add-on, one line at a time (lookahead batches).
     void translateMany(const QStringList &texts, const QString &from, const QString &to, QObject *context,
                        TranslateManyCallback callback);
     void lookup(const QString &word, const QString &lang, QObject *context, LookupCallback callback);
@@ -58,11 +59,6 @@ public:
     // For tests: requests go here instead of the real services.
     void setBaseUrlOverride(const QString &url) { m_baseOverride = url; }
 
-    static QString deeplLanguage(const QString &code, bool target);
-
-    // Public so tests can check the MyMemory `de` parameter. An empty email omits `de`.
-    static QUrl myMemoryRequestUrl(const QString &query, const QString &from, const QString &to, const QString &email);
-
 private:
     struct Job {
         QStringList texts;
@@ -70,7 +66,6 @@ private:
         QString to;
         QPointer<QObject> context;
         TranslateManyCallback callback;
-        int attempt = 0;
     };
 
     QUrl endpoint(const QString &real) const;
@@ -84,23 +79,18 @@ private:
     void pump();
     void dispatch(Job job);
     // One job through the installed translate add-on, one line at a time.
-    // Any failure falls back to the built-in providers for the whole job.
+    // Any failure completes the job with one plain message; there is no
+    // built-in provider to fall back to.
     void dispatchViaAddon(Job job, const QString &addonId);
-    void dispatchBuiltin(Job job);
     void completeJob(Job job, const QStringList &results, const QString &error);
-    void scheduleRetry(Job job, int retryAfterMs);
-    QStringList parseNumbered(const QString &body, int expected) const;
-    int maxBatchSize(const QString &provider) const;
 
     QNetworkAccessManager m_nam;
     QHash<QString, QString> m_cache;
     QStringList m_cacheOrder;
     QTimer m_saveTimer;
-    QTimer m_retryTimer;
     QString m_baseOverride;
     QList<Job> m_queue;
     bool m_busy = false;
-    int m_backoffMs = 0;
 };
 
 // What the dictionary popup shows: a word, its translation and its definitions.

@@ -75,8 +75,6 @@ Session::Session(QObject *parent)
     };
     connect(settings, &AppSettings::studyLangChanged, this, resetTranslations);
     connect(settings, &AppSettings::nativeLangChanged, this, resetTranslations);
-    connect(settings, &AppSettings::translationProviderChanged, this, resetTranslations);
-    connect(settings, &AppSettings::aiApisChanged, this, resetTranslations);
     connect(&m_openSubtitles, &OpenSubtitlesClient::subtitleReady, this,
             [this](const QString &name, const QString &text) { loadSubtitleData(name, text); });
     connect(&m_lookup, &WordLookup::changed, this, &Session::rememberSavedDetails);
