@@ -137,7 +137,7 @@ Dialog {
                 text: qsTr("Start from playhead")
                 highlighted: true
                 enabled: dialog.session && dialog.session.hasMedia && dialog.asr && dialog.asr.pluginInstalled && !dialog.asr.busy
-                         && dialog.selectedAudioId > 0
+                         && dialog.selectedAudioId !== 0
                 onClicked: dialog.session.generateSubtitlesLocal(dialog.selectedAudioId)
             }
             Button {

@@ -23,6 +23,7 @@ ApplicationWindow {
     Material.foreground: Theme.text
 
     readonly property bool fullscreen: visibility === Window.FullScreen
+    readonly property bool cinemaOverlay: appSession.hasMedia && !learningOpen && Settings.layout === "cinema" && !fullscreen
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     readonly property bool playerKeys: appSession.hasMedia && !typing && !settingsDialog.opened
                                        && !historyDialog.opened
@@ -149,14 +150,17 @@ ApplicationWindow {
         }
     }
 
-    header: Column {
+    // The top bar overlays the window. In Cinema it is transparent and sits
+    // on top of the full-height player; other pages reserve its height.
+    TopBar {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 48
+        z: 100
         visible: !window.fullscreen
-        spacing: 0
-
-        TopBar {
-            width: parent.width
-            learningOpen: window.learningOpen
-            onPracticeRequested: practice => window.learningOpen = practice
+        learningOpen: window.learningOpen
+        onPracticeRequested: practice => window.learningOpen = practice
         session: appSession
         onHomeRequested: window.goHome()
         onOpenRequested: videoDialog.open()
@@ -165,14 +169,13 @@ ApplicationWindow {
         onHistoryRequested: historyDialog.open()
         onLearningRequested: window.learningOpen = !window.learningOpen
         onTranslateRequested: window.toggleTranslate()
-            onShortcutsRequested: shortcuts.open()
-        }
-
+        onShortcutsRequested: shortcuts.open()
     }
 
     HomeView {
         id: homeView
         anchors.fill: parent
+        anchors.topMargin: 48
         visible: !appSession.hasMedia && !window.learningOpen
         session: appSession
         player: window.player
@@ -182,6 +185,7 @@ ApplicationWindow {
     PlayerView {
         id: playerView
         anchors.fill: parent
+        anchors.topMargin: window.cinemaOverlay ? 0 : 48
         visible: appSession.hasMedia && !window.learningOpen
         session: appSession
         fullscreen: window.fullscreen
@@ -228,6 +232,7 @@ ApplicationWindow {
     LearningView {
         id: learningView
         anchors.fill: parent
+        anchors.topMargin: 48
         visible: window.learningOpen
         session: appSession
         onBackRequested: window.learningOpen = false

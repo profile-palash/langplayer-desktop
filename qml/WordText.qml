@@ -11,6 +11,8 @@ Text {
     property Session session
     property string source
     property int hoveredWord: -1
+    // Transcript words are hover-only; subtitle words keep hover + click.
+    property bool clickEnabled: true
 
     signal wordClicked(string word, point scenePos)
     signal textHoverChanged(bool inside)
@@ -73,6 +75,8 @@ Text {
         root.updateTextHover()
     }
     onLinkActivated: link => {
+        if (!clickEnabled)
+            return
         const word = session.wordAt(source, parseInt(link))
         const p = root.mapToItem(null, hover.point.position.x, hover.point.position.y)
         root.wordClicked(word, Qt.point(p.x, p.y))
@@ -80,7 +84,7 @@ Text {
 
     HoverHandler {
         id: hover
-        cursorShape: root.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: root.clickEnabled && root.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
         onHoveredChanged: root.updateTextHover()
         onPointChanged: root.updateTextHover()
     }

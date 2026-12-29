@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-29
+
 ### Fixed
 
 - YouTube auto-generated subtitles and translations load again instead of
@@ -15,8 +17,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Add-on install status (like "Setting up…") now shows at the bottom of
   Settings beside the Close button, where it is always visible, instead
   of at the end of the add-on list, and clears itself when finished.
-- Study layout has a transparent top bar with the video full height
-  under it. New video size switcher in the player controls (and
+- Generate subtitles (local) can start for YouTube/plugin videos:
+  its Start button no longer stays off for their separate audio tracks.
+- Transcript words are hover-only now (hover shows the meaning);
+  clicking a transcript line still seeks. Subtitle words keep both
+  hover and click.
+- The Auto repeat button now clearly says **Auto ON** (filled) or
+  **Auto OFF**, so its state is easy to see.
+- Cinema layout has a transparent top bar over the video, and the
+  player takes the full window under it. New video size switcher in the player controls (and
   Settings → Video): Fit (whole picture, default), Fill (crop the
   edges), or Original size (unscaled, centred).
 - Windows: add-ons no longer fail with "needs python installed" on a
@@ -374,7 +383,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.10...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.11...HEAD
+[0.1.11]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.11
 [0.1.10]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.10
 [0.1.9]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.9
 [0.1.8]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.8

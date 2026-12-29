@@ -80,10 +80,11 @@ Item {
         IconButton { iconName: "next"; tip: qsTr("Next subtitle (D)"); onClicked: panel.session.stepSubtitle(1) }
         IconButton {
             iconName: "autoRepeat"
-            text: qsTr("Auto")
+            text: panel.session.autoRepeat ? qsTr("Auto ON") : qsTr("Auto OFF")
             active: panel.session.autoRepeat
-            tip: Settings.autoRepeatCount === 0 ? qsTr("Auto: keep repeating each subtitle (Q)")
-                                                : qsTr("Auto: repeat each subtitle %1 times, then continue (Q)").arg(Settings.autoRepeatCount)
+            font.bold: panel.session.autoRepeat
+            tip: (panel.session.autoRepeat ? qsTr("Auto repeat is ON. ") : qsTr("Auto repeat is OFF. ")) + (Settings.autoRepeatCount === 0 ? qsTr("Auto: keep repeating each subtitle (Q)")
+                                                : qsTr("Auto: repeat each subtitle %1 times, then continue (Q)").arg(Settings.autoRepeatCount))
             onClicked: panel.session.autoRepeat = !panel.session.autoRepeat
         }
     }
