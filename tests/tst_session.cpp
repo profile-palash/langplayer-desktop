@@ -1,4 +1,5 @@
 #include "appsettings.h"
+#include "backup.h"
 #include "contextai.h"
 #include "plugins.h"
 #include "session.h"
@@ -414,6 +415,7 @@ private slots:
         QVERIFY(!plugins.contextAvailable());
         QVERIFY(!plugins.voiceAvailable());
         QVERIFY(!plugins.speechAvailable());
+        QVERIFY(!plugins.backupAvailable());
 
         const auto writePlugin = [&](const QString &folder, const QByteArray &manifest,
                                      const QString &entry = QStringLiteral("main.py")) {
@@ -439,7 +441,17 @@ private slots:
 #else
                     QStringLiteral("langplayer-whisper-plugin"));
 #endif
+        writePlugin(QStringLiteral("test.backup"),
+                    R"({"id":"test.backup","name":"Backup","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"backup","hosts":[],"auth":"google","fileExport":true,)"
+                    R"("entry":{"type":"python","file":"main.py"}})");
         plugins.refresh();
+        // A previous run may have left these fixture ids disabled.
+        plugins.setEnabled(QStringLiteral("test.backup"), true);
+        QVERIFY(plugins.backupAvailable());
+        QCOMPARE(plugins.backupPlugins().size(), 1);
+        QCOMPARE(plugins.backupPlugins().first().auth, QStringLiteral("google"));
+        QVERIFY(plugins.backupPlugins().first().fileExport);
         QVERIFY(plugins.translationAvailable());
         QVERIFY(plugins.contextAvailable());
         QVERIFY(plugins.voiceAvailable());
@@ -449,6 +461,8 @@ private slots:
         plugins.setEnabled(QStringLiteral("test.context"), false);
         plugins.setEnabled(QStringLiteral("test.voice"), false);
         plugins.setEnabled(QStringLiteral("whisper"), false);
+        plugins.setEnabled(QStringLiteral("test.backup"), false);
+        QVERIFY(!plugins.backupAvailable());
         QVERIFY(!plugins.translationAvailable());
         QVERIFY(!plugins.contextAvailable());
         QVERIFY(!plugins.voiceAvailable());
@@ -458,17 +472,118 @@ private slots:
         plugins.setEnabled(QStringLiteral("test.context"), true);
         plugins.setEnabled(QStringLiteral("test.voice"), true);
         plugins.setEnabled(QStringLiteral("whisper"), true);
+        plugins.setEnabled(QStringLiteral("test.backup"), true);
+        QVERIFY(plugins.backupAvailable());
         QVERIFY(plugins.translationAvailable() && plugins.contextAvailable() && plugins.voiceAvailable() &&
                 plugins.speechAvailable());
         plugins.removePlugin(QStringLiteral("test.translate"));
         plugins.removePlugin(QStringLiteral("test.context"));
         plugins.removePlugin(QStringLiteral("test.voice"));
         plugins.removePlugin(QStringLiteral("whisper"));
+        plugins.removePlugin(QStringLiteral("test.backup"));
+        QVERIFY(!plugins.backupAvailable());
         QVERIFY(!plugins.translationAvailable());
         QVERIFY(!plugins.contextAvailable());
         QVERIFY(!plugins.voiceAvailable());
         QVERIFY(!plugins.speechAvailable());
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+    // Issue #134: backup contract through a fixture add-on, updated
+    // add-on used without restart, removed add-on fails plainly.
+    void backupPluginContract()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Backup plugin fixture needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins *plugins = Plugins::instance();
+        const QString pluginDir = dir.filePath(QStringLiteral("test.backup"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        const auto writeManifest = [&](const QString &version) {
+            return writeFile(pluginDir + QStringLiteral("/plugin.json"),
+                             QStringLiteral("{\"id\":\"test.backup\",\"name\":\"Fixture Backup\","
+                                            "\"version\":\"%1\",\"apiVersion\":1,\"type\":\"backup\","
+                                            "\"hosts\":[],\"fileExport\":true,"
+                                            "\"entry\":{\"type\":\"python\",\"file\":\"main.py\"}}")
+                                 .arg(version)
+                                 .toUtf8());
+        };
+        QVERIFY(writeManifest(QStringLiteral("1.0.0")));
+        const QByteArray mainPy =
+            "import json,os,shutil,sys\n"
+            "req=json.load(sys.stdin)\n"
+            "store=os.path.join(os.getcwd(),'store'); os.makedirs(store,exist_ok=True)\n"
+            "a=req.get('action')\n"
+            "if a=='backup':\n"
+            "    dst=os.path.join(store,req['name']); shutil.copyfile(req['archivePath'],dst)\n"
+            "    print(json.dumps({'ok':True,'id':req['name'],'name':req['name'],'size':os.path.getsize(dst)}))\n"
+            "elif a=='list':\n"
+            "    items=[{'id':n,'name':n,'size':os.path.getsize(os.path.join(store,n)),'when':'2026-12-30T00:00:00Z'} "
+            "for n in sorted(os.listdir(store),reverse=True)]\n"
+            "    print(json.dumps({'ok':True,'backups':items}))\n"
+            "elif a=='download':\n"
+            "    shutil.copyfile(os.path.join(store,req['id']),req['archivePath']); print(json.dumps({'ok':True}))\n"
+            "elif a=='delete':\n"
+            "    os.remove(os.path.join(store,req['id'])); print(json.dumps({'ok':True}))\n"
+            "elif a=='export':\n"
+            "    shutil.copyfile(req['archivePath'],req['path']); print(json.dumps({'ok':True,'size':1}))\n"
+            "elif a=='import':\n"
+            "    shutil.copyfile(req['path'],req['archivePath']); print(json.dumps({'ok':True,'size':1}))\n"
+            "else:\n"
+            "    print(json.dumps({'ok':True,'label':'fixture'}))\n";
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/main.py"), mainPy));
+        plugins->refresh();
+        plugins->setEnabled(QStringLiteral("test.backup"), true);
+        QVERIFY(plugins->backupAvailable());
+        BackupService *backup = BackupService::instance();
+        QCOMPARE(backup->sections().size(), 1);
+
+        backup->backupNow(QStringLiteral("test.backup"));
+        QTRY_VERIFY_WITH_TIMEOUT(!backup->busy(), 30000);
+        QVERIFY2(backup->error().isEmpty(), qPrintable(backup->error()));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !backup->busy() &&
+                backup->sections().first().toMap().value(QStringLiteral("archives")).toList().size() == 1,
+            30000);
+        const QVariantMap section = backup->sections().first().toMap();
+        QVERIFY(section.value(QStringLiteral("lastLabel")).toString() != QStringLiteral("—"));
+        const QString archiveId =
+            section.value(QStringLiteral("archives")).toList().first().toMap().value(QStringLiteral("id")).toString();
+        QVERIFY(archiveId.startsWith(QStringLiteral("langplayer-backup-")));
+
+        // Updated add-on (v2) is picked up without restarting.
+        QVERIFY(writeManifest(QStringLiteral("2.0.0")));
+        plugins->refresh();
+        QCOMPARE(backup->sections().first().toMap().value(QStringLiteral("version")).toString(),
+                 QStringLiteral("2.0.0"));
+
+        const QString exportPath = dir.filePath(QStringLiteral("exported.tar"));
+        backup->exportToFile(QStringLiteral("test.backup"), QUrl::fromLocalFile(exportPath));
+        QTRY_VERIFY_WITH_TIMEOUT(!backup->busy(), 30000);
+        QVERIFY(QFileInfo::exists(exportPath));
+        backup->importFromFile(QStringLiteral("test.backup"), QUrl::fromLocalFile(exportPath));
+        QTRY_VERIFY_WITH_TIMEOUT(!backup->busy(), 30000);
+        QVERIFY2(backup->error().isEmpty(), qPrintable(backup->error()));
+        backup->restoreArchive(QStringLiteral("test.backup"), archiveId);
+        QTRY_VERIFY_WITH_TIMEOUT(!backup->busy(), 30000);
+        QVERIFY2(backup->error().isEmpty(), qPrintable(backup->error()));
+        backup->deleteArchive(QStringLiteral("test.backup"), archiveId);
+        QTRY_VERIFY_WITH_TIMEOUT(!backup->busy(), 30000);
+
+        plugins->setEnabled(QStringLiteral("test.backup"), false);
+        QVERIFY(!plugins->backupAvailable());
+        QVERIFY(backup->sections().isEmpty());
+        backup->backupNow(QStringLiteral("test.backup"));
+        QVERIFY(!backup->error().isEmpty());
+        plugins->setEnabled(QStringLiteral("test.backup"), true);
+        plugins->removePlugin(QStringLiteral("test.backup"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
     }
 
     void voiceLanguageMatch()

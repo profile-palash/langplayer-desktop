@@ -49,9 +49,7 @@ class AppSettings : public QObject
     // Google email/refresh token stay C++-only: QML shows sign-in state
     // through GoogleAuth, never the token itself (#134).
     Q_PROPERTY(QString backupSchedule READ backupSchedule WRITE setBackupSchedule NOTIFY backupScheduleChanged)
-    Q_PROPERTY(QString lastBackupAt READ lastBackupAt WRITE setLastBackupAt NOTIFY lastBackupAtChanged)
-    Q_PROPERTY(qint64 lastBackupBytes READ lastBackupBytes WRITE setLastBackupBytes NOTIFY lastBackupBytesChanged)
-    Q_PROPERTY(QString lastBackupFileId READ lastBackupFileId WRITE setLastBackupFileId NOTIFY lastBackupFileIdChanged)
+    Q_PROPERTY(QString backupPluginId READ backupPluginId WRITE setBackupPluginId NOTIFY backupPluginIdChanged)
     Q_PROPERTY(QStringList recent READ recent NOTIFY recentChanged)
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)
 
@@ -105,21 +103,14 @@ public:
     void setGoogleEmail(const QString &v);
     QString googleRefreshToken() const;
     void setGoogleRefreshToken(const QString &v);
-    // Bring-your-own Google OAuth client (for builds without a compiled-in
-    // secret, e.g. self-compiled). Stored in the settings file, not encrypted, and
-    // never included in backup exports. Empty when not set.
-    QString googleOwnClientId() const;
-    void setGoogleOwnClientId(const QString &v);
-    QString googleOwnClientSecret() const;
-    void setGoogleOwnClientSecret(const QString &v);
     QString backupSchedule() const;
     void setBackupSchedule(const QString &v);
-    QString lastBackupAt() const;
-    void setLastBackupAt(const QString &v);
-    qint64 lastBackupBytes() const;
-    void setLastBackupBytes(qint64 v);
-    QString lastBackupFileId() const;
-    void setLastBackupFileId(const QString &v);
+    QString backupPluginId() const;
+    void setBackupPluginId(const QString &v);
+    // Per-backup-add-on last-backup state (#134), stored on this
+    // computer only and never exported in a backup archive.
+    QString backupState(const QString &pluginId, const QString &field) const;
+    void setBackupState(const QString &pluginId, const QString &field, const QString &value);
     QJsonObject exportJson() const;
     void importJson(const QJsonObject &object);
     QStringList recent() const;
@@ -163,11 +154,9 @@ signals:
     void asrModelChanged();
     void googleEmailChanged();
     void googleRefreshTokenChanged();
-    void googleOwnClientChanged();
     void backupScheduleChanged();
-    void lastBackupAtChanged();
-    void lastBackupBytesChanged();
-    void lastBackupFileIdChanged();
+    void backupPluginIdChanged();
+    void backupStateChanged();
     void recentChanged();
 
 private:

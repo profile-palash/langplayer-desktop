@@ -601,6 +601,7 @@ private slots:
         QVERIFY(!pageIds().contains(QStringLiteral("translation")));
         QVERIFY(!pageIds().contains(QStringLiteral("context")));
         QVERIFY(!pageIds().contains(QStringLiteral("asr")));
+        QVERIFY(!pageIds().contains(QStringLiteral("backup")));
         QVERIFY(!subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
         QVERIFY(translationMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Load")));
         for (const QVariant &option : translationMenu->property("options").toList())
@@ -632,6 +633,9 @@ private slots:
         writePlugin(QStringLiteral("test.context"),
                     R"({"id":"test.context","name":"Context","version":"1.0.0","apiVersion":1,)"
                     R"("type":"context","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("test.backup"),
+                    R"({"id":"test.backup","name":"Backup","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"backup","hosts":[],"entry":{"type":"python","file":"main.py"}})");
         writePlugin(QStringLiteral("whisper"),
                     R"({"id":"whisper","name":"Speech","version":"1.0.0","apiVersion":1,)"
                     R"("type":"speech","hosts":[],"entry":{"type":"executable","file":"langplayer-whisper-plugin"}})",
@@ -645,10 +649,12 @@ private slots:
         plugins->setEnabled(QStringLiteral("test.translate"), true);
         plugins->setEnabled(QStringLiteral("test.context"), true);
         plugins->setEnabled(QStringLiteral("whisper"), true);
+        plugins->setEnabled(QStringLiteral("test.backup"), true);
         QTRY_VERIFY(translateRow->property("visible").toBool());
         QVERIFY(pageIds().contains(QStringLiteral("translation")));
         QVERIFY(pageIds().contains(QStringLiteral("context")));
         QVERIFY(pageIds().contains(QStringLiteral("asr")));
+        QVERIFY(pageIds().contains(QStringLiteral("backup")));
         QVERIFY(subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
         bool hasAuto = false;
         for (const QVariant &option : translationMenu->property("options").toList())
@@ -665,15 +671,18 @@ private slots:
         plugins->setEnabled(QStringLiteral("test.translate"), false);
         plugins->setEnabled(QStringLiteral("test.context"), false);
         plugins->setEnabled(QStringLiteral("whisper"), false);
+        plugins->setEnabled(QStringLiteral("test.backup"), false);
         QTRY_VERIFY(!translateRow->isVisible());
         QVERIFY(!pageIds().contains(QStringLiteral("translation")));
         QVERIFY(!pageIds().contains(QStringLiteral("context")));
         QVERIFY(!pageIds().contains(QStringLiteral("asr")));
+        QVERIFY(!pageIds().contains(QStringLiteral("backup")));
         QVERIFY(!contextSection->property("visible").toBool());
 
         plugins->removePlugin(QStringLiteral("test.translate"));
         plugins->removePlugin(QStringLiteral("test.context"));
         plugins->removePlugin(QStringLiteral("whisper"));
+        plugins->removePlugin(QStringLiteral("test.backup"));
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
         plugins->refresh();
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));

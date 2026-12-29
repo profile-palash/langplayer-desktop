@@ -284,31 +284,27 @@ Long text boxes in Settings, like an add-on prompt, wrap inside the box.
 
 ## Backups
 
-Settings → Backup can back up your saved words and settings
-to a hidden folder in your Google Drive, on a schedule or on demand.
-Add-on settings are not backed up, so keys never travel in a backup. Sign in
-with Google there; words from Drive backups are merged with the words on this
-computer. Only the latest backup is kept.
+Backup is an add-on. Install one in Settings → Add-ons → **Backup**:
 
-Some builds (for example ones you compile yourself from source) have no
-built-in Google client secret, so Google sign-in is hidden there. **Export to file / Import from file** always works for moving words
-between computers.
+- **Local backup** keeps backups in a folder on this computer
+  (latest 5 by default; change it in its settings) and adds
+  **Export to file / Import from file** for moving words between
+  computers.
+- **Google backup** keeps backups in a hidden folder in your Google
+  Drive. Sign in with Google in Settings → Backup; words from Google
+  backups are merged with the words on this computer, so nothing is
+  lost. Only the latest Google backup is kept.
 
-### Your own Google client (advanced)
+The Backup settings page shows only while a backup add-on is
+installed and switched on. Backups can run on a schedule (off, every
+hour, twice a day, daily or weekly) with the add-on you choose.
+Add-on settings and Google sign-in are never inside a backup file,
+so keys and sign-in never travel. Restoring merges words; words on
+this computer are kept.
 
-You can use your own Google Cloud OAuth client instead of the built-in one —
-this also enables Drive backup in builds without a built-in secret:
-
-1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
-   create an OAuth client of type **Desktop app** and enable the Google Drive API.
-2. Download its JSON (`client_secret_*.json`).
-3. In Settings → Backup → *Your own Google client*, import that JSON, or paste
-   the client ID and secret.
-
-Your secret is stored in the settings file on this computer only (not
-encrypted) and is never included in backup exports. Changing the client signs
-you out: refresh tokens and Drive backups belong to the client that created
-them, so backups made with a different client will not appear.
+Some builds (for example ones you compile yourself from source) have
+no built-in Google sign-in, so Google backup cannot sign in there.
+Local backup still works.
 
 ## Where LangPlayer keeps its files
 
