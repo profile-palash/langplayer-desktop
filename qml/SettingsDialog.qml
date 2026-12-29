@@ -503,7 +503,7 @@ Dialog {
             text: qsTr("Channel 1 and Channel 2 are the free translators. They need no sign-in.")
         }
         Hint {
-            text: qsTr("If a translation add-on is installed in Add-ons, LangPlayer uses it first, so it can be fixed or updated without a LangPlayer update. If it cannot translate, the translator above is used instead. An online add-on sends the word or line online to translate it.")
+            text: qsTr("If a translation add-on is installed in Add-ons, LangPlayer uses it first, so it can be fixed or updated without a LangPlayer update. Updating the add-on takes effect for new lines without restarting LangPlayer; lines already translated may stay as shown. If the add-on cannot translate, the translator above is used instead. An online add-on sends the word or line online to translate it.")
         }
         Hint {
             text: qsTr("The other choices are the AI APIs you added under AI APIs, listed by name.")

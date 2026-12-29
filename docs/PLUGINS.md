@@ -463,7 +463,9 @@ takes longer than **30 seconds**, LangPlayer falls back to its built-in
 providers for now, so translation keeps working with no add-on installed;
 the offline dictionary packs and translations already shown keep working
 either way, and with no provider reachable the user sees one plain message.
-Your error message is not shown, so keep diagnostics on stderr.
+Updating the add-on takes effect for new words/lines without restarting
+LangPlayer; translations already shown may stay cached. Your error message
+is not shown, so keep diagnostics on stderr.
 
 Manifest: `"type": "translate"`, `"hosts": []`, and the languages you can
 translate between (omit `languages`, or use `["*"]`, for every language):

@@ -1,4 +1,5 @@
 #include "appsettings.h"
+#include "contextai.h"
 #include "plugins.h"
 #include "session.h"
 #include "translation.h"
@@ -9,6 +10,8 @@
 #include <QJsonDocument>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -111,6 +114,62 @@ QByteArray pluginManifest(const QString &id, const QString &name, const QString 
         .arg(id, name, version, host)
         .toUtf8();
 }
+
+// Local OpenAI-compatible stand-in for the built-in translator/Context AI,
+// so cascade tests never touch the real network or a quota. It echoes the
+// last user message back with a "builtin:" marker (numbering preserved).
+class MockBuiltinServer : public QObject
+{
+public:
+    MockBuiltinServer()
+    {
+        connect(&m_server, &QTcpServer::newConnection, this, [this] {
+            QTcpSocket *socket = m_server.nextPendingConnection();
+            auto *buffer = new QByteArray;
+            connect(socket, &QTcpSocket::readyRead, socket, [socket, buffer] {
+                buffer->append(socket->readAll());
+                const int split = buffer->indexOf("\r\n\r\n");
+                if (split < 0)
+                    return;
+                int length = 0;
+                for (const QByteArray &line : buffer->left(split).split('\n')) {
+                    if (line.toLower().startsWith("content-length:"))
+                        length = line.mid(15).trimmed().toInt();
+                }
+                if (buffer->size() - split - 4 < length)
+                    return;
+                const QJsonObject body = QJsonDocument::fromJson(buffer->mid(split + 4, length)).object();
+                const QJsonArray messages = body.value(QStringLiteral("messages")).toArray();
+                QString user = messages.last().toObject().value(QStringLiteral("content")).toString();
+                // Translation prompts end with the numbered lines; keep the
+                // numbering so parseNumbered sees the same shape.
+                const int numbered = user.lastIndexOf(QStringLiteral("\n1. "));
+                if (numbered >= 0)
+                    user = user.mid(numbered + 1);
+                QStringList out;
+                for (const QString &line : user.split(u'\n')) {
+                    const int dot = line.indexOf(QStringLiteral(". "));
+                    out << (dot >= 0 ? line.left(dot + 2) + QStringLiteral("builtin:") + line.mid(dot + 2)
+                                     : QStringLiteral("builtin:") + line);
+                }
+                const QJsonObject reply{
+                    {QStringLiteral("choices"),
+                     QJsonArray{QJsonObject{
+                         {QStringLiteral("message"), QJsonObject{{QStringLiteral("content"), out.join(u'\n')}}}}}}};
+                const QByteArray payload = QJsonDocument(reply).toJson(QJsonDocument::Compact);
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                              QByteArray::number(payload.size()) + "\r\nConnection: close\r\n\r\n" + payload);
+                socket->disconnectFromHost();
+                delete buffer;
+            });
+        });
+    }
+    bool listen() { return m_server.listen(QHostAddress::LocalHost, 0); }
+    QString baseUrl() const { return QStringLiteral("http://127.0.0.1:%1/v1").arg(m_server.serverPort()); }
+
+private:
+    QTcpServer m_server;
+};
 
 bool hasPython()
 {
@@ -726,6 +785,185 @@ private slots:
         QCOMPARE(QString::fromUtf8(marker.readAll()), QStringLiteral("setup\ntranslate\ntranslate\n"));
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
         Plugins::instance()->refresh();
+    }
+
+    // Issue #130 cascade: built-in fallback with no add-on, add-on first
+    // after install, updated add-on code for new lines without restarting
+    // (same service instance throughout), and built-in again when the
+    // add-on is disabled, removed, or broken. Already-cached lines may
+    // stay as first shown; new lines must use the updated add-on.
+    // Context AI follows the same rule.
+    void translationCascadeUsesUpdatedAddon()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Translate plugin setup needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        Plugins *plugins = Plugins::instance();
+        plugins->refresh();
+        QCOMPARE(plugins->plugins().size(), 0);
+
+        MockBuiltinServer server;
+        QVERIFY(server.listen());
+        AppSettings *settings = AppSettings::instance();
+        const QString oldProvider = settings->translationProvider();
+        const QString oldContextProvider = settings->contextProvider();
+        const bool oldOffline = settings->offlineDictionary();
+        const QString apiId = settings->addAiApi(QStringLiteral("Cascade test"), QStringLiteral("openai"));
+        settings->updateAiApi(apiId, QStringLiteral("baseUrl"), server.baseUrl());
+        settings->updateAiApi(apiId, QStringLiteral("apiKey"), QStringLiteral("test-key"));
+        settings->setTranslationProvider(QStringLiteral("api:") + apiId);
+        settings->setContextProvider(QStringLiteral("api:") + apiId);
+        settings->setOfflineDictionary(false);
+
+        TranslationService service;
+        const auto translateOne = [&](const QString &line) {
+            bool done = false;
+            QStringList results;
+            QString error;
+            service.translateMany({line}, QStringLiteral("en"), QStringLiteral("bn"), &service,
+                                  [&](const QStringList &texts, const QString &err) {
+                                      results = texts;
+                                      error = err;
+                                      done = true;
+                                  });
+            if (!QTest::qWaitFor([&] { return done; }, 15000))
+                return QStringLiteral("<timeout>");
+            if (!error.isEmpty())
+                return QStringLiteral("<error:") + error + QStringLiteral(">");
+            return results.value(0);
+        };
+        const auto installZip = [&](const QString &fileName, const QByteArray &manifest, const QByteArray &mainPy) {
+            const QString zipPath = dir.filePath(fileName);
+            if (!writeFile(zipPath,
+                           makeZip({{QStringLiteral("plugin.json"), manifest}, {QStringLiteral("main.py"), mainPy}})))
+                return false;
+            if (!plugins->installFromFile(QUrl::fromLocalFile(zipPath)))
+                return false;
+            return QTest::qWaitFor([&] { return !plugins->busy(); }, 15000);
+        };
+        const auto translateManifest = [](const QString &version) {
+            return QStringLiteral(R"({"id":"test.cascade","name":"Cascade Translator","version":"%1",)"
+                                  R"("apiVersion":1,"type":"translate","hosts":[],"languages":["en","bn"],)"
+                                  R"("entry":{"type":"python","file":"main.py"}})")
+                .arg(version)
+                .toUtf8();
+        };
+        const auto translateMain = [](const QString &marker) {
+            return QStringLiteral("import json,os,sys\n"
+                                  "req=json.load(sys.stdin)\n"
+                                  "marker=os.path.join(os.path.dirname(os.getcwd()),'cascade-actions.txt')\n"
+                                  "open(marker,'a').write('%1:'+req.get('action','')+'\\n')\n"
+                                  "if req.get('action')=='translate':\n"
+                                  "    print(json.dumps({'ok':True,'text':'%1:'+req['text']}))\n"
+                                  "else:\n"
+                                  "    print(json.dumps({'ok':True}))\n")
+                .arg(marker)
+                .toUtf8();
+        };
+        const QString tag = dir.path();
+        const QString line1 = QStringLiteral("cascade one ") + tag;
+        const QString line2 = QStringLiteral("cascade two ") + tag;
+        const QString line3 = QStringLiteral("cascade three ") + tag;
+        const QString line4 = QStringLiteral("cascade four ") + tag;
+        const QString line5 = QStringLiteral("cascade five ") + tag;
+        const QString line6 = QStringLiteral("cascade six ") + tag;
+
+        // 1. No add-on: built-in fallback works.
+        QCOMPARE(translateOne(line1), QStringLiteral("builtin:") + line1);
+
+        // 2. Install v1: next uncached line uses the add-on first.
+        QVERIFY(installZip(QStringLiteral("cascade-v1.zip"), translateManifest(QStringLiteral("1.0.0")),
+                           translateMain(QStringLiteral("v1"))));
+        QCOMPARE(plugins->status(), QStringLiteral("Installed Cascade Translator 1.0.0."));
+        QCOMPARE(plugins->plugins().first().toMap().value(QStringLiteral("version")).toString(),
+                 QStringLiteral("1.0.0"));
+        QCOMPARE(translateOne(line2), QStringLiteral("v1:") + line2);
+
+        // 3. Update to v2 in the same app instance: setup runs, version
+        // shows, new line uses v2; the already-cached line stays v1.
+        QVERIFY(installZip(QStringLiteral("cascade-v2.zip"), translateManifest(QStringLiteral("2.0.0")),
+                           translateMain(QStringLiteral("v2"))));
+        QCOMPARE(plugins->status(), QStringLiteral("Installed Cascade Translator 2.0.0."));
+        QCOMPARE(plugins->plugins().first().toMap().value(QStringLiteral("version")).toString(),
+                 QStringLiteral("2.0.0"));
+        QCOMPARE(translateOne(line3), QStringLiteral("v2:") + line3);
+        QCOMPARE(translateOne(line2), QStringLiteral("v1:") + line2); // cached, stated plainly
+
+        // 4. Disabled, then removed: built-in takes over, no stuck line.
+        plugins->setEnabled(QStringLiteral("test.cascade"), false);
+        QCOMPARE(translateOne(line4), QStringLiteral("builtin:") + line4);
+        plugins->setEnabled(QStringLiteral("test.cascade"), true);
+        plugins->removePlugin(QStringLiteral("test.cascade"));
+        QCOMPARE(plugins->plugins().size(), 0);
+        QCOMPARE(translateOne(line5), QStringLiteral("builtin:") + line5);
+
+        // 5. Broken add-on: setup ok, translate fails, built-in fallback.
+        QVERIFY(installZip(QStringLiteral("cascade-v3.zip"), translateManifest(QStringLiteral("3.0.0")),
+                           QByteArray("import json,sys\n"
+                                      "req=json.load(sys.stdin)\n"
+                                      "if req.get('action')=='translate':\n"
+                                      "    print(json.dumps({'error':'translate','message':'broken'}))\n"
+                                      "else:\n"
+                                      "    print(json.dumps({'ok':True}))\n")));
+        QCOMPARE(translateOne(line6), QStringLiteral("builtin:") + line6);
+        plugins->removePlugin(QStringLiteral("test.cascade"));
+
+        QFile marker(dir.filePath(QStringLiteral("plugins/cascade-actions.txt")));
+        QVERIFY(marker.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(marker.readAll()),
+                 QStringLiteral("v1:setup\nv1:translate\nv2:setup\nv2:translate\n"));
+
+        // Context AI cascade: built-in, then add-on v1, updated v2, then
+        // removed back to built-in, all without restarting.
+        ContextAi context;
+        const auto explainOne = [&](const QString &word) {
+            context.explain(word, {QStringLiteral("line with ") + word}, QStringLiteral("en"), QStringLiteral("bn"));
+            if (!QTest::qWaitFor([&] { return !context.busy(); }, 15000))
+                return QStringLiteral("<timeout>");
+            return context.error().isEmpty() ? context.text() : QStringLiteral("<error:") + context.error() + u'>';
+        };
+        QVERIFY2(explainOne(QStringLiteral("alpha")).contains(QStringLiteral("builtin:")),
+                 qPrintable(context.text() + context.error()));
+        const auto contextManifest = [](const QString &version) {
+            return QStringLiteral(
+                       R"({"id":"test.context","name":"Cascade Context","version":"%1",)"
+                       R"("apiVersion":1,"type":"context","hosts":[],"entry":{"type":"python","file":"main.py"}})")
+                .arg(version)
+                .toUtf8();
+        };
+        const auto contextMain = [](const QString &marker) {
+            return QStringLiteral("import json,sys\n"
+                                  "req=json.load(sys.stdin)\n"
+                                  "if req.get('action')=='explain':\n"
+                                  "    print(json.dumps({'ok':True,'text':'%1:'+req['word']}))\n"
+                                  "else:\n"
+                                  "    print(json.dumps({'ok':True}))\n")
+                .arg(marker)
+                .toUtf8();
+        };
+        QVERIFY(installZip(QStringLiteral("context-v1.zip"), contextManifest(QStringLiteral("1.0.0")),
+                           contextMain(QStringLiteral("ctxv1"))));
+        QCOMPARE(explainOne(QStringLiteral("bravo")), QStringLiteral("ctxv1:bravo"));
+        QVERIFY(installZip(QStringLiteral("context-v2.zip"), contextManifest(QStringLiteral("2.0.0")),
+                           contextMain(QStringLiteral("ctxv2"))));
+        QCOMPARE(plugins->plugins().first().toMap().value(QStringLiteral("version")).toString(),
+                 QStringLiteral("2.0.0"));
+        QCOMPARE(explainOne(QStringLiteral("charlie")), QStringLiteral("ctxv2:charlie"));
+        plugins->removePlugin(QStringLiteral("test.context"));
+        QVERIFY2(explainOne(QStringLiteral("delta")).contains(QStringLiteral("builtin:")),
+                 qPrintable(context.text() + context.error()));
+
+        settings->setTranslationProvider(oldProvider);
+        settings->setContextProvider(oldContextProvider);
+        settings->setOfflineDictionary(oldOffline);
+        settings->removeAiApi(apiId);
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
     }
 
     // A registry translate entry is kind "plugin" with type "translate";

@@ -25,6 +25,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Fullscreen still has no top bar.
 - Touchpad swipe and mouse drag now go the other way: left for the
   next subtitle, right for the previous one.
+- Translation still uses an installed translation add-on first and the
+  built-in translator as fallback. Updating the add-on now is checked
+  end to end: new lines use the updated add-on without restarting
+  LangPlayer, and disabling, removing, or breaking the add-on falls
+  back to the built-in translator. Lines already translated may stay
+  as shown.
 
 ## [0.1.12] - 2026-12-29
 
