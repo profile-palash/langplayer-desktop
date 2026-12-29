@@ -17,9 +17,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   add-on was updated, and picking another track while one is still
   downloading is no longer overridden when the first one arrives.
 - Auto-generated YouTube subtitles that YouTube serves directly
-  through its caption playlist load directly, and auto-translated
-  tracks YouTube refuses to download now fail sooner with a clear
-  warning instead of a long silent wait.
+  through its caption playlist load directly. Dead auto-translated
+  entries YouTube refuses to download (such as Auto-generated
+  Bangla on many videos) are hidden from the subtitle and
+  translation menus instead of appearing as choices that never
+  load; manual subtitles, original auto-generated captions, and
+  direct languages such as Spanish and Arabic stay.
 
 ## [0.1.11] - 2026-12-29
 

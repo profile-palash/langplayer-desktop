@@ -235,10 +235,11 @@ private:
         // The plugin must download this track itself; a plain app
         // fetch of its URL can return an empty body.
         bool impersonate = false;
-        // Auto-translated track: the site translated its original
-        // auto captions into this language on demand. That download
-        // can be refused while the original captions work, so it is
-        // tried once and then fails clearly (issue #123).
+        // Auto-translated track kept because the site serves it
+        // directly through its caption playlist. Tlang-only
+        // translated entries with no such playlist are hidden at
+        // resolve time instead of offered as dead menu choices
+        // (issue #123).
         bool translated = false;
         QString sourceLanguage;
     };

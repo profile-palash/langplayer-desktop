@@ -112,12 +112,19 @@ from English) should carry `"translated": true` and
 `"sourceLanguage": "en"` (the original language) on its subtitle
 entry, and the subtitle request then carries `"translated": true`.
 That on-demand translated download can be refused even though the
-original auto captions work, so a plugin may try it once only and
-then fail clearly instead of leaving the user waiting through
-repeated refused downloads. If the track also has an HLS caption
+original auto captions work. If the track also has an HLS caption
 playlist entry, return that URL: its segments are served directly
-in that language. Older plugins that return neither field keep
-working exactly as before.
+in that language, and the entry stays in the menus. If a translated
+track has no such direct playlist — its caption URL only names a
+translation target (`tlang`) — do not return it: LangPlayer hides
+those dead entries instead of offering menu choices that never
+load, including entries from older plugins detected from the
+caption URL. This is a direct metadata marker only; never probe or
+download every subtitle entry to test whether it is dead. Manual
+tracks and original auto-generated captions are always returned.
+Hiding is for now and reversible: if a direct on-demand translated
+subtitle stream becomes available later, those entries should be
+returned again.
 
 ## Contract rules
 
@@ -134,8 +141,9 @@ working exactly as before.
 - `subtitles[].format` is `srt`, `vtt`, or `ass`. `language` is a language
   code (`en`, `es`, `pt-BR`…). Set `auto: true` for auto-generated captions.
   LangPlayer prefers an uploaded subtitle in the user's learning language,
-  then auto-generated, then others — return everything you found and let
-  LangPlayer choose. Return URLs; LangPlayer downloads the chosen track
+  then auto-generated, then others — return every loadable track you
+  found and let LangPlayer choose (dead tlang-only translated entries
+  above are the exception). Return URLs; LangPlayer downloads the chosen track
   itself. Exception: if a track's URL only works when your plugin
   downloads it (for example it needs browser impersonation, and a plain
   fetch returns an empty body), set `"impersonate": true` on that

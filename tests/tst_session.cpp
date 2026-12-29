@@ -1503,6 +1503,110 @@ private slots:
         QCOMPARE(s.activeText(), QStringLiteral("en manual one")); // unchanged
     }
 
+    // Issue #123: dead auto-translated entries are hidden by direct
+    // metadata only. An older add-on may still return tlang-only
+    // Bangla/Hindi entries with no HLS caption playlist; those must
+    // not appear in subtitle/translation menus, while manual tracks,
+    // original auto captions, and HLS-served Spanish/Arabic stay.
+    // A remembered translation choice pointing at a hidden entry
+    // falls back cleanly to Automatic. Nothing is probed/downloaded
+    // to decide this.
+    void hideDeadTranslatedPluginSubtitles()
+    {
+        AppSettings *settings = AppSettings::instance();
+        const QString study = settings->studyLang();
+        const QString location = QStringLiteral("https://www.youtube.com/watch?v=hideDead123");
+        // Study Bangla with only dead Auto Bangla on offer: nothing
+        // is auto-loaded, and the remembered Auto Bangla translation
+        // choice from before hiding must be cleared to Automatic.
+        settings->setStudyLang(QStringLiteral("bn"));
+        settings->setTranslationChoice(
+            location,
+            QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("kind"), QStringLiteral("plugin")},
+                                                        {QStringLiteral("language"), QStringLiteral("bn")},
+                                                        {QStringLiteral("auto"), true},
+                                                        {QStringLiteral("label"),
+                                                         QStringLiteral("Auto-generated (Bangla)")}})
+                                  .toJson(QJsonDocument::Compact)));
+
+        Plugins::Plugin plugin;
+        plugin.id = QStringLiteral("test.yt");
+        plugin.name = QStringLiteral("YouTube");
+        plugin.entryType = QStringLiteral("python");
+        plugin.entryFile = QStringLiteral("main.py");
+        plugin.dir = QStringLiteral("/nonexistent");
+
+        auto sub = [](const QString &lang, const QString &label, const QString &url, const QString &format,
+                      bool autoGen, bool translated = false) {
+            QJsonObject object{{QStringLiteral("language"), lang},
+                               {QStringLiteral("label"), label},
+                               {QStringLiteral("url"), url},
+                               {QStringLiteral("format"), format},
+                               {QStringLiteral("auto"), autoGen},
+                               {QStringLiteral("impersonate"), true}};
+            if (translated) {
+                object.insert(QStringLiteral("translated"), true);
+                object.insert(QStringLiteral("sourceLanguage"), QStringLiteral("en"));
+            }
+            return object;
+        };
+        Session s;
+        s.setPluginSubtitlesForTesting(
+            plugin,
+            QJsonArray{
+                sub(QStringLiteral("en"), QStringLiteral("English"), QStringLiteral("https://example.invalid/en.srt"),
+                    QStringLiteral("srt"), false),
+                sub(QStringLiteral("ar"), QStringLiteral("Arabic"), QStringLiteral("https://example.invalid/ar.srt"),
+                    QStringLiteral("srt"), false),
+                // Manual track stays even if its URL carries tlang.
+                sub(QStringLiteral("hi"), QStringLiteral("Hindi"),
+                    QStringLiteral("https://example.invalid/timedtext?lang=en&tlang=hi&kind=asr"),
+                    QStringLiteral("srt"), false),
+                sub(QStringLiteral("en"), QStringLiteral("English"),
+                    QStringLiteral("https://example.invalid/timedtext?lang=en&kind=asr"), QStringLiteral("srt"),
+                    true),
+                sub(QStringLiteral("es"), QStringLiteral("Spanish"),
+                    QStringLiteral("https://example.invalid/api/manifest/hls_timedtext_playlist/x/playlist/index.m3u8"),
+                    QStringLiteral("vtt"), true, true),
+                sub(QStringLiteral("ar"), QStringLiteral("Arabic"),
+                    QStringLiteral("https://example.invalid/api/manifest/hls_timedtext_playlist/y/playlist/index.m3u8"),
+                    QStringLiteral("vtt"), true, true),
+                // Older add-on raw-code label becomes a plain name.
+                sub(QStringLiteral("pt-BR"), QStringLiteral("pt-BR"),
+                    QStringLiteral("https://example.invalid/api/manifest/hls_timedtext_playlist/z/playlist/index.m3u8"),
+                    QStringLiteral("vtt"), true),
+                // Dead: flagged translated, tlang-only, no playlist.
+                sub(QStringLiteral("bn"), QStringLiteral("Bangla"),
+                    QStringLiteral("https://example.invalid/timedtext?lang=en&tlang=bn&kind=asr"),
+                    QStringLiteral("srt"), true, true),
+                // Dead from an older add-on: no flag, URL still says tlang.
+                sub(QStringLiteral("hi"), QStringLiteral("Hindi"),
+                    QStringLiteral("https://example.invalid/timedtext?lang=en&tlang=hi&kind=asr"),
+                    QStringLiteral("srt"), true),
+            },
+            location);
+
+        QStringList labels;
+        for (const QVariant &v : s.subtitleOptions())
+            labels << v.toMap().value("label").toString();
+        QVERIFY(labels.contains(QStringLiteral("English")));
+        QVERIFY(labels.contains(QStringLiteral("Arabic")));
+        QVERIFY(labels.contains(QStringLiteral("Hindi"))); // manual
+        QVERIFY(labels.contains(QStringLiteral("Auto-generated (English)")));
+        QVERIFY(labels.contains(QStringLiteral("Auto-generated (Spanish)")));
+        QVERIFY(labels.contains(QStringLiteral("Auto-generated (Arabic)")));
+        QVERIFY(labels.contains(QStringLiteral("Auto-generated (Portuguese)")));
+        QVERIFY(!labels.contains(QStringLiteral("Auto-generated (Bangla)")));
+        QVERIFY(!labels.contains(QStringLiteral("Auto-generated (Hindi)")));
+        // Off + 3 manual + original auto + 3 HLS auto.
+        QCOMPARE(labels.size(), 8);
+        QVERIFY(s.subtitleLoadingLabel().isEmpty()); // dead study track not auto-loaded
+        QCOMPARE(s.translationKey(), QStringLiteral("auto"));
+        QVERIFY(settings->translationChoice(location).isEmpty());
+
+        settings->setStudyLang(study);
+    }
+
     // Finished add-on status messages clear themselves; video fit choice
     // round-trips through Settings (Fit is the default in the menus).
     void statusAutoClearAndVideoFit()
