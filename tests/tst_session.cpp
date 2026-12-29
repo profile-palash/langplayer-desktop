@@ -1145,6 +1145,27 @@ private slots:
         s.setTranslateEnabled(true);
         QCOMPARE(s.activeTranslation(), QStringLiteral("Translation one"));
 
+        // The transcript shows the translation under each study line it
+        // overlaps in time (study cue 2 is 4.0-6.0, both translation cues
+        // overlap it; cue 1 has none).
+        CueModel *model = s.cues();
+        const int translationRole = model->roleNames().key("translation");
+        const int textRole = model->roleNames().key("cueText");
+        QCOMPARE(model->data(model->index(0), translationRole).toString(), QString());
+        QCOMPARE(model->data(model->index(1), translationRole).toString(),
+                 QStringLiteral("Translation one\nTranslation two"));
+
+        // No study subtitle: the transcript shows the translation lines
+        // themselves instead of staying empty, and follows them.
+        s.selectSubtitle(QStringLiteral("off"));
+        QCOMPARE(model->count(), 2);
+        QCOMPARE(model->data(model->index(0), textRole).toString(), QStringLiteral("Translation one"));
+        s.updateTime(5.6);
+        QCOMPARE(s.transcriptActiveIndex(), 1);
+        QCOMPARE(s.activeTranslation(), QStringLiteral("Translation two"));
+        s.selectSubtitle(QStringLiteral("file:0"));
+        QCOMPARE(model->count(), 4);
+
         // The menu entries say which one is the translation.
         for (const QVariant &v : s.subtitleOptions()) {
             const QVariantMap m = v.toMap();
@@ -1154,6 +1175,77 @@ private slots:
             }
             if (m.value("key") == QStringLiteral("off"))
                 QVERIFY(!m.value("canTranslate").toBool());
+        }
+    }
+
+    // Switching subtitle and translation tracks back and forth many times
+    // (as in the menus) keeps the transcript, its translation lines and
+    // the bottom translation in step, in every combination.
+    void subtitleTranslationSwitchMatrix()
+    {
+        Session s;
+        s.setCuesForTesting(sampleCues()); // file:0 study, 4 cues
+        QVERIFY(s.loadSubtitleData(QStringLiteral("bangla.srt"),
+                                   QStringLiteral("1\n00:00:01,000 --> 00:00:03,000\nBangla one\n\n"
+                                                  "2\n00:00:04,000 --> 00:00:06,000\nBangla two\n")));
+        QVERIFY(s.loadSubtitleData(QStringLiteral("spanish.srt"),
+                                   QStringLiteral("1\n00:00:01,000 --> 00:00:03,000\nSpanish one\n\n"
+                                                  "2\n00:00:04,000 --> 00:00:06,000\nSpanish two\n\n"
+                                                  "3\n00:00:08,000 --> 00:00:10,000\nSpanish three\n")));
+        s.setTranslateEnabled(true);
+        CueModel *model = s.cues();
+        const int textRole = model->roleNames().key("cueText");
+        const int translationRole = model->roleNames().key("translation");
+        auto rowText = [&](int row) { return model->data(model->index(row), textRole).toString(); };
+        auto rowTranslation = [&](int row) { return model->data(model->index(row), translationRole).toString(); };
+
+        for (int round = 0; round < 3; ++round) {
+            // Study + Bangla translation.
+            s.selectSubtitle(QStringLiteral("file:0"));
+            s.selectTranslation(QStringLiteral("file:1"));
+            s.updateTime(4.5);
+            QCOMPARE(model->count(), 4);
+            QCOMPARE(rowTranslation(1), QStringLiteral("Bangla two"));
+            QCOMPARE(s.activeTranslation(), QStringLiteral("Bangla two"));
+
+            // Same study, translation switched to Spanish.
+            s.selectTranslation(QStringLiteral("file:2"));
+            QCOMPARE(rowTranslation(1), QStringLiteral("Spanish two"));
+            QCOMPARE(s.activeTranslation(), QStringLiteral("Spanish two"));
+
+            // Translation back to automatic: chosen-track lines leave the
+            // transcript (automatic ones may arrive, never Spanish/Bangla).
+            s.selectTranslation(QStringLiteral("auto"));
+            QVERIFY(rowTranslation(1) != QStringLiteral("Spanish two"));
+            QVERIFY(rowTranslation(1) != QStringLiteral("Bangla two"));
+
+            // Spanish as the study subtitle, Bangla as translation.
+            s.selectSubtitle(QStringLiteral("file:2"));
+            s.selectTranslation(QStringLiteral("file:1"));
+            s.updateTime(4.5);
+            QCOMPARE(model->count(), 3);
+            QCOMPARE(rowText(1), QStringLiteral("Spanish two"));
+            QCOMPARE(rowTranslation(1), QStringLiteral("Bangla two"));
+
+            // No study subtitle: transcript is the translation track.
+            s.selectSubtitle(QStringLiteral("off"));
+            QCOMPARE(model->count(), 2);
+            QCOMPARE(rowText(1), QStringLiteral("Bangla two"));
+            QCOMPARE(s.transcriptActiveIndex(), 1);
+
+            // Switch the translation track while study is off.
+            s.selectTranslation(QStringLiteral("file:2"));
+            QCOMPARE(model->count(), 3);
+            QCOMPARE(rowText(1), QStringLiteral("Spanish two"));
+            s.updateTime(8.5);
+            QCOMPARE(s.transcriptActiveIndex(), 2);
+            QCOMPARE(s.activeTranslation(), QStringLiteral("Spanish three"));
+
+            // Study back on, translation still Spanish.
+            s.selectSubtitle(QStringLiteral("file:0"));
+            s.updateTime(4.5);
+            QCOMPARE(model->count(), 4);
+            QCOMPARE(rowTranslation(1), QStringLiteral("Spanish two"));
         }
     }
 

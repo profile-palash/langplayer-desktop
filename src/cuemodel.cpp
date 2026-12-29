@@ -85,3 +85,12 @@ void CueModel::clearTranslations()
     if (!m_cues.isEmpty())
         emit dataChanged(index(0), index(int(m_cues.size()) - 1), {TranslationRole});
 }
+
+void CueModel::setTranslations(const QHash<qint64, QString> &translations)
+{
+    if (m_translations == translations)
+        return;
+    m_translations = translations;
+    if (!m_cues.isEmpty())
+        emit dataChanged(index(0), index(int(m_cues.size()) - 1), {TranslationRole});
+}

@@ -9,6 +9,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - YouTube auto-generated subtitles and translations load again instead of
   showing "Couldn't load those subtitles" with an empty transcript.
+- A subtitle track chosen as the translation now also shows in the
+  transcript, under each subtitle line; with no study subtitle picked,
+  the transcript shows the translation lines themselves.
+- Add-on install status (like "Setting up…") now shows at the bottom of
+  Settings beside the Close button, where it is always visible, instead
+  of at the end of the add-on list.
 - Windows: add-ons no longer fail with "needs python installed" on a
   computer without Python. If Python is already installed it is used
   as-is; only when it is missing does installing your first add-on

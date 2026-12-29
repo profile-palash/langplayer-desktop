@@ -134,10 +134,8 @@ Session::Session(QObject *parent)
                 refreshCues();
             else
                 selectSubtitle(QStringLiteral("file:%1").arg(m_asrExternalIndex));
-            if (m_translationKey == QStringLiteral("file:%1").arg(m_asrExternalIndex)) {
-                refreshTranslationCues();
-                updateTranslationText();
-            }
+            if (m_translationKey == QStringLiteral("file:%1").arg(m_asrExternalIndex))
+                refreshCues();
         }
     });
     connect(&m_asr, &AsrEngine::failed, this, [this](const QString &message) { emit osd(message); });
@@ -381,6 +379,7 @@ void Session::close()
     m_translatingIds.clear();
     m_translationPrefetchAt = -1;
     m_activeIndex = -1;
+    m_transcriptActiveIndex = -1;
     m_activeId = -1;
     m_repeatCueId = -1;
     m_repeatPlays = 0;
@@ -525,8 +524,7 @@ void Session::onTracks()
     autoPickSubtitle();
     refreshCues();
     tryRestoreTranslation();
-    refreshTranslationCues();
-    updateTranslationText();
+    refreshCues();
     emit tracksChanged();
 }
 
@@ -835,7 +833,7 @@ void Session::applyTranslationKey(const QString &key, bool announce)
     m_translationKey = key;
     if (!key.startsWith(u"plugin:"))
         m_pendingTranslationPlugin = -1;
-    refreshTranslationCues();
+    refreshCues();
     if (key == u"auto")
         translateActive(); // automatic translation takes over the text again
     else
@@ -875,7 +873,7 @@ void Session::selectTranslation(const QString &key)
         // Not downloaded yet: show the choice in the menu and fetch it.
         m_translationKey = key;
         m_translationCues.clear();
-        updateTranslationText();
+        refreshCues();
         fetchPluginSubtitle(index, true);
         return;
     }
@@ -903,7 +901,7 @@ void Session::tryRestoreTranslation()
         }
         m_translationKey = key;
         m_translationCues.clear();
-        updateTranslationText();
+        refreshCues();
         fetchPluginSubtitle(index, true);
         return;
     }
@@ -927,6 +925,47 @@ void Session::refreshTranslationCues()
         }
     }
     m_translationCues = list;
+}
+
+void Session::syncTranscriptTranslations()
+{
+    if (m_cues.isEmpty()) {
+        m_cueModel.clearTranslations();
+        return; // transcript rows are the translation lines themselves
+    }
+    if (m_translationKey == u"auto") {
+        m_cueModel.setTranslations(m_translations);
+        return;
+    }
+    QHash<qint64, QString> mapped;
+    // Chosen translation track: show, under each study line, the
+    // translation cue(s) overlapping it in time (both lists are sorted).
+    int j = 0;
+    for (const Cue &cue : m_cues) {
+        while (j < m_translationCues.size() && m_translationCues[j].endMs + m_syncOffsetMs <= cue.startMs)
+            ++j;
+        QStringList parts;
+        for (int k = j; k < m_translationCues.size() && m_translationCues[k].startMs + m_syncOffsetMs < cue.endMs;
+             ++k) {
+            const QString text = m_translationCues[k].text.trimmed();
+            if (!text.isEmpty() && (parts.isEmpty() || parts.last() != text))
+                parts << text;
+        }
+        if (!parts.isEmpty())
+            mapped.insert(cue.id, parts.join(QStringLiteral("\n")));
+    }
+    m_cueModel.setTranslations(mapped);
+}
+
+void Session::updateTranscriptActive()
+{
+    int index = m_activeIndex;
+    if (m_cues.isEmpty() && !m_translationCues.isEmpty())
+        index = Subtitles::findCueAt(m_translationCues, qRound64(m_timeSeconds * 1000) + kLeadMs - m_syncOffsetMs);
+    if (index == m_transcriptActiveIndex)
+        return;
+    m_transcriptActiveIndex = index;
+    emit activeCueChanged();
 }
 
 void Session::updateTranslationText()
@@ -978,8 +1017,7 @@ void Session::fetchPluginSubtitle(int index, bool forTranslation)
                 // Fall back to automatic rather than a translation that never arrives.
                 m_translationKey = QStringLiteral("auto");
                 m_translationDescriptor.clear();
-                refreshTranslationCues();
-                updateTranslationText();
+                refreshCues();
             }
             emit tracksChanged();
             emit osd(tr("Couldn't load those subtitles"));
@@ -1480,8 +1518,12 @@ void Session::refreshCues()
     const bool sourceChanged = source != m_subSource;
     m_cues = list;
     m_subSource = source;
-    m_cueModel.setCues(list);
     refreshTranslationCues();
+    // No study subtitle (e.g. a direct link where only a translation track
+    // was picked): the transcript shows the translation lines themselves
+    // instead of staying empty.
+    m_cueModel.setCues(list.isEmpty() ? m_translationCues : list);
+    syncTranscriptTranslations();
     updateTranslationText();
 
     const int idx = Subtitles::findCueAt(m_cues, qint64(nowMs()) + kLeadMs - m_syncOffsetMs);
@@ -1493,6 +1535,7 @@ void Session::refreshCues()
         m_repeatPlays = id >= 0 ? 1 : 0;
         translateActive();
     }
+    updateTranscriptActive();
     emit activeCueChanged();
     emit subtitleStatusChanged();
     if (sourceChanged)
@@ -1508,10 +1551,8 @@ void Session::onTapCues(const QList<int> &tracks)
     }
     if (m_translationKey.startsWith(u"mpv:")) {
         const Track *t = findTrack(m_translationKey.mid(4).toInt());
-        if (t && tracks.contains(t->srcId)) {
-            refreshTranslationCues();
-            updateTranslationText();
-        }
+        if (t && tracks.contains(t->srcId))
+            refreshCues();
     }
 }
 
@@ -1556,6 +1597,7 @@ void Session::updateTime(double seconds)
     m_timeSeconds = seconds;
     updateActive(Subtitles::findCueAt(m_cues, qRound64(seconds * 1000) + kLeadMs - m_syncOffsetMs));
     updateTranslationText();
+    updateTranscriptActive();
 }
 
 void Session::updateActive(int index)
@@ -1768,16 +1810,19 @@ void Session::seekToCue(int index)
 
 void Session::seekToCue(int index, bool preserveRepeatCount)
 {
-    if (index < 0 || index >= m_cues.size())
+    // Transcript rows are the study cues, or the translation cues when no
+    // study subtitle is showing.
+    const CueList &list = m_cues.isEmpty() ? m_translationCues : m_cues;
+    if (index < 0 || index >= list.size())
         return;
-    const Cue &cue = m_cues[index];
+    const Cue cue = list[index];
     if (!preserveRepeatCount) {
         // A manual jump starts this cue's Auto count again.
         m_repeatCueId = cue.id;
         m_repeatPlays = 1;
     }
     // Jumping elsewhere must not count as the current cue ending.
-    if (cue.id != m_activeId) {
+    if (!m_cues.isEmpty() && cue.id != m_activeId) {
         m_activeIndex = index;
         m_activeId = cue.id;
         emit activeCueChanged();
@@ -1790,6 +1835,7 @@ void Session::seekToCue(int index, bool preserveRepeatCount)
     }
     seekMedia(m_timeSeconds, true);
     updateTranslationText();
+    updateTranscriptActive();
 }
 
 void Session::stepSubtitle(int delta)
