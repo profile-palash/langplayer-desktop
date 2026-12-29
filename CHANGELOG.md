@@ -11,6 +11,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the home video link box: Space, A, S, D and the other player shortcuts
   control the video straight away, whether history was opened from home
   or while another video was already playing.
+- Backup files no longer include Google sign-in state, so a backup
+  cannot carry your Google sign-in to another computer.
 
 ### Changed
 
