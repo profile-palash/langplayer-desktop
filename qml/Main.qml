@@ -169,6 +169,7 @@ ApplicationWindow {
     // The top bar overlays the window. In Cinema it is transparent and sits
     // on top of the full-height player; other pages reserve its height.
     TopBar {
+        objectName: "topBar"
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right

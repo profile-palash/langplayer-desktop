@@ -301,15 +301,29 @@ private slots:
 
     void historyPlayKeepsShortcuts()
     {
-        // Two history entries backed by real (empty) files so open()
-        // reaches the player instead of the file-not-found path.
+        // Two history entries backed by playable silent WAV files. An
+        // empty fake .mp4 fails to load on macOS/Windows and the session
+        // closes before the focus assertions run.
         const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-        const QString first = dir + QStringLiteral("/langplayer-history-one.mp4");
-        const QString second = dir + QStringLiteral("/langplayer-history-two.mp4");
+        const QString first = dir + QStringLiteral("/langplayer-history-one.wav");
+        const QString second = dir + QStringLiteral("/langplayer-history-two.wav");
         for (const QString &path : {first, second}) {
             QFile file(path);
             QVERIFY(file.open(QIODevice::WriteOnly));
-            file.write("x");
+            const int sampleRate = 8000;
+            const int dataBytes = sampleRate * 30 * 2; // 30 s, mono 16-bit
+            QByteArray wav;
+            QDataStream out(&wav, QIODevice::WriteOnly);
+            out.setByteOrder(QDataStream::LittleEndian);
+            out.writeRawData("RIFF", 4);
+            out << quint32(36 + dataBytes);
+            out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(1) << quint32(sampleRate) << quint32(sampleRate * 2)
+                << quint16(2) << quint16(16);
+            out.writeRawData("data", 4);
+            out << quint32(dataBytes);
+            wav.append(QByteArray(dataBytes, '\0'));
+            QCOMPARE(file.write(wav), wav.size());
         }
         AppSettings::instance()->addRecent(first);
         AppSettings::instance()->addRecent(second);
@@ -439,6 +453,17 @@ private slots:
         QVERIFY(!m_window->grabWindow().isNull());
         QVERIFY(sceneRect(left).right() < sceneRect(centre).left());
         QVERIFY(sceneRect(centre).right() < sceneRect(right).left());
+        m_window->resize(1280, 800);
+
+        // Fullscreen has no top bar at all, even in Cinema.
+        QQuickItem *topBar = m_window->findChild<QQuickItem *>(QStringLiteral("topBar"));
+        QVERIFY(topBar);
+        m_window->showFullScreen();
+        QTRY_VERIFY(m_window->property("fullscreen").toBool());
+        QVERIFY(!topBar->isVisible());
+        m_window->showNormal();
+        QTRY_VERIFY(!m_window->property("fullscreen").toBool());
+        QVERIFY(topBar->isVisible());
         m_window->resize(1280, 800);
 
         // Clean keeps the normal header: no left/right pill backgrounds.
@@ -610,7 +635,11 @@ private slots:
         writePlugin(QStringLiteral("whisper"),
                     R"({"id":"whisper","name":"Speech","version":"1.0.0","apiVersion":1,)"
                     R"("type":"speech","hosts":[],"entry":{"type":"executable","file":"langplayer-whisper-plugin"}})",
+#ifdef Q_OS_WIN
+                    QStringLiteral("langplayer-whisper-plugin.exe"));
+#else
                     QStringLiteral("langplayer-whisper-plugin"));
+#endif
         plugins->refresh();
         // A previous run of this test disabled these fixture ids.
         plugins->setEnabled(QStringLiteral("test.translate"), true);

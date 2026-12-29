@@ -434,7 +434,11 @@ private slots:
         writePlugin(QStringLiteral("whisper"),
                     R"({"id":"whisper","name":"Speech","version":"1.0.0","apiVersion":1,)"
                     R"("type":"speech","hosts":[],"entry":{"type":"executable","file":"langplayer-whisper-plugin"}})",
+#ifdef Q_OS_WIN
+                    QStringLiteral("langplayer-whisper-plugin.exe"));
+#else
                     QStringLiteral("langplayer-whisper-plugin"));
+#endif
         plugins.refresh();
         QVERIFY(plugins.translationAvailable());
         QVERIFY(plugins.contextAvailable());
