@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-29
+
 ### Fixed
 
 - Choosing an auto-generated (or manual) YouTube subtitle or
@@ -409,7 +411,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.11...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.12...HEAD
+[0.1.12]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.12
 [0.1.11]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.11
 [0.1.10]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.10
 [0.1.9]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.9
