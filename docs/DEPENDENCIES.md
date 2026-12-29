@@ -18,6 +18,20 @@ Last reviewed: 2026-12-28 (issue #99).
 | macOS universal dmg | mpv 0.36 / FFmpeg 6 (2023), media-kit universal build — **known stale, kept for now** (see below) | `packaging/macos/fetch-libmpv.sh` | `libmpv-libs_v0.7.3_macos-universal-video-full.tar.gz`, SHA-256 `f570695d…`, plus per-header SHA-256 |
 | Linux .deb/.rpm/pacman | the distribution's own Qt/libmpv, by design | `packaging/linux/build-linux-packages.sh` | distro release pinned (`debian:trixie`, `fedora:42`); Arch is rolling on purpose (below) |
 
+### Python for add-ons (downloaded, not shipped)
+
+Official add-ons are Python programs. Python is **not** bundled, so the
+app download does not grow for everyone (issue #113, option B): a usable
+system Python is used as-is, and only on Windows with no Python installed
+(the Microsoft Store stub does not count) does installing or first using
+a Python add-on download the official embeddable runtime once, into app
+data (`python/<version>/`), where later add-ons reuse it. Pin, in
+`src/plugins.cpp`: Python 3.13.17,
+`python-3.13.17-embed-amd64.zip` from python.org, SHA-256 `9e35319b…`
+verified before anything is extracted; about 11 MB download, standard
+library only (PSF licence, `LICENSE.txt` inside the archive). Bump the
+version and hash together, from python.org only.
+
 ### Windows size note
 
 The official v0.42.0 `libmpv-2.dll` is about 120 MB uncompressed (54 MB

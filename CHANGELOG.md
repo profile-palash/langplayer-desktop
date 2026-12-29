@@ -5,6 +5,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: add-ons no longer fail with "needs python installed" on a
+  computer without Python. If Python is already installed it is used
+  as-is; only when it is missing does installing your first add-on
+  download Python once (about 11 MB). The LangPlayer download itself
+  stays the same size, and nothing is downloaded if you never install
+  an add-on.
+
 ### Changed
 
 - Touchpad gestures changed: tap pauses or resumes, two-finger tap repeats

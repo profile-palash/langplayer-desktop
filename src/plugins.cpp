@@ -158,6 +158,14 @@ QString shaForPlatform(const QJsonObject &info)
     const QString perPlatform = info.value(QStringLiteral("sha256s")).toObject().value(platformKey()).toString();
     return perPlatform.isEmpty() ? info.value(QStringLiteral("sha256")).toString() : perPlatform;
 }
+
+// Pinned official embeddable Python for Windows add-ons (issue #113).
+// Downloaded only on first Python add-on use and only when no usable
+// system Python exists, so the app download itself does not grow.
+// Bump version + SHA-256 together, from python.org only.
+constexpr auto kPythonVersion = "3.13.17";
+constexpr auto kPythonArchiveSha256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38";
+constexpr qint64 kMaxPythonBytes = 64 * 1024 * 1024;
 } // namespace
 
 Plugins::Plugins(QObject *parent)
@@ -184,6 +192,65 @@ QString Plugins::pluginsDir()
 {
     const QString override = qEnvironmentVariable("LANGPLAYER_PLUGIN_DIR");
     return override.isEmpty() ? AppPaths::dataDir() + QStringLiteral("/plugins") : override;
+}
+
+QString Plugins::pythonVersion()
+{
+    return QString::fromLatin1(kPythonVersion);
+}
+
+QString Plugins::pythonDownloadUrl()
+{
+    // Test override only; the shipped default is the official python.org
+    // archive below and is always HTTPS.
+    const QString override = qEnvironmentVariable("LANGPLAYER_PYTHON_DOWNLOAD_URL");
+    if (!override.isEmpty())
+        return override;
+    return QStringLiteral("https://www.python.org/ftp/python/%1/python-%1-embed-amd64.zip").arg(pythonVersion());
+}
+
+QString Plugins::pythonDownloadSha256()
+{
+    const QString override = qEnvironmentVariable("LANGPLAYER_PYTHON_DOWNLOAD_SHA256");
+    return override.isEmpty() ? QString::fromLatin1(kPythonArchiveSha256) : override;
+}
+
+bool Plugins::isPythonStoreStub(const QString &path)
+{
+    // Windows ships a python.exe/python3.exe stub under
+    // %LOCALAPPDATA%\Microsoft\WindowsApps that only opens the Microsoft
+    // Store. It is on PATH on a PC with no Python, so it must never
+    // count as "Python already installed".
+    QString normalized = QDir::fromNativeSeparators(path).toLower();
+    normalized.replace(u'\\', u'/');
+    return normalized.contains(QStringLiteral("/microsoft/windowsapps/"));
+}
+
+QString Plugins::systemPython()
+{
+    // Test override: a path to use, or "none" to simulate a computer
+    // with no Python installed (the Windows case in issue #113).
+    const QString override = qEnvironmentVariable("LANGPLAYER_SYSTEM_PYTHON");
+    if (!override.isEmpty())
+        return override == QStringLiteral("none") ? QString() : override;
+    for (const QString &name : {QStringLiteral("python3"), QStringLiteral("python"), QStringLiteral("py")}) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty() && !isPythonStoreStub(found))
+            return found;
+    }
+    return {};
+}
+
+QString Plugins::downloadedPythonDir()
+{
+    const QString override = qEnvironmentVariable("LANGPLAYER_PYTHON_DIR");
+    return override.isEmpty() ? AppPaths::dataDir() + QStringLiteral("/python/") + pythonVersion() : override;
+}
+
+QString Plugins::downloadedPythonPath()
+{
+    const QString exe = QDir(downloadedPythonDir()).filePath(QStringLiteral("python.exe"));
+    return QFileInfo::exists(exe) ? exe : QString();
 }
 
 QString Plugins::speechPluginPath()
@@ -410,33 +477,156 @@ void Plugins::resolve(const Plugin &plugin, const QString &url, int qualityHeigh
 void Plugins::runSetupAfterInstall(const Plugin &plugin, const QString &version)
 {
     const QJsonObject request{{QStringLiteral("action"), QStringLiteral("setup")}};
-    runPlugin(plugin, request, kSetupTimeoutMs,
-              [this, name = plugin.name, version](const QJsonObject &json, const QString &error) {
-                  // Non-fatal either way, and plain words only: the plugin's
-                  // own message may name the tools it prepares, which the
-                  // user never needs to see. On failure the first resolve
-                  // retries setup exactly as before this hook existed.
-                  if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
-                      setStatus(tr("Installed %1 %2.").arg(name, version));
-                  else
-                      setStatus(tr("Installed %1 %2. Setup will finish when you first use it.").arg(name, version));
-              });
+    runPlugin(
+        plugin, request, kSetupTimeoutMs,
+        [this, name = plugin.name, version](const QJsonObject &json, const QString &error) {
+            // Non-fatal either way, and plain words only: the plugin's
+            // own message may name the tools it prepares, which the
+            // user never needs to see. On failure the first resolve
+            // retries setup exactly as before this hook existed. A
+            // failed one-time Python download is ours, not the
+            // plugin's, so that one is shown as-is.
+            if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
+                setStatus(tr("Installed %1 %2.").arg(name, version));
+            else if (error.startsWith(tr("Could not download Python")))
+                setStatus(tr("Installed %1 %2. %3").arg(name, version, error));
+            else
+                setStatus(tr("Installed %1 %2. Setup will finish when you first use it.").arg(name, version));
+        },
+        true);
+}
+
+bool Plugins::installDownloadedPython(const QByteArray &zipBytes, QString *error)
+{
+    const QString sha = QString::fromLatin1(QCryptographicHash::hash(zipBytes, QCryptographicHash::Sha256).toHex());
+    if (sha.compare(pythonDownloadSha256(), Qt::CaseInsensitive) != 0) {
+        *error = tr("Could not download Python for add-ons. Check your internet and try again.");
+        return false;
+    }
+    const QMap<QString, QByteArray> files = readZip(zipBytes, error);
+    // The embeddable archive is flat; require its real pieces so a
+    // truncated or wrong archive never leaves a half runtime behind.
+    // (A test archive only has to provide python.exe.)
+    const bool testArchive = !qEnvironmentVariable("LANGPLAYER_PYTHON_DOWNLOAD_URL").isEmpty();
+    if (files.isEmpty() || !files.contains(QStringLiteral("python.exe")) ||
+        (!testArchive &&
+         (!files.contains(QStringLiteral("python313.dll")) || !files.contains(QStringLiteral("python313.zip")) ||
+          !files.contains(QStringLiteral("LICENSE.txt"))))) {
+        *error = tr("Could not download Python for add-ons. Check your internet and try again.");
+        return false;
+    }
+    const QString dest = downloadedPythonDir();
+    const QString staging = dest + QStringLiteral(".staging");
+    QDir(staging).removeRecursively();
+    for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
+        const QString path = QDir(staging).filePath(it.key());
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(it.value()) != it.value().size()) {
+            QDir(staging).removeRecursively();
+            *error = tr("Could not download Python for add-ons. Check your internet and try again.");
+            return false;
+        }
+        file.close();
+        if (it.key() == QStringLiteral("python.exe"))
+            file.setPermissions(file.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeGroup |
+                                QFileDevice::ExeOther);
+    }
+    QDir(dest).removeRecursively();
+    QDir().mkpath(QFileInfo(dest).absolutePath());
+    if (!QDir().rename(staging, dest)) {
+        QDir(staging).removeRecursively();
+        *error = tr("Could not download Python for add-ons. Check your internet and try again.");
+        return false;
+    }
+    return true;
+}
+
+void Plugins::ensurePython(bool announce, std::function<void(const QString &, const QString &)> done)
+{
+    // Already installed wins: no download, ever, when a usable system
+    // Python exists (Palash's condition for option B).
+    const QString system = systemPython();
+    if (!system.isEmpty()) {
+        done(system, {});
+        return;
+    }
+    const QString downloaded = downloadedPythonPath();
+    if (!downloaded.isEmpty()) {
+        done(downloaded, {});
+        return;
+    }
+#if !defined(Q_OS_WIN)
+    // The embeddable runtime is a Windows build. Other platforms keep
+    // using the system Python they already ship with; a test override
+    // may still exercise the download path there.
+    if (qEnvironmentVariable("LANGPLAYER_PYTHON_DOWNLOAD_URL").isEmpty()) {
+        done({}, {});
+        return;
+    }
+#endif
+    m_pythonWaiters << done;
+    if (m_pythonDownloading)
+        return;
+    m_pythonDownloading = true;
+    if (announce)
+        setStatus(tr("Downloading Python for add-ons (one time, about 11 MB)…"), true);
+    auto *nam = new QNetworkAccessManager(this);
+    QNetworkRequest request{QUrl(pythonDownloadUrl())};
+    request.setTransferTimeout(120000);
+    QNetworkReply *reply = nam->get(request);
+    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 got, qint64) {
+        if (got > kMaxPythonBytes)
+            reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, nam, reply] {
+        reply->deleteLater();
+        nam->deleteLater();
+        m_pythonDownloading = false;
+        const QList<std::function<void(const QString &, const QString &)>> waiters = m_pythonWaiters;
+        m_pythonWaiters.clear();
+        QString error;
+        const QByteArray bytes = reply->readAll();
+        if (reply->error() != QNetworkReply::NoError || bytes.size() > kMaxPythonBytes ||
+            !installDownloadedPython(bytes, &error)) {
+            if (error.isEmpty())
+                error = tr("Could not download Python for add-ons. Check your internet and try again.");
+            for (const auto &waiter : waiters)
+                waiter({}, error);
+            return;
+        }
+        const QString exe = downloadedPythonPath();
+        for (const auto &waiter : waiters)
+            waiter(exe, exe.isEmpty() ? error : QString());
+    });
 }
 
 void Plugins::runPlugin(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
-                        std::function<void(const QJsonObject &, const QString &)> done)
+                        std::function<void(const QJsonObject &, const QString &)> done, bool announcePythonDownload)
 {
-    QString program;
-    QStringList args;
     const QString entry = QDir::toNativeSeparators(QDir(plugin.dir).filePath(plugin.entryFile));
     if (plugin.entryType == u"python") {
-        program = QStandardPaths::findExecutable(QStringLiteral("python3"));
-        if (program.isEmpty())
-            program = QStandardPaths::findExecutable(QStringLiteral("python"));
-        if (program.isEmpty())
-            program = QStandardPaths::findExecutable(QStringLiteral("py"));
-        args << entry;
-    } else if (plugin.entryType == u"node") {
+        // Installing (setup) or first using a Python add-on is the one
+        // moment Python may be downloaded, and only if none is
+        // installed already. The plugin timeout starts after that, so
+        // a slow one-time download does not eat the speak/translate
+        // budget.
+        ensurePython(announcePythonDownload, [this, plugin, request, timeoutMs, done, entry](const QString &python,
+                                                                                             const QString &error) {
+            if (python.isEmpty()) {
+                done({},
+                     error.isEmpty()
+                         ? tr("The %1 plugin needs %2 installed on this computer.").arg(plugin.name, plugin.entryType)
+                         : error);
+                return;
+            }
+            runPluginWithProgram(plugin, request, timeoutMs, python, {entry}, done);
+        });
+        return;
+    }
+    QString program;
+    QStringList args;
+    if (plugin.entryType == u"node") {
         program = QStandardPaths::findExecutable(QStringLiteral("node"));
         args << entry;
     } else {
@@ -446,6 +636,13 @@ void Plugins::runPlugin(const Plugin &plugin, const QJsonObject &request, int ti
         done({}, tr("The %1 plugin needs %2 installed on this computer.").arg(plugin.name, plugin.entryType));
         return;
     }
+    runPluginWithProgram(plugin, request, timeoutMs, program, args, done);
+}
+
+void Plugins::runPluginWithProgram(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
+                                   const QString &program, const QStringList &args,
+                                   std::function<void(const QJsonObject &, const QString &)> done)
+{
 
     auto *process = new QProcess(this);
     process->setProgram(program);
