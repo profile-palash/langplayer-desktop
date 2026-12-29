@@ -12,7 +12,7 @@ makedepends=('cmake' 'ninja')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # SHA-256 of the v$pkgver source archive above; update it with every
 # version bump (docs/PACKAGING.md release checklist). Never SKIP.
-sha256sums=('d6a7d8e6201ba7ce158143d1c70c6ab9a93205d99458ff57f1071a9c0ff64c10')
+sha256sums=('a0ee4b5ef2a1baf8737e29639f391b2f243653b6ff5cdfec0c05a17e264c3fb4')
 
 build() {
   cmake -S "langplayer-desktop-$pkgver" -B build -G Ninja \
