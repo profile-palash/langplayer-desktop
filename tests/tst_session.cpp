@@ -3,6 +3,7 @@
 #include "contextai.h"
 #include "plugins.h"
 #include "session.h"
+#include "subtitlesearch.h"
 #include "translation.h"
 
 #include <QCryptographicHash>
@@ -417,6 +418,7 @@ private slots:
         QVERIFY(!plugins.speechAvailable());
         QVERIFY(!plugins.backupAvailable());
         QVERIFY(!plugins.gameAvailable());
+        QVERIFY(!plugins.subtitleSearchAvailable());
 
         const auto writePlugin = [&](const QString &folder, const QByteArray &manifest,
                                      const QString &entry = QStringLiteral("main.py")) {
@@ -446,6 +448,9 @@ private slots:
                     R"({"id":"test.game","name":"Game","version":"1.0.0","apiVersion":1,)"
                     R"("type":"word-game","hosts":[],"game":{"kind":"choices","tab":"Test Game"},)"
                     R"("entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("test.subsearch"),
+                    R"({"id":"test.subsearch","name":"Sub Search","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"subtitle-search","hosts":[],"entry":{"type":"python","file":"main.py"}})");
         writePlugin(QStringLiteral("test.backup"),
                     R"({"id":"test.backup","name":"Backup","version":"1.0.0","apiVersion":1,)"
                     R"("type":"backup","hosts":[],"auth":"google","fileExport":true,)"
@@ -454,6 +459,9 @@ private slots:
         // A previous run may have left these fixture ids disabled.
         plugins.setEnabled(QStringLiteral("test.backup"), true);
         plugins.setEnabled(QStringLiteral("test.game"), true);
+        plugins.setEnabled(QStringLiteral("test.subsearch"), true);
+        QVERIFY(plugins.subtitleSearchAvailable());
+        QCOMPARE(plugins.subtitleSearchPlugins().size(), 1);
         QVERIFY(plugins.gameAvailable());
         QCOMPARE(plugins.gamePlugins().size(), 1);
         QCOMPARE(plugins.gamePlugins().first().gameKind, QStringLiteral("choices"));
@@ -473,6 +481,8 @@ private slots:
         plugins.setEnabled(QStringLiteral("whisper"), false);
         plugins.setEnabled(QStringLiteral("test.backup"), false);
         plugins.setEnabled(QStringLiteral("test.game"), false);
+        plugins.setEnabled(QStringLiteral("test.subsearch"), false);
+        QVERIFY(!plugins.subtitleSearchAvailable());
         QVERIFY(!plugins.gameAvailable());
         QVERIFY(!plugins.backupAvailable());
         QVERIFY(!plugins.translationAvailable());
@@ -498,6 +508,8 @@ private slots:
         plugins.removePlugin(QStringLiteral("test.voice"));
         plugins.removePlugin(QStringLiteral("whisper"));
         plugins.removePlugin(QStringLiteral("test.backup"));
+        plugins.removePlugin(QStringLiteral("test.subsearch"));
+        QVERIFY(!plugins.subtitleSearchAvailable());
         QVERIFY(!plugins.backupAvailable());
         QVERIFY(!plugins.translationAvailable());
         QVERIFY(!plugins.contextAvailable());
@@ -599,6 +611,122 @@ private slots:
         QVERIFY(!backup->error().isEmpty());
         plugins->setEnabled(QStringLiteral("test.backup"), true);
         plugins->removePlugin(QStringLiteral("test.backup"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
+    }
+
+    // Issue #141: subtitle-search contract through a fixture add-on.
+    // Search/download go to the add-on only (no built-in provider),
+    // settings ride along, bad rows are dropped, an updated add-on is
+    // used without restarting, and disabled/removed fails plainly.
+    void subtitleSearchPluginContract()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Subtitle-search plugin fixture needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins *plugins = Plugins::instance();
+        const QString pluginDir = dir.filePath(QStringLiteral("test.subsearch"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        const auto writeManifest = [&](const QString &version) {
+            return writeFile(
+                pluginDir + QStringLiteral("/plugin.json"),
+                QStringLiteral("{\"id\":\"test.subsearch\",\"name\":\"Fixture Subtitles\",\"version\":\"%1\","
+                               "\"apiVersion\":1,\"type\":\"subtitle-search\",\"hosts\":[],"
+                               "\"entry\":{\"type\":\"python\",\"file\":\"main.py\"},"
+                               "\"settings\":[{\"key\":\"apiKey\",\"label\":\"API key\",\"type\":\"password\","
+                               "\"default\":\"\"}]}")
+                    .arg(version)
+                    .toUtf8());
+        };
+        QVERIFY(writeManifest(QStringLiteral("1.0.0")));
+        const QByteArray mainPy =
+            "import json,os,sys\n"
+            "req=json.load(sys.stdin)\n"
+            "open(os.path.join(os.getcwd(),'request.json'),'w').write(json.dumps(req))\n"
+            "marker=open(os.path.join(os.getcwd(),'marker.txt')).read().strip() if "
+            "os.path.exists(os.path.join(os.getcwd(),'marker.txt')) else 'v1'\n"
+            "a=req.get('action')\n"
+            "if a=='setup':\n"
+            "    print(json.dumps({'ok':True}))\n"
+            "elif a=='search' and req.get('query')=='quota':\n"
+            "    print(json.dumps({'ok':False,'error':'quota','message':'Daily limit reached.'}))\n"
+            "elif a=='search':\n"
+            "    print(json.dumps({'ok':True,'results':["
+            "{'id':'42','name':marker+' Movie "
+            "2020.srt','language':req.get('language'),'downloads':1234,'trusted':True,'hd':True},"
+            "{'id':'','name':'bad row'},"
+            "{'name':'no id'}]}))\n"
+            "elif a=='download' and req.get('id')=='42':\n"
+            "    print(json.dumps({'ok':True,'name':'../evil.srt','text':'1\\n00:00:01,000 --> 00:00:02,500\\nHello "
+            "from '+marker+'\\n'}))\n"
+            "elif a=='download':\n"
+            "    print(json.dumps({'ok':True,'name':'x.srt','text':'not subtitles'}))\n"
+            "else:\n"
+            "    print(json.dumps({'ok':False,'error':'bad','message':'Unknown action.'}))\n";
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/main.py"), mainPy));
+        plugins->refresh();
+        plugins->setEnabled(QStringLiteral("test.subsearch"), true);
+        QVERIFY(plugins->subtitleSearchAvailable());
+
+        SubtitleSearchClient client;
+        QCOMPARE(client.providerName(), QStringLiteral("Fixture Subtitles"));
+        client.search(QStringLiteral("Movie 2020"), QStringLiteral("en"));
+        QTRY_VERIFY_WITH_TIMEOUT(!client.searching() && client.results().size() == 1, 15000);
+        const QVariantMap row = client.results().first().toMap();
+        QCOMPARE(row.value(QStringLiteral("id")).toString(), QStringLiteral("42"));
+        QVERIFY(row.value(QStringLiteral("name")).toString().startsWith(QStringLiteral("v1 ")));
+        QCOMPARE(row.value(QStringLiteral("downloads")).toLongLong(), 1234LL);
+        QVERIFY(row.value(QStringLiteral("trusted")).toBool());
+        QFile requestFile(pluginDir + QStringLiteral("/request.json"));
+        QVERIFY(requestFile.open(QIODevice::ReadOnly));
+        const QJsonObject sent = QJsonDocument::fromJson(requestFile.readAll()).object();
+        QCOMPARE(sent.value(QStringLiteral("action")).toString(), QStringLiteral("search"));
+        QVERIFY(sent.value(QStringLiteral("settings")).isObject());
+
+        // Plain add-on failure (quota/key) reaches the dialog as-is.
+        client.search(QStringLiteral("quota"), QStringLiteral("en"));
+        QTRY_VERIFY_WITH_TIMEOUT(!client.searching() && !client.errorText().isEmpty(), 15000);
+        QCOMPARE(client.errorText(), QStringLiteral("Daily limit reached."));
+
+        QSignalSpy ready(&client, &SubtitleSearchClient::subtitleReady);
+        client.download(QStringLiteral("42"), QStringLiteral("Movie 2020.srt"));
+        QTRY_VERIFY_WITH_TIMEOUT(ready.size() == 1, 15000);
+        QCOMPARE(ready.first().at(0).toString(), QStringLiteral("evil.srt"));
+        QVERIFY(ready.first().at(1).toString().contains(QStringLiteral("Hello from v1")));
+
+        // Downloaded text that is not subtitles is refused by core.
+        client.download(QStringLiteral("99"), QStringLiteral("x.srt"));
+        QTRY_VERIFY_WITH_TIMEOUT(!client.downloading() && !client.errorText().isEmpty(), 15000);
+        QCOMPARE(ready.size(), 1);
+
+        // Updated add-on (v2) is used for the next search, no restart.
+        QVERIFY(writeManifest(QStringLiteral("2.0.0")));
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/marker.txt"), QByteArray("v2")));
+        plugins->refresh();
+        client.search(QStringLiteral("Movie 2020"), QStringLiteral("bn"));
+        QTRY_VERIFY_WITH_TIMEOUT(!client.searching() && client.results().size() == 1, 15000);
+        QVERIFY(client.results()
+                    .first()
+                    .toMap()
+                    .value(QStringLiteral("name"))
+                    .toString()
+                    .startsWith(QStringLiteral("v2 ")));
+
+        // Disabled: feature gone, search fails plainly, no fallback.
+        plugins->setEnabled(QStringLiteral("test.subsearch"), false);
+        QVERIFY(!plugins->subtitleSearchAvailable());
+        QVERIFY(client.providerName().isEmpty());
+        QVERIFY(client.results().isEmpty());
+        client.search(QStringLiteral("Movie 2020"), QStringLiteral("en"));
+        QVERIFY(!client.errorText().isEmpty());
+        plugins->setEnabled(QStringLiteral("test.subsearch"), true);
+        plugins->removePlugin(QStringLiteral("test.subsearch"));
+        QVERIFY(!plugins->subtitleSearchAvailable());
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
         plugins->refresh();
     }

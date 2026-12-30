@@ -188,12 +188,11 @@ else:
         settings->setOfflineDictionary(true);
 
         TranslationService service;
-        // If anything were asked online it would go here and fail slowly;
-        // offline answers must come back at once, from packs/cache only.
-        service.setBaseUrlOverride(QStringLiteral("http://127.0.0.1:1"));
+        // Offline answers must come back at once, from packs/cache only;
+        // no dictionary add-on is asked in offline-only mode (#142).
         bool done = false;
         TranslationService::DictResult result;
-        service.lookup(QStringLiteral("hello"), QStringLiteral("en"), &service,
+        service.lookup(QStringLiteral("hello"), QStringLiteral("en"), QStringLiteral("bn"), &service,
                        [&](const TranslationService::DictResult &r) {
                            done = true;
                            result = r;

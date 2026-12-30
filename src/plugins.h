@@ -42,6 +42,19 @@ class QQmlEngine;
 // also sends it {"action":"setup"} so it can prepare itself before first
 // use; setup failure never fails the install, and first use simply retries.
 //
+// Theme plugins (manifest "type": "theme", issue #150) are data only:
+// colours and a font file, never code. They have no entry file, core never
+// runs anything for them, and a theme package holding code or icon files
+// is refused at install. The manifest "theme" object carries variants
+// ({id, label, mode: dark|light, colors: {token: "#RRGGBB"}}) and an
+// optional font ({family, file}, .ttf/.otf inside the add-on folder).
+// Only known colour tokens are kept; a colour that is malformed or too
+// hard to read against the theme background falls back to the built-in
+// colour for that one part, so a theme can never make text unreadable.
+// Layout, icon shapes, and corner radius stay core; existing icons simply
+// take the theme colours they already use. The chosen variant is a normal
+// generic choice setting ("variant"), so switching it re-applies at once.
+//
 // Generic add-on settings (issue #132): a manifest may declare "settings"
 // fields ({key, label, type: text|password|textarea|choice|switch, help,
 // placeholder, default, options}). Core only renders the fields, stores
@@ -70,6 +83,15 @@ class Plugins : public QObject
     Q_PROPERTY(bool speechAvailable READ speechAvailable NOTIFY changed)
     Q_PROPERTY(bool backupAvailable READ backupAvailable NOTIFY changed)
     Q_PROPERTY(bool gameAvailable READ gameAvailable NOTIFY changed)
+    Q_PROPERTY(bool themeAvailable READ themeAvailable NOTIFY changed)
+    // The theme in use right now: {id, name, variantId, variantLabel,
+    // mode, colors, fontFamily}, or an empty map for the Default look
+    // (no theme chosen, or the chosen one removed/switched off).
+    Q_PROPERTY(QVariantMap activeTheme READ activeTheme NOTIFY changed)
+    Q_PROPERTY(bool subtitleSearchAvailable READ subtitleSearchAvailable NOTIFY changed)
+    Q_PROPERTY(bool dictionaryAvailable READ dictionaryAvailable NOTIFY changed)
+    Q_PROPERTY(bool tutorAvailable READ tutorAvailable NOTIFY changed)
+    Q_PROPERTY(bool podcastAvailable READ podcastAvailable NOTIFY changed)
 
 public:
     // A resolve may spend ~80 s across the plugin's own attempts, plus a
@@ -91,6 +113,13 @@ public:
     // One word-game round from read-only saved words; a hang is a plain
     // failure and Practice keeps Word List/Stats.
     static constexpr int kGameTimeoutMs = 15000;
+    // One subtitle search / download through a subtitle-search add-on
+    // (#141); a hang is a plain failure, playback is unaffected.
+    static constexpr int kSubtitleSearchTimeoutMs = 45000;
+    static constexpr int kSubtitleDownloadTimeoutMs = 90000;
+    static constexpr int kDictionaryTimeoutMs = 30000;
+    static constexpr int kTutorTimeoutMs = 60000;
+    static constexpr int kPodcastTimeoutMs = 45000;
 
     struct Plugin {
         QString id;
@@ -122,6 +151,9 @@ public:
         QString gameKind;
         QString gameTab;
         QString gameDescription;
+        // Theme add-ons (#150): validated manifest "theme" object
+        // ({font: {family, file}, variants: [...]}), empty otherwise.
+        QJsonObject theme;
         // Validated manifest "settings" schema (generic, see above).
         QJsonArray settingsSchema;
     };
@@ -142,7 +174,24 @@ public:
     bool speechAvailable() const;
     bool backupAvailable() const;
     bool gameAvailable() const;
-
+    bool themeAvailable() const;
+    QVariantMap activeTheme() const;
+    bool subtitleSearchAvailable() const;
+    bool dictionaryAvailable() const;
+    bool tutorAvailable() const;
+    bool podcastAvailable() const;
+    // Enabled add-ons of one type, install order. Each provider/service
+    // is its own add-on; core never combines providers (#145-#149).
+    QList<Plugin> pluginsOfType(const QString &type) const;
+    const Plugin *pluginOfType(const QString &type, const QString &id) const;
+    // Run a contract request, re-looked up by id/type so updated add-ons
+    // apply without restart and removed/disabled ones fail plainly.
+    void runTyped(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
+                  std::function<void(const QJsonObject &, const QString &)> done);
+    // Source-contract validation (#145): only plain http/https stream
+    // URLs and a small header allowlist ever reach the player.
+    static bool safeStreamUrl(const QString &url);
+    static QStringList safeStreamHeaders(const QJsonObject &headers);
     // Enabled plugin claiming this URL's host, if any.
     const Plugin *match(const QUrl &url) const;
     // Ask a plugin to resolve a link. Callback gets the contract JSON, or an error.
@@ -197,6 +246,16 @@ public:
     // one fails plainly. Settings ride along generically.
     void runGame(const Plugin &plugin, const QJsonObject &request,
                  std::function<void(const QJsonObject &, const QString &)> done);
+    // Enabled subtitle-search add-ons, in install order (#141). Each
+    // subtitle service is its own add-on; core uses the first enabled
+    // one and names it in the dialog, never a hardcoded service.
+    QList<Plugin> subtitleSearchPlugins() const;
+    const Plugin *subtitleSearchPlugin(const QString &id) const;
+    // Run one subtitle-search contract request. Re-looked up by id, so
+    // an updated add-on is used without restarting and a
+    // removed/disabled one fails plainly. Settings ride along.
+    void runSubtitleSearch(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
+                           std::function<void(const QJsonObject &, const QString &)> done);
     void explain(const Plugin &plugin, const QJsonObject &request,
                  std::function<void(const QString &, const QString &)> done);
     // Does a voice plugin's "languages" cover lang? Base codes are compared,
@@ -219,6 +278,14 @@ public:
     Q_INVOKABLE void setPluginSetting(const QString &id, const QString &key, const QVariant &value);
     // Schema validation, public for tests: drops unsafe/unknown fields.
     static QJsonArray validatedSettingsSchema(const QJsonValue &value);
+    // Theme validation, public for tests: keeps only known colour tokens
+    // with plain hex values and readable contrast, and a font file that
+    // really sits inside pluginDir. Returns an empty object when there is
+    // no usable variant. A bad colour or font is dropped on its own (the
+    // built-in colour/font shows instead); it never fails the whole theme.
+    static QJsonObject validatedTheme(const QJsonValue &value, const QString &pluginDir);
+    // WCAG contrast ratio between two hex colours, public for tests.
+    static double contrastRatio(const QString &a, const QString &b);
 
     static QString pluginsDir();
     // Python for add-ons (issue #113): a usable system Python always wins,
@@ -247,6 +314,15 @@ signals:
 
 private:
     void setStatus(const QString &text, bool busy = false);
+    // Load the active theme's font (if any) and make it the app font, or
+    // restore the font LangPlayer started with. Called whenever the
+    // installed set, the chosen theme, or its variant changes, so themes
+    // apply, update, and fall back without restarting.
+    void applyActiveThemeFont();
+    QString m_appliedThemeFontKey;
+    QString m_resolvedThemeFontFamily;
+    QString m_defaultFontFamily;
+    bool m_defaultFontCaptured = false;
     bool installPackage(const QByteArray &zipBytes, const QString &expectedSha256, QString *error);
     // Run one JSON request against a plugin. Callback gets the answer JSON,
     // or an error; the process is killed after timeoutMs.

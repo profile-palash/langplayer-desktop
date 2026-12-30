@@ -26,7 +26,7 @@ Item {
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
     signal loadTranslationRequested()
-    signal openSubtitlesRequested()
+    signal subtitleSearchRequested()
     signal generateSubtitlesRequested()
 
     function showOsd(message, durationMs) {
@@ -332,7 +332,7 @@ Item {
         onToggleFullscreenRequested: stage.toggleFullscreenRequested()
         onLoadSubtitleRequested: stage.loadSubtitleRequested()
         onLoadTranslationRequested: stage.loadTranslationRequested()
-        onOpenSubtitlesRequested: stage.openSubtitlesRequested()
+        onSubtitleSearchRequested: stage.subtitleSearchRequested()
         onGenerateSubtitlesRequested: stage.generateSubtitlesRequested()
         onOsd: (message, durationMs) => stage.showOsd(message, durationMs)
         onInteracted: stage.poke()

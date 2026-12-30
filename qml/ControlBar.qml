@@ -18,7 +18,7 @@ Item {
     signal toggleFullscreenRequested()
     signal loadSubtitleRequested()
     signal loadTranslationRequested()
-    signal openSubtitlesRequested()
+    signal subtitleSearchRequested()
     signal generateSubtitlesRequested()
     signal osd(string message)
     signal interacted()
@@ -328,19 +328,29 @@ Item {
         objectName: "subtitleMenu"
         heading: qsTr("Subtitles")
         options: bar.session.subtitleOptions.slice()
-        // Generate subtitles is the speech add-on's feature: it only
-        // appears while that add-on is installed and enabled (#133).
-        footerLabels: Plugins.speechAvailable
-                      ? [qsTr("Load subtitle file…"), qsTr("Find on OpenSubtitles…"),
-                         qsTr("Generate subtitles (local)…")]
-                      : [qsTr("Load subtitle file…"), qsTr("Find on OpenSubtitles…")]
+        // Load subtitle file is core and always stays. Find subtitles
+        // is the subtitle-search add-on's feature and Generate is the
+        // speech add-on's: each only appears while its add-on is
+        // installed and enabled (#133, #141).
+        readonly property var footerActions: {
+            const actions = ["load"]
+            if (Plugins.subtitleSearchAvailable)
+                actions.push("search")
+            if (Plugins.speechAvailable)
+                actions.push("generate")
+            return actions
+        }
+        footerLabels: footerActions.map(action => action === "load" ? qsTr("Load subtitle file…")
+                                        : action === "search" ? qsTr("Find subtitles…")
+                                        : qsTr("Generate subtitles (local)…"))
         onChosen: key => bar.session.selectSubtitle(key)
         onFooterAction: index => {
-            if (index === 0)
+            const action = footerActions[index]
+            if (action === "load")
                 bar.loadSubtitleRequested()
-            else if (index === 1)
-                bar.openSubtitlesRequested()
-            else if (Plugins.speechAvailable)
+            else if (action === "search")
+                bar.subtitleSearchRequested()
+            else if (action === "generate")
                 bar.generateSubtitlesRequested()
         }
     }

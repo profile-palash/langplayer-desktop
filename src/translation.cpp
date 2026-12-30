@@ -13,9 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
-#include <QNetworkReply>
 #include <QPointer>
-#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
@@ -27,25 +25,6 @@
 #include <memory>
 
 namespace {
-
-// When none of the shown definitions has an example, show up to two examples taken from later
-// definitions of the same meaning, after the per-definition examples (the popup lists those below).
-void appendLaterExamples(TranslationService::DictEntry &e, const QStringList &laterExamples)
-{
-    for (const QString &example : e.examples) {
-        if (!example.isEmpty())
-            return;
-    }
-    int added = 0;
-    for (const QString &example : laterExamples) {
-        if (added >= 2)
-            break;
-        if (example.isEmpty() || e.examples.contains(example))
-            continue;
-        e.examples << example;
-        ++added;
-    }
-}
 
 constexpr int kMaxCache = 4000;
 
@@ -59,7 +38,6 @@ QString cachePath()
 TranslationService::TranslationService(QObject *parent)
     : QObject(parent)
 {
-    m_nam.setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(2000);
     connect(&m_saveTimer, &QTimer::timeout, this, &TranslationService::saveCache);
@@ -70,18 +48,6 @@ TranslationService::~TranslationService()
 {
     if (m_saveTimer.isActive())
         saveCache();
-}
-
-QUrl TranslationService::endpoint(const QString &real) const
-{
-    QUrl url(real);
-    if (!m_baseOverride.isEmpty()) {
-        const QUrl o(m_baseOverride);
-        url.setScheme(o.scheme());
-        url.setHost(o.host());
-        url.setPort(o.port());
-    }
-    return url;
 }
 
 QString TranslationService::cacheKey(const QString &provider, const QString &from, const QString &to,
@@ -329,29 +295,29 @@ void TranslationService::saveCache()
     file.commit();
 }
 
-void TranslationService::lookup(const QString &input, const QString &lang, QObject *context, LookupCallback callback)
+void TranslationService::lookup(const QString &input, const QString &lang, const QString &nativeLang, QObject *context,
+                                LookupCallback callback)
 {
     const QString word = input.trimmed().toLower();
     if (word.isEmpty()) {
         callback({});
         return;
     }
-    // Offline pack first (separate download, data only); online is the
-    // fallback unless offline dictionary only is on, in which case no
-    // outside service is asked at all.
+    // Offline pack first (separate download, data only). Online lookup
+    // is a dictionary add-on (#142): no provider code or endpoint stays
+    // in core, and no add-on means no online lookup (offline packs and
+    // cached/saved data keep working).
     const bool offlineOnly = AppSettings::instance()->offlineDictionary();
-    if (m_baseOverride.isEmpty() || offlineOnly) {
-        const auto offline = DictionaryPacks::instance()->lookup(word, lang);
-        if (offline.found()) {
-            DictResult result;
-            result.phonetic = offline.phonetic;
-            result.source = offline.packName;
-            result.offline = true;
-            for (const auto &e : offline.entries)
-                result.entries << DictEntry{e.partOfSpeech, e.definitions, e.examples};
-            callback(result);
-            return;
-        }
+    const auto offline = DictionaryPacks::instance()->lookup(word, lang, nativeLang);
+    if (offline.found()) {
+        DictResult result;
+        result.phonetic = offline.phonetic;
+        result.source = offline.packName;
+        result.offline = true;
+        for (const auto &e : offline.entries)
+            result.entries << DictEntry{e.partOfSpeech, e.definitions, e.examples};
+        callback(result);
+        return;
     }
     if (offlineOnly) {
         DictResult result;
@@ -359,109 +325,52 @@ void TranslationService::lookup(const QString &input, const QString &lang, QObje
         callback(result);
         return;
     }
-    // dictionaryapi.dev is English-only; Wiktionary covers every language.
-    if (lang.section(u'-', 0, 0) != u"en") {
-        wiktionary(word, lang, context, callback);
+    const QList<Plugins::Plugin> addons = Plugins::instance()->pluginsOfType(QStringLiteral("dictionary"));
+    if (addons.isEmpty()) {
+        callback({});
         return;
     }
     QPointer<QObject> guard(context);
-    QNetworkReply *reply =
-        m_nam.get(QNetworkRequest(endpoint(QStringLiteral("https://api.dictionaryapi.dev/api/v2/entries/en/") +
-                                           QString::fromLatin1(QUrl::toPercentEncoding(word)))));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, word, lang, guard, callback] {
-        reply->deleteLater();
-        if (!guard)
-            return;
-        DictResult result;
-        if (reply->error() == QNetworkReply::NoError) {
-            const QJsonObject entry = QJsonDocument::fromJson(reply->readAll()).array().at(0).toObject();
-            result.phonetic = entry.value("phonetic").toString();
-            for (const QJsonValue &p : entry.value("phonetics").toArray()) {
-                if (result.phonetic.isEmpty())
-                    result.phonetic = p.toObject().value("text").toString();
+    const Plugins::Plugin plugin = addons.first();
+    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("lookup")},
+                              {QStringLiteral("word"), word},
+                              {QStringLiteral("lang"), lang}};
+    Plugins::instance()->runTyped(
+        plugin, request, Plugins::kDictionaryTimeoutMs,
+        [guard, callback, plugin](const QJsonObject &json, const QString &error) {
+            if (!guard)
+                return;
+            DictResult result;
+            if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
+                callback(result);
+                return;
             }
-            for (const QJsonValue &m : entry.value("meanings").toArray()) {
+            result.phonetic = json.value(QStringLiteral("phonetic")).toString().left(200);
+            result.source = json.value(QStringLiteral("source")).toString().left(120);
+            if (result.source.isEmpty())
+                result.source = plugin.name;
+            for (const QJsonValue &item : json.value(QStringLiteral("entries")).toArray()) {
                 if (result.entries.size() >= 3)
                     break;
+                const QJsonObject entry = item.toObject();
                 DictEntry e;
-                e.partOfSpeech = m.toObject().value("partOfSpeech").toString();
-                QStringList laterExamples;
-                for (const QJsonValue &d : m.toObject().value("definitions").toArray()) {
-                    const QString example = d.toObject().value("example").toString().trimmed();
-                    if (e.definitions.size() < 2) {
-                        e.definitions << d.toObject().value("definition").toString();
-                        e.examples << example;
-                    } else if (!example.isEmpty()) {
-                        // Shown definitions are capped at 2; keep examples from later definitions
-                        // so they can be shown when the shown ones have none.
-                        laterExamples << example;
-                    }
-                }
-                appendLaterExamples(e, laterExamples);
-                result.entries << e;
-            }
-        }
-        if (result.entries.isEmpty()) {
-            wiktionary(word, lang, guard, callback);
-        } else {
-            result.source = tr("Online dictionary");
-            callback(result);
-        }
-    });
-}
-
-void TranslationService::wiktionary(const QString &word, const QString &lang, QObject *context, LookupCallback callback)
-{
-    QPointer<QObject> guard(context);
-    QNetworkRequest req(endpoint(QStringLiteral("https://en.wiktionary.org/api/rest_v1/page/definition/") +
-                                 QString::fromLatin1(QUrl::toPercentEncoding(word))));
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("LangPlayer (https://github.com/profile-palash/langplayer-desktop)"));
-    QNetworkReply *reply = m_nam.get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, word, lang, guard, callback] {
-        reply->deleteLater();
-        if (!guard)
-            return;
-        static const QRegularExpression tags(QStringLiteral("<[^>]+>"));
-        DictResult result;
-        const QJsonObject root = QJsonDocument::fromJson(reply->readAll()).object();
-        // Entries are grouped by language code; prefer the study language.
-        const QString base = lang.section(u'-', 0, 0);
-        QJsonArray list = root.value(base).toArray();
-        if (list.isEmpty() && !root.isEmpty())
-            list = root.begin().value().toArray();
-        for (const QJsonValue &item : list) {
-            if (result.entries.size() >= 3)
-                break;
-            DictEntry e;
-            e.partOfSpeech = item.toObject().value("partOfSpeech").toString();
-            QStringList laterExamples;
-            for (const QJsonValue &d : item.toObject().value("definitions").toArray()) {
-                const QJsonObject defObj = d.toObject();
-                const QString def = defObj.value("definition").toString().remove(tags).trimmed();
-                if (def.isEmpty())
-                    continue;
-                QStringList examples;
-                for (const QJsonValue &ex : defObj.value("parsedExamples").toArray())
-                    examples << ex.toObject().value("example").toString().remove(tags).trimmed();
-                for (const QJsonValue &ex : defObj.value("examples").toArray())
-                    examples << ex.toString().remove(tags).trimmed();
-                examples.removeAll(QString());
-                if (e.definitions.size() < 2) {
+                e.partOfSpeech = entry.value(QStringLiteral("pos")).toString().left(80);
+                const QJsonArray defs = entry.value(QStringLiteral("definitions")).toArray();
+                const QJsonArray examples = entry.value(QStringLiteral("examples")).toArray();
+                for (int i = 0; i < defs.size() && e.definitions.size() < 2; ++i) {
+                    const QString def = defs[i].toString().trimmed().left(2000);
+                    if (def.isEmpty())
+                        continue;
                     e.definitions << def;
-                    e.examples << examples.value(0);
-                } else {
-                    laterExamples << examples;
+                    e.examples << (i < examples.size() ? examples[i].toString() : QString()).trimmed().left(1000);
                 }
+                if (!e.definitions.isEmpty())
+                    result.entries << e;
             }
-            appendLaterExamples(e, laterExamples);
-            if (!e.definitions.isEmpty())
-                result.entries << e;
-        }
-        if (!result.entries.isEmpty())
-            result.source = tr("Online dictionary");
-        callback(result);
-    });
+            if (result.entries.isEmpty())
+                result.source.clear();
+            callback(result);
+        });
 }
 
 // ── WordLookup ──────────────────────────────────────────────────────────────
@@ -503,7 +412,7 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
                 emit changed();
             });
     }
-    m_service->lookup(word, studyLang, this, [this, serial](const TranslationService::DictResult &r) {
+    m_service->lookup(word, studyLang, nativeLang, this, [this, serial](const TranslationService::DictResult &r) {
         if (serial != m_serial)
             return;
         m_phonetic = r.phonetic;
@@ -534,13 +443,6 @@ QString WordLookup::definitionText() const
             blocks << block;
     }
     return blocks.join(QStringLiteral("\n"));
-}
-
-QString WordLookup::wiktionaryUrl() const
-{
-    const QString name = Languages::displayName(m_lang);
-    return QStringLiteral("https://en.wiktionary.org/wiki/%1#%2")
-        .arg(QString::fromLatin1(QUrl::toPercentEncoding(m_word.toLower())), name);
 }
 
 namespace {

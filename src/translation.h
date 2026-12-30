@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QHash>
-#include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
@@ -31,7 +30,7 @@ public:
     };
     struct DictResult {
         QString phonetic;
-        // Where the entries came from: an offline pack name, or the online dictionary.
+        // Where the entries came from: an offline pack name, or an online dictionary add-on.
         // Empty when nothing was found. Saved with the word.
         QString source;
         bool offline = false;
@@ -51,13 +50,11 @@ public:
     // Translates several lines through the add-on, one line at a time (lookahead batches).
     void translateMany(const QStringList &texts, const QString &from, const QString &to, QObject *context,
                        TranslateManyCallback callback);
-    void lookup(const QString &word, const QString &lang, QObject *context, LookupCallback callback);
+    void lookup(const QString &word, const QString &lang, const QString &nativeLang, QObject *context,
+                LookupCallback callback);
     // A translation already made and cached, or empty. Never asks a service:
     // this is what offline dictionary mode may show and save.
     QString cachedTranslation(const QString &text, const QString &from, const QString &to) const;
-
-    // For tests: requests go here instead of the real services.
-    void setBaseUrlOverride(const QString &url) { m_baseOverride = url; }
 
 private:
     struct Job {
@@ -68,11 +65,9 @@ private:
         TranslateManyCallback callback;
     };
 
-    QUrl endpoint(const QString &real) const;
     void finishTranslation(const QString &key, const QString &result);
     void loadCache();
     void saveCache();
-    void wiktionary(const QString &word, const QString &lang, QObject *context, LookupCallback callback);
 
     QString cacheKey(const QString &provider, const QString &from, const QString &to, const QString &text) const;
     void enqueue(Job job);
@@ -84,11 +79,9 @@ private:
     void dispatchViaAddon(Job job, const QString &addonId);
     void completeJob(Job job, const QStringList &results, const QString &error);
 
-    QNetworkAccessManager m_nam;
     QHash<QString, QString> m_cache;
     QStringList m_cacheOrder;
     QTimer m_saveTimer;
-    QString m_baseOverride;
     QList<Job> m_queue;
     bool m_busy = false;
 };
@@ -135,7 +128,6 @@ public:
     QVariantList systemVoices();
 
     Q_INVOKABLE void lookup(const QString &word, const QString &studyLang, const QString &nativeLang);
-    Q_INVOKABLE QString wiktionaryUrl() const;
     // Speaks the current word: an installed voice add-on for the language
     // first, then the built-in system voice. A failure of both is reported
     // through speechError.

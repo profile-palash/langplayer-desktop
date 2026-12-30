@@ -12,6 +12,7 @@ Item {
     property MpvItem player
 
     signal openFileRequested()
+    signal podcastsRequested()
 
     function focusLinkField() {
         urlField.forceActiveFocus()
@@ -112,6 +113,22 @@ Item {
                             color: Theme.text; font.pixelSize: 15
                         }
                         Label { text: qsTr("Ctrl+O"); color: Theme.muted; font.pixelSize: 12 }
+                        Item { Layout.fillWidth: true }
+                    }
+                }
+                Button {
+                    Layout.fillWidth: true
+                    implicitHeight: 52
+                    visible: Plugins.podcastAvailable
+                    objectName: "podcastsButton"
+                    focusPolicy: Qt.NoFocus
+                    onClicked: home.podcastsRequested()
+                    background: Rectangle { radius: 26; color: parent.hovered ? Theme.glassStrong : Theme.glass }
+                    contentItem: RowLayout {
+                        spacing: 8
+                        Item { Layout.fillWidth: true }
+                        Icon { name: "audio"; size: 20; color: Theme.accent }
+                        Label { text: qsTr("Podcasts"); color: Theme.text; font.pixelSize: 15 }
                         Item { Layout.fillWidth: true }
                     }
                 }

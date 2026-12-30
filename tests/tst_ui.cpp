@@ -1,3 +1,4 @@
+#include "addonhosts.h"
 #include "appsettings.h"
 #include "dictionarypacks.h"
 #include "learning.h"
@@ -7,7 +8,10 @@
 
 #include <QColor>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
+#include <QFont>
+#include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -18,8 +22,296 @@
 #include <QtQml/QQmlExtensionPlugin>
 
 #include <clocale>
+#include <functional>
 
 Q_IMPORT_QML_PLUGIN(LangPlayerPlugin)
+
+// Issue #150 (a free function: moc cannot parse this body inside the
+// Q_OBJECT class): theme add-ons are colours and font only. Validation
+// drops bad/unreadable colours and unsafe fonts, install refuses
+// code/icon files, and choosing, switching variant, updating,
+// disabling, or removing a theme applies without restarting.
+void themePluginsCheck(QQuickWindow *m_window, const QList<QQmlError> &m_warnings)
+{
+    Plugins *plugins = Plugins::instance();
+    AppSettings *settings = AppSettings::instance();
+    const QString defaultFontFamily = QGuiApplication::font().family();
+    settings->setThemeMode(QStringLiteral("dark"));
+    settings->setActiveThemeId(QString());
+
+    // --- Validation: bad colour, unknown token, low contrast ---
+    const QJsonObject mixed = Plugins::validatedTheme(
+        QJsonDocument::fromJson(
+            R"JSON({"variants":[{"id":"night","label":"Night","mode":"dark","colors":{)JSON"
+            R"JSON("bg":"#1a1b26","panel":"#24283b","text":"#c0caf5","muted":"#565f89",)JSON"
+            R"JSON("accent":"not-a-colour","translation":"#ff9e64","radius":"99","icon":"evil.svg",)JSON"
+            R"JSON("overlayText":"#222222","tooltipBg":"#c0caf5"}}]})JSON")
+            .object(),
+        QString());
+    QVERIFY(!mixed.isEmpty());
+    const QJsonObject mixedColors =
+        mixed.value(QStringLiteral("variants")).toArray().first().toObject().value(QStringLiteral("colors")).toObject();
+    QCOMPARE(mixedColors.value(QStringLiteral("bg")).toString(), QStringLiteral("#1a1b26"));
+    QVERIFY(!mixedColors.contains(QStringLiteral("muted")));       // 2.35:1 on panel: falls back
+    QVERIFY(!mixedColors.contains(QStringLiteral("accent")));      // malformed: falls back
+    QVERIFY(!mixedColors.contains(QStringLiteral("radius")));      // unknown token dropped
+    QVERIFY(!mixedColors.contains(QStringLiteral("icon")));        // no icon replacement, ever
+    QVERIFY(!mixedColors.contains(QStringLiteral("overlayText"))); // unreadable over video
+    QVERIFY(!mixedColors.contains(QStringLiteral("tooltipBg")));   // incomplete pair dropped
+    QVERIFY(mixedColors.contains(QStringLiteral("translation")));
+    QVERIFY(Plugins::contrastRatio(QStringLiteral("#ffffff"), QStringLiteral("#000000")) > 20.0);
+    // Main text unreadable on its own background rejects the variant.
+    QVERIFY(
+        Plugins::validatedTheme(QJsonDocument::fromJson(R"JSON({"variants":[{"id":"bad","mode":"dark","colors":)JSON"
+                                                        R"JSON({"bg":"#1a1b26","text":"#24283b"}}]})JSON")
+                                    .object(),
+                                QString())
+            .isEmpty());
+    // A light background declared dark would clash with fallbacks.
+    QVERIFY(
+        Plugins::validatedTheme(QJsonDocument::fromJson(R"JSON({"variants":[{"id":"bad","mode":"dark","colors":)JSON"
+                                                        R"JSON({"bg":"#ffffff","text":"#111111"}}]})JSON")
+                                    .object(),
+                                QString())
+            .isEmpty());
+
+    // --- Glass variant: translucent surfaces, readable composited ---
+    const QJsonObject glassTheme = Plugins::validatedTheme(
+        QJsonDocument::fromJson(
+            R"JSON({"variants":[{"id":"glass","label":"Glass","mode":"dark","glass":true,"colors":{)JSON"
+            R"JSON("bg":"#14151f","panel":"#66242a3f","panel2":"#59292e42","activeRow":"#802f3a5c",)JSON"
+            R"JSON("text":"#e8ecff","muted":"#b8c2e8","accent":"#8ab4ff","cinemaPill":"#b3242a3f"}}]})JSON")
+            .object(),
+        QString());
+    QVERIFY(!glassTheme.isEmpty());
+    const QJsonObject glassVariant = glassTheme.value(QStringLiteral("variants")).toArray().first().toObject();
+    QVERIFY(glassVariant.value(QStringLiteral("glass")).toBool());
+    QCOMPARE(glassVariant.value(QStringLiteral("colors")).toObject().value(QStringLiteral("panel")).toString(),
+             QStringLiteral("#66242a3f"));
+    // A surface clearer than 35% alpha, an alpha surface without the
+    // glass flag, and a cinema pill unreadable over a white frame are
+    // each dropped on their own; the variant itself survives.
+    const QJsonObject tooClear = Plugins::validatedTheme(
+        QJsonDocument::fromJson(
+            R"JSON({"variants":[{"id":"glass","mode":"dark","glass":true,"colors":{)JSON"
+            R"JSON("bg":"#14151f","panel":"#24242a3f","text":"#e8ecff","cinemaPill":"#66242a3f"}}]})JSON")
+            .object(),
+        QString());
+    const QJsonObject tooClearColors = tooClear.value(QStringLiteral("variants"))
+                                           .toArray()
+                                           .first()
+                                           .toObject()
+                                           .value(QStringLiteral("colors"))
+                                           .toObject();
+    QVERIFY(!tooClearColors.contains(QStringLiteral("panel")));
+    QVERIFY(!tooClearColors.contains(QStringLiteral("cinemaPill")));
+    const QJsonObject alphaNoGlass = Plugins::validatedTheme(
+        QJsonDocument::fromJson(R"JSON({"variants":[{"id":"night","mode":"dark","colors":)JSON"
+                                R"JSON({"bg":"#14151f","panel":"#66242a3f","text":"#e8ecff"}}]})JSON")
+            .object(),
+        QString());
+    QVERIFY(!alphaNoGlass.value(QStringLiteral("variants"))
+                 .toArray()
+                 .first()
+                 .toObject()
+                 .value(QStringLiteral("colors"))
+                 .toObject()
+                 .contains(QStringLiteral("panel")));
+
+    // --- Font path safety: traversal and symlink escape dropped ---
+    QTemporaryDir fontDir;
+    QVERIFY(fontDir.isValid());
+    const QString themeDir = fontDir.filePath(QStringLiteral("theme"));
+    QVERIFY(QDir().mkpath(themeDir + QStringLiteral("/fonts")));
+    const auto writeFile = [](const QString &path, const QByteArray &bytes) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    };
+    QVERIFY(writeFile(fontDir.filePath(QStringLiteral("outside.ttf")),
+                      QByteArray("\x00\x01\x00\x00", 4) + QByteArray(2044, 'x')));
+    const auto themeWithFont = [](const QString &file) {
+        return QJsonObject{
+            {QStringLiteral("variants"),
+             QJsonArray{QJsonObject{
+                 {QStringLiteral("id"), QStringLiteral("night")},
+                 {QStringLiteral("mode"), QStringLiteral("dark")},
+                 {QStringLiteral("colors"), QJsonObject{{QStringLiteral("bg"), QStringLiteral("#1a1b26")},
+                                                        {QStringLiteral("text"), QStringLiteral("#c0caf5")}}}}}},
+            {QStringLiteral("font"),
+             QJsonObject{{QStringLiteral("family"), QStringLiteral("Fixture")}, {QStringLiteral("file"), file}}}};
+    };
+    QVERIFY(!Plugins::validatedTheme(themeWithFont(QStringLiteral("../outside.ttf")), themeDir)
+                 .contains(QStringLiteral("font")));
+    QVERIFY(!Plugins::validatedTheme(themeWithFont(QStringLiteral("fonts/evil.py")), themeDir)
+                 .contains(QStringLiteral("font")));
+    if (QFile::link(fontDir.filePath(QStringLiteral("outside.ttf")), themeDir + QStringLiteral("/fonts/link.ttf")))
+        QVERIFY(!Plugins::validatedTheme(themeWithFont(QStringLiteral("fonts/link.ttf")), themeDir)
+                     .contains(QStringLiteral("font")));
+    QVERIFY(writeFile(themeDir + QStringLiteral("/fonts/Fixture.ttf"),
+                      QByteArray("\x00\x01\x00\x00", 4) + QByteArray(2044, 'x')));
+    QVERIFY(Plugins::validatedTheme(themeWithFont(QStringLiteral("fonts/Fixture.ttf")), themeDir)
+                .contains(QStringLiteral("font")));
+
+    // --- Install a real theme package and use it ---
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+    plugins->refresh();
+    QVERIFY(!plugins->themeAvailable());
+    QVERIFY(plugins->activeTheme().isEmpty());
+    QCOMPARE(m_window->property("color").value<QColor>(), QColor(QStringLiteral("#101010")));
+
+    // A real font file from this system, so loading can be proved.
+    QString systemFont;
+    const QStringList fontCandidates = {QStringLiteral("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+                                        QStringLiteral("/usr/share/fonts/TTF/DejaVuSans.ttf"),
+                                        QStringLiteral("/System/Library/Fonts/Supplemental/Arial.ttf"),
+                                        QStringLiteral("C:/Windows/Fonts/arial.ttf")};
+    for (const QString &candidate : fontCandidates)
+        if (QFileInfo::exists(candidate))
+            systemFont = candidate;
+    if (systemFont.isEmpty()) {
+        QDirIterator fonts(QStringLiteral("/usr/share/fonts"), {QStringLiteral("*.ttf")}, QDir::Files,
+                           QDirIterator::Subdirectories);
+        if (fonts.hasNext())
+            systemFont = fonts.next();
+    }
+    QByteArray fontBytes = QByteArray("\x00\x01\x00\x00", 4) + QByteArray(4092, 'x');
+    if (!systemFont.isEmpty()) {
+        QFile fontFile(systemFont);
+        QVERIFY(fontFile.open(QIODevice::ReadOnly));
+        fontBytes = fontFile.readAll();
+    }
+
+    const QByteArray manifest =
+        R"JSON({"id":"test.theme","name":"Test Theme","version":"1.0.0","apiVersion":1,"type":"theme",)JSON"
+        R"JSON("hosts":[],"permissions":[],"settings":[{"key":"variant","label":"Variant","type":"choice",)JSON"
+        R"JSON("default":"night","options":[{"value":"night","label":"Night"},{"value":"light","label":"Light"}]}],)JSON"
+        R"JSON("theme":{"font":{"family":"Fixture","file":"fonts/Fixture.ttf"},"variants":[)JSON"
+        R"JSON({"id":"night","label":"Night","mode":"dark","colors":{"bg":"#1a1b26","panel":"#24283b",)JSON"
+        R"JSON("text":"#c0caf5","muted":"#9aa5ce","accent":"#7aa2f7","translation":"#ff9e64"}},)JSON"
+        R"JSON({"id":"light","label":"Light","mode":"light","colors":{"bg":"#e1e2e7","panel":"#eceef4",)JSON"
+        R"JSON("text":"#3760bf","muted":"#6172b0","accent":"#2e7de9","translation":"#b15c00"}}]}})JSON";
+    const auto makeZip = [](const QMap<QString, QByteArray> &files) {
+        QByteArray zip;
+        const auto le16 = [&zip](quint16 v) {
+            zip.append(char(v & 0xff));
+            zip.append(char((v >> 8) & 0xff));
+        };
+        const auto le32 = [&zip](quint32 v) {
+            for (int i = 0; i < 4; ++i)
+                zip.append(char((v >> (8 * i)) & 0xff));
+        };
+        for (auto it = files.cbegin(); it != files.cend(); ++it) {
+            const QByteArray name = it.key().toUtf8();
+            le32(0x04034b50);
+            le16(20);
+            le16(0);
+            le16(0); // stored
+            le16(0);
+            le16(0);
+            le32(0); // crc (core zip reader does not check it)
+            le32(quint32(it.value().size()));
+            le32(quint32(it.value().size()));
+            le16(quint16(name.size()));
+            le16(0);
+            zip += name;
+            zip += it.value();
+        }
+        return zip;
+    };
+    const auto installZip = [&](const QString &fileName, const QMap<QString, QByteArray> &files) {
+        const QString path = dir.filePath(fileName);
+        if (!writeFile(path, makeZip(files)))
+            return false;
+        return plugins->installFromFile(QUrl::fromLocalFile(path));
+    };
+
+    QVERIFY(installZip(QStringLiteral("theme.zip"), {{QStringLiteral("plugin.json"), manifest},
+                                                     {QStringLiteral("fonts/Fixture.ttf"), fontBytes},
+                                                     {QStringLiteral("LICENSE"), QByteArray("MIT\n")}}));
+    plugins->setEnabled(QStringLiteral("test.theme"), true);
+    QVERIFY(plugins->themeAvailable());
+    QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("appearance"))));
+    QObject *settingsDialog = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
+    QVERIFY(settingsDialog);
+    // Dialog content lives under the overlay, so walk the visual tree.
+    const std::function<QQuickItem *(QQuickItem *)> findPicker = [&findPicker](QQuickItem *root) -> QQuickItem * {
+        if (!root)
+            return nullptr;
+        if (root->objectName() == QStringLiteral("themeAddonPicker"))
+            return root;
+        for (QQuickItem *child : root->childItems())
+            if (QQuickItem *found = findPicker(child))
+                return found;
+        return nullptr;
+    };
+    QQuickItem *picker = nullptr;
+    QTRY_VERIFY((picker = findPicker(m_window->contentItem())) != nullptr);
+    QTRY_VERIFY(picker->property("visible").toBool());
+
+    settings->setActiveThemeId(QStringLiteral("test.theme"));
+    QCOMPARE(plugins->activeTheme().value(QStringLiteral("variantId")).toString(), QStringLiteral("night"));
+    QCOMPARE(plugins->activeTheme().value(QStringLiteral("mode")).toString(), QStringLiteral("dark"));
+    QTRY_COMPARE(m_window->property("color").value<QColor>(), QColor(QStringLiteral("#1a1b26")));
+    if (!systemFont.isEmpty()) {
+        const QString family = plugins->activeTheme().value(QStringLiteral("fontFamily")).toString();
+        QVERIFY(!family.isEmpty());
+        QCOMPARE(QGuiApplication::font().family(), family);
+    }
+
+    // Variant switch applies at once and decides light/dark.
+    plugins->setPluginSetting(QStringLiteral("test.theme"), QStringLiteral("variant"), QStringLiteral("light"));
+    QCOMPARE(plugins->activeTheme().value(QStringLiteral("mode")).toString(), QStringLiteral("light"));
+    QTRY_COMPARE(m_window->property("color").value<QColor>(), QColor(QStringLiteral("#e1e2e7")));
+
+    // An updated theme (new colours on disk + refresh) applies too.
+    plugins->setPluginSetting(QStringLiteral("test.theme"), QStringLiteral("variant"), QStringLiteral("night"));
+    QByteArray updated = manifest;
+    updated.replace("#1a1b26", "#10131f");
+    updated.replace("\"1.0.0\"", "\"1.0.1\"");
+    QVERIFY(writeFile(dir.filePath(QStringLiteral("test.theme/plugin.json")), updated));
+    plugins->refresh();
+    QTRY_COMPARE(m_window->property("color").value<QColor>(), QColor(QStringLiteral("#10131f")));
+
+    // Switching the active theme off returns to Default, font included.
+    plugins->setEnabled(QStringLiteral("test.theme"), false);
+    QVERIFY(plugins->activeTheme().isEmpty());
+    QVERIFY(!plugins->themeAvailable());
+    QTRY_COMPARE(m_window->property("color").value<QColor>(), QColor(QStringLiteral("#101010")));
+    QCOMPARE(QGuiApplication::font().family(), defaultFontFamily);
+    QTRY_VERIFY(!picker->property("visible").toBool());
+
+    // Removing it does the same, even though the choice is stored.
+    plugins->setEnabled(QStringLiteral("test.theme"), true);
+    QVERIFY(!plugins->activeTheme().isEmpty());
+    plugins->removePlugin(QStringLiteral("test.theme"));
+    QVERIFY(plugins->activeTheme().isEmpty());
+    QTRY_COMPARE(m_window->property("color").value<QColor>(), QColor(QStringLiteral("#101010")));
+
+    QVERIFY(QMetaObject::invokeMethod(settingsDialog, "close"));
+    QTest::qWait(300);
+
+    // --- Install refuses code, icons, and an entry declaration ---
+    QVERIFY(!installZip(QStringLiteral("code.zip"), {{QStringLiteral("plugin.json"), manifest},
+                                                     {QStringLiteral("fonts/Fixture.ttf"), fontBytes},
+                                                     {QStringLiteral("main.py"), QByteArray("print('hi')\n")}}));
+    QVERIFY(!installZip(QStringLiteral("icon.zip"), {{QStringLiteral("plugin.json"), manifest},
+                                                     {QStringLiteral("fonts/Fixture.ttf"), fontBytes},
+                                                     {QStringLiteral("icons/play.svg"), QByteArray("<svg/>\n")}}));
+    QByteArray withEntry = manifest;
+    withEntry.replace(R"JSON("type":"theme")JSON",
+                      R"JSON("type":"theme","entry":{"type":"python","file":"main.py"})JSON");
+    QVERIFY(!installZip(QStringLiteral("entry.zip"), {{QStringLiteral("plugin.json"), withEntry},
+                                                      {QStringLiteral("fonts/Fixture.ttf"), fontBytes}}));
+    QVERIFY(!plugins->themeAvailable());
+
+    settings->setActiveThemeId(QString());
+    settings->setThemeMode(QStringLiteral("system"));
+    qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    plugins->refresh();
+    QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+}
 
 // Loads the real window with the Software renderer: every QML file must load without warnings,
 // and the main flows must work through the keyboard.
@@ -696,7 +988,8 @@ private slots:
         qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
         Plugins *plugins = Plugins::instance();
         plugins->refresh();
-        QVERIFY(!plugins->translationAvailable() && !plugins->contextAvailable() && !plugins->speechAvailable());
+        QVERIFY(!plugins->translationAvailable() && !plugins->contextAvailable() && !plugins->speechAvailable() &&
+                !plugins->subtitleSearchAvailable());
 
         QQuickItem *translateRow = m_window->findChild<QQuickItem *>(QStringLiteral("translateSwitchRow"));
         QObject *settings = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
@@ -716,6 +1009,16 @@ private slots:
         QVERIFY(!pageIds().contains(QStringLiteral("asr")));
         QVERIFY(!pageIds().contains(QStringLiteral("backup")));
         QVERIFY(!subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
+        // No subtitle-search add-on: no Find subtitles entry, but manual
+        // Load subtitle file (core) always stays (#141).
+        QVERIFY(!subtitleMenu->property("footerLabels")
+                     .toStringList()
+                     .join(u' ')
+                     .contains(QStringLiteral("Find subtitles")));
+        QVERIFY(subtitleMenu->property("footerLabels")
+                    .toStringList()
+                    .join(u' ')
+                    .contains(QStringLiteral("Load subtitle file")));
         QVERIFY(translationMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Load")));
         for (const QVariant &option : translationMenu->property("options").toList())
             QVERIFY(option.toMap().value(QStringLiteral("key")).toString() != QStringLiteral("auto"));
@@ -746,6 +1049,9 @@ private slots:
         writePlugin(QStringLiteral("test.context"),
                     R"({"id":"test.context","name":"Context","version":"1.0.0","apiVersion":1,)"
                     R"("type":"context","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("test.subsearch"),
+                    R"({"id":"test.subsearch","name":"Sub Search","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"subtitle-search","hosts":[],"entry":{"type":"python","file":"main.py"}})");
         writePlugin(QStringLiteral("test.backup"),
                     R"({"id":"test.backup","name":"Backup","version":"1.0.0","apiVersion":1,)"
                     R"("type":"backup","hosts":[],"entry":{"type":"python","file":"main.py"}})");
@@ -763,12 +1069,17 @@ private slots:
         plugins->setEnabled(QStringLiteral("test.context"), true);
         plugins->setEnabled(QStringLiteral("whisper"), true);
         plugins->setEnabled(QStringLiteral("test.backup"), true);
+        plugins->setEnabled(QStringLiteral("test.subsearch"), true);
         QTRY_VERIFY(translateRow->property("visible").toBool());
         QVERIFY(pageIds().contains(QStringLiteral("translation")));
         QVERIFY(pageIds().contains(QStringLiteral("context")));
         QVERIFY(pageIds().contains(QStringLiteral("asr")));
         QVERIFY(pageIds().contains(QStringLiteral("backup")));
         QVERIFY(subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
+        QVERIFY(subtitleMenu->property("footerLabels")
+                    .toStringList()
+                    .join(u' ')
+                    .contains(QStringLiteral("Find subtitles")));
         bool hasAuto = false;
         for (const QVariant &option : translationMenu->property("options").toList())
             hasAuto = hasAuto || option.toMap().value(QStringLiteral("key")).toString() == QStringLiteral("auto");
@@ -785,13 +1096,19 @@ private slots:
         plugins->setEnabled(QStringLiteral("test.context"), false);
         plugins->setEnabled(QStringLiteral("whisper"), false);
         plugins->setEnabled(QStringLiteral("test.backup"), false);
+        plugins->setEnabled(QStringLiteral("test.subsearch"), false);
         QTRY_VERIFY(!translateRow->isVisible());
         QVERIFY(!pageIds().contains(QStringLiteral("translation")));
         QVERIFY(!pageIds().contains(QStringLiteral("context")));
         QVERIFY(!pageIds().contains(QStringLiteral("asr")));
         QVERIFY(!pageIds().contains(QStringLiteral("backup")));
         QVERIFY(!contextSection->property("visible").toBool());
+        QVERIFY(!subtitleMenu->property("footerLabels")
+                     .toStringList()
+                     .join(u' ')
+                     .contains(QStringLiteral("Find subtitles")));
 
+        plugins->removePlugin(QStringLiteral("test.subsearch"));
         plugins->removePlugin(QStringLiteral("test.translate"));
         plugins->removePlugin(QStringLiteral("test.context"));
         plugins->removePlugin(QStringLiteral("whisper"));
@@ -799,6 +1116,43 @@ private slots:
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
         plugins->refresh();
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    void themePlugins() { themePluginsCheck(m_window, m_warnings); }
+
+    void pluginBatchContracts()
+    {
+        // #145 source validation: only plain http/https streams and
+        // allowlisted headers reach the player.
+        QVERIFY(Plugins::safeStreamUrl(QStringLiteral("https://cdn.example.com/v.mp4?x=1")));
+        QVERIFY(!Plugins::safeStreamUrl(QStringLiteral("file:///etc/passwd")));
+        QVERIFY(!Plugins::safeStreamUrl(QStringLiteral("https://user:pass@example.com/v.mp4")));
+        QVERIFY(!Plugins::safeStreamUrl(QStringLiteral("javascript:alert(1)")));
+        const QStringList headers =
+            Plugins::safeStreamHeaders({{QStringLiteral("referer"), QStringLiteral("https://example.com/")},
+                                        {QStringLiteral("X-Evil"), QStringLiteral("1")},
+                                        {QStringLiteral("Cookie"), QStringLiteral("a=b\r\nInjected: 1")}});
+        QCOMPARE(headers, QStringList{QStringLiteral("Referer: https://example.com/")});
+        // #148/#149 answer validation and caps.
+        QCOMPARE(AddonHosts::validatedTutorText(
+                     {{QStringLiteral("ok"), true}, {QStringLiteral("text"), QStringLiteral("  hi  ")}}),
+                 QStringLiteral("hi"));
+        QVERIFY(AddonHosts::validatedTutorText(
+                    {{QStringLiteral("ok"), false}, {QStringLiteral("text"), QStringLiteral("hi")}})
+                    .isEmpty());
+        const QVariantList episodes = AddonHosts::validatedEpisodes(
+            QJsonArray{QJsonObject{{QStringLiteral("title"), QStringLiteral("Good")},
+                                   {QStringLiteral("audioUrl"), QStringLiteral("https://example.com/a.mp3")}},
+                       QJsonObject{{QStringLiteral("title"), QStringLiteral("Bad")},
+                                   {QStringLiteral("audioUrl"), QStringLiteral("file:///etc/passwd")}},
+                       QJsonObject{{QStringLiteral("title"), QString()},
+                                   {QStringLiteral("audioUrl"), QStringLiteral("https://example.com/b.mp3")}}});
+        QCOMPARE(episodes.size(), 1);
+        QCOMPARE(episodes.first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Good"));
+        // New types are installed-only: none installed in this profile.
+        QVERIFY(!Plugins::instance()->dictionaryAvailable());
+        QVERIFY(!Plugins::instance()->tutorAvailable());
+        QVERIFY(!Plugins::instance()->podcastAvailable());
     }
 
     void cleanupTestCase()

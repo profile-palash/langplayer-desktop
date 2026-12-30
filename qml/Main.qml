@@ -27,7 +27,7 @@ ApplicationWindow {
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     readonly property bool playerKeys: appSession.hasMedia && !typing && !settingsDialog.opened
                                        && !historyDialog.opened
-                                       && !openSubtitlesDialog.opened && !asrDialog.opened
+                                       && !subtitleSearchDialog.opened && !asrDialog.opened
                                        && !signInDialog.opened && !learningOpen
     property bool subtitlesVisible: true
     property bool learningOpen: false
@@ -111,6 +111,11 @@ ApplicationWindow {
         playerView.showOsd(subtitlesVisible ? qsTr("Subtitles visible") : qsTr("Subtitles hidden"))
     }
 
+    // Screenshot helper (LANGPLAYER_SCREENSHOT_PAGE): open one Settings page.
+    function openSettingsPage(page) {
+        settingsDialog.openPage(page)
+    }
+
     function openWord(word, scenePos, cueIndex) {
         if (word.length > 0)
             dictionary.openAt(word, scenePos, cueIndex === undefined ? -1 : cueIndex)
@@ -135,7 +140,7 @@ ApplicationWindow {
     function dismissStudyPopups() {
         dictionary.close()
         shortcuts.close()
-        openSubtitlesDialog.close()
+        subtitleSearchDialog.close()
     }
 
     // Logo and Ctrl+W always land on the file-input home view.
@@ -189,6 +194,34 @@ ApplicationWindow {
         onShortcutsRequested: shortcuts.open()
     }
 
+    // Glass main background (#150): the background itself is a bit
+    // opaque liquid-glass surface. Subtle gradient and top highlight
+    // only -- no image and no wash shapes behind the panels.
+    Item {
+        anchors.fill: parent
+        visible: Theme.glassVariant
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.bg
+        }
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.glassBgTop }
+                GradientStop { position: 0.55; color: Theme.glassBgMid }
+                GradientStop { position: 1.0; color: Theme.glassBgBottom }
+            }
+        }
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.glassHighlight }
+                GradientStop { position: 0.35; color: "transparent" }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, Theme.dark ? 0.10 : 0.04) }
+            }
+        }
+    }
+
     HomeView {
         id: homeView
         anchors.fill: parent
@@ -197,6 +230,7 @@ ApplicationWindow {
         session: appSession
         player: window.player
         onOpenFileRequested: videoDialog.open()
+        onPodcastsRequested: podcastDialog.open()
     }
 
     PlayerView {
@@ -214,7 +248,7 @@ ApplicationWindow {
         onToggleFullscreenRequested: window.toggleFullscreen()
         onLoadSubtitleRequested: subtitleDialog.open()
         onLoadTranslationRequested: translationDialog.open()
-        onOpenSubtitlesRequested: openSubtitlesDialog.open()
+        onSubtitleSearchRequested: if (Plugins.subtitleSearchAvailable) subtitleSearchDialog.open()
         onGenerateSubtitlesRequested: if (Plugins.speechAvailable) asrDialog.open()
     }
 
@@ -310,8 +344,13 @@ ApplicationWindow {
         onAccepted: appSession.loadTranslationFile(selectedFile)
     }
 
-    OpenSubtitlesDialog {
-        id: openSubtitlesDialog
+    SubtitleSearchDialog {
+        id: subtitleSearchDialog
+        session: appSession
+    }
+
+    PodcastDialog {
+        id: podcastDialog
         session: appSession
     }
 
@@ -327,6 +366,10 @@ ApplicationWindow {
         function onChanged() {
             if (!Plugins.speechAvailable && asrDialog.opened)
                 asrDialog.close()
+            if (!Plugins.subtitleSearchAvailable && subtitleSearchDialog.opened)
+                subtitleSearchDialog.close()
+            if (!Plugins.podcastAvailable && podcastDialog.opened)
+                podcastDialog.close()
         }
     }
 
@@ -428,7 +471,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         enabled: window.fullscreen && !dictionary.opened && !settingsDialog.opened && !historyDialog.opened && !shortcuts.opened
-                 && !openSubtitlesDialog.opened && !asrDialog.opened && !signInDialog.opened
+                 && !subtitleSearchDialog.opened && !asrDialog.opened && !signInDialog.opened
                  && !window.learningOpen
         onActivated: window.showNormal()
     }

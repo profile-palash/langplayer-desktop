@@ -43,6 +43,7 @@ class TestDictionaryPacks : public QObject
     Q_OBJECT
 private slots:
     void installLookupRemove();
+    void bilingualPackPreferredForNativeLanguage();
     void rejectsCode();
     void versionCompare();
 };
@@ -103,6 +104,71 @@ void TestDictionaryPacks::installLookupRemove()
     QVERIFY(packs.lookup("hola", "es").found());
     packs.removePack("es-test");
     QCOMPARE(packs.packs().size(), 0);
+}
+
+static bool installFixturePack(DictionaryPacks &packs, const QString &dir, const QString &id, const QString &language,
+                               const QString &definitionLanguage, const QString &word, const QString &definition)
+{
+    QString dbPath = dir + "/" + id + ".db";
+    {
+        auto db = QSqlDatabase::addDatabase("QSQLITE", "fixture-" + id);
+        db.setDatabaseName(dbPath);
+        if (!db.open())
+            return false;
+        QSqlQuery q(db);
+        q.exec("CREATE TABLE entries(word TEXT PRIMARY KEY,phonetic TEXT,entries_json TEXT)");
+        q.prepare("INSERT INTO entries VALUES(?,?,?)");
+        q.addBindValue(word);
+        q.addBindValue("");
+        q.addBindValue(QStringLiteral("[{\"pos\":\"noun\",\"defs\":[\"%1\"],\"examples\":[\"\"]}]").arg(definition));
+        if (!q.exec())
+            return false;
+        db.close();
+    }
+    QSqlDatabase::removeDatabase("fixture-" + id);
+    QFile dbFile(dbPath);
+    if (!dbFile.open(QIODevice::ReadOnly))
+        return false;
+    QJsonObject m{{"apiVersion", 1},
+                  {"id", id},
+                  {"name", id + " test"},
+                  {"language", language},
+                  {"version", "1.0.0"},
+                  {"license", "CC BY-SA 4.0"},
+                  {"attribution", "Wiktionary contributors, CC BY-SA 4.0"},
+                  {"entryCount", 1}};
+    if (!definitionLanguage.isEmpty())
+        m["definitionLanguage"] = definitionLanguage;
+    QByteArray zip = storedZip({{"pack.json", QJsonDocument(m).toJson()},
+                                {"dictionary.db", dbFile.readAll()},
+                                {"ATTRIBUTION.md", "Wiktionary CC BY-SA"}});
+    QString packPath = dir + "/" + id + ".lpdpack";
+    QFile pf(packPath);
+    if (!pf.open(QIODevice::WriteOnly))
+        return false;
+    pf.write(zip);
+    pf.close();
+    return packs.installFromFile(QUrl::fromLocalFile(packPath));
+}
+void TestDictionaryPacks::bilingualPackPreferredForNativeLanguage()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    qputenv("LANGPLAYER_DICTIONARY_PACK_DIR", (tmp.path() + "/packs").toUtf8());
+    DictionaryPacks packs(nullptr);
+    QVERIFY(installFixturePack(packs, tmp.path(), "en", "en", "", "book", "a written work"));
+    QVERIFY(installFixturePack(packs, tmp.path(), "en-bn", "en", "bn", "book", QString::fromUtf8("বই")));
+    // Study English, own language Bangla: Bangla meanings win.
+    auto bn = packs.lookup("book", "en", "bn");
+    QVERIFY(bn.found());
+    QCOMPARE(bn.entries.first().definitions.first(), QString::fromUtf8("বই"));
+    QCOMPARE(packs.meaning("book", "en", "bn"), QString::fromUtf8("বই"));
+    // Another own language keeps the English pack first.
+    auto es = packs.lookup("book", "en", "es");
+    QVERIFY(es.found());
+    QCOMPARE(es.entries.first().definitions.first(), QString("a written work"));
+    // No pack for the study language stays a plain miss.
+    QVERIFY(!packs.lookup("book", "fr", "bn").found());
 }
 void TestDictionaryPacks::rejectsCode()
 {

@@ -12,7 +12,7 @@ Rectangle {
 
     signal wordClicked(string word, point scenePos, int cueIndex)
 
-    color: Theme.bg
+    color: Theme.glassVariant ? Theme.panel : Theme.bg
 
     function follow() {
         const index = session.transcriptActiveIndex

@@ -26,7 +26,7 @@ Text {
         // and pauses, together. Hovering out hides the meaning and resumes,
         // unless the dictionary popup is open (HoverPause handles that).
         // Clicking is separate and unchanged: it opens the dictionary.
-        hoverMeaning = on && session ? DictionaryPacks.meaning(session.wordAt(source, parseInt(link)), Settings.studyLang) : ""
+        hoverMeaning = on && session ? DictionaryPacks.meaning(session.wordAt(source, parseInt(link)), Settings.studyLang, Settings.nativeLang) : ""
         if (on !== overText) {
             overText = on
             textHoverChanged(on)

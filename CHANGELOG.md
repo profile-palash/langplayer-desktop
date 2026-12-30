@@ -5,6 +5,42 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Theme add-ons: install a theme in Settings → Add-ons → Themes, then
+  pick it in Settings → Look. A theme changes colours and font only —
+  buttons, icons and layout stay the same, and a theme cannot run code.
+  Tokyo Night (Night, Storm, Light and a translucent Glass) and
+  Catppuccin (Mocha, Macchiato, Frappe, Latte and Glass) are the first
+  themes, each its own add-on. Glass is liquid-glass with a bit more
+  opaque background colour, kept clearly readable over bright and dark video. Choosing,
+  switching variant, updating, switching off or removing a theme applies
+  straight away, with no restart; Default brings back the built-in look.
+
+- Bilingual offline dictionary packs: a pack can give meanings in
+  your own language (for example an English word with Bangla
+  meanings). When your language matches, that pack is used first for
+  hover and click lookups, before a same-language pack.
+- Online dictionary meanings now come from an add-on too: install it
+  in Settings → Add-ons → Dictionary. Offline dictionary packs still
+  work first and on their own; with no online dictionary add-on, no
+  online service is asked for a clicked word.
+- Add-ons can be filtered by type in Settings → Add-ons, and add-on
+  settings now live under All settings → Installed plugins. The
+  Add-ons tab keeps only install, update, remove, and on/off.
+- New add-on kinds for makers: AI tutor (Practice tab), podcasts
+  (home button), and example templates for video sources, subtitle
+  sources, and cloud backup. Each service stays its own add-on.
+
+### Changed
+
+- OpenSubtitles is now an add-on, not part of the main app: install it
+  in Settings → Add-ons → Subtitle search and "Find subtitles…" appears
+  in the subtitle menu, searching and downloading exactly as before.
+  An OpenSubtitles change can now be fixed by updating the add-on,
+  with no LangPlayer update. Loading a subtitle file from your
+  computer always works, with or without the add-on.
+
 ## [0.1.13] - 2026-12-30
 
 ### Fixed

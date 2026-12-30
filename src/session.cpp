@@ -75,7 +75,7 @@ Session::Session(QObject *parent)
     };
     connect(settings, &AppSettings::studyLangChanged, this, resetTranslations);
     connect(settings, &AppSettings::nativeLangChanged, this, resetTranslations);
-    connect(&m_openSubtitles, &OpenSubtitlesClient::subtitleReady, this,
+    connect(&m_subtitleSearch, &SubtitleSearchClient::subtitleReady, this,
             [this](const QString &name, const QString &text) { loadSubtitleData(name, text); });
     connect(&m_lookup, &WordLookup::changed, this, &Session::rememberSavedDetails);
     // Installed-only feature UI (#133): when an add-on is removed or
@@ -218,6 +218,41 @@ void Session::setPlayer(MpvItem *player)
 void Session::openUrl(const QUrl &url)
 {
     open(url.isLocalFile() ? url.toLocalFile() : url.toString());
+}
+
+void Session::openStream(const QString &url, const QString &title, const QString &subtitleUrl,
+                         const QString &sourceName)
+{
+    if (!Plugins::safeStreamUrl(url)) {
+        setError(tr("That episode link is not safe to play."));
+        return;
+    }
+    close();
+    setError(QString());
+    m_location = url;
+    m_locationIsUrl = true;
+    m_mediaName = title.trimmed().left(300);
+    m_savedTranslationChoice = AppSettings::instance()->translationChoice(m_location);
+    m_translationRestoreDone = m_savedTranslationChoice.isEmpty();
+    m_hasMedia = true;
+    m_loaded = false;
+    AppSettings::instance()->addRecent(m_location, m_mediaName);
+    if (!sourceName.trimmed().isEmpty())
+        AppSettings::instance()->setRecentSource(m_location, sourceName.trimmed().left(80));
+    emit mediaChanged();
+    emit tracksChanged();
+    emit subtitleStatusChanged();
+    if (Plugins::safeStreamUrl(subtitleUrl)) {
+        QString format = QFileInfo(QUrl(subtitleUrl).path()).suffix().toLower();
+        if (format != u"srt" && format != u"ass")
+            format = QStringLiteral("vtt");
+        queuePluginSubtitles(QJsonArray{QJsonObject{{QStringLiteral("url"), subtitleUrl},
+                                                    {QStringLiteral("format"), format},
+                                                    {QStringLiteral("language"), AppSettings::instance()->studyLang()},
+                                                    {QStringLiteral("label"), tr("Episode subtitles")}}});
+    }
+    if (m_player)
+        m_player->loadFile(url);
 }
 
 void Session::open(const QString &input)
@@ -1479,6 +1514,8 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
 
     QList<int> heights;
     for (const QJsonValue &v : json.value(QStringLiteral("qualities")).toArray()) {
+        if (heights.size() >= 32)
+            break;
         const int height = v.toObject().value(QStringLiteral("height")).toInt();
         if (height > 0 && !heights.contains(height))
             heights << height;
@@ -1492,15 +1529,19 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
     QString videoUrl;
     QVector<PluginAudio> audios;
     QStringList headers;
+    int streamCount = 0;
     for (const QJsonValue &v : json.value(QStringLiteral("streams")).toArray()) {
+        if (++streamCount > 64)
+            break;
         const QJsonObject stream = v.toObject();
         const QString kind = stream.value(QStringLiteral("kind")).toString();
         const QString url = stream.value(QStringLiteral("url")).toString();
-        if (url.isEmpty())
+        // Source contract validation (#145): a source add-on may only
+        // hand the player plain http/https streams and allowlisted
+        // headers; anything else is dropped, never played.
+        if (!Plugins::safeStreamUrl(url))
             continue;
-        const QJsonObject streamHeaders = stream.value(QStringLiteral("headers")).toObject();
-        for (auto it = streamHeaders.constBegin(); it != streamHeaders.constEnd(); ++it) {
-            const QString header = QStringLiteral("%1: %2").arg(it.key(), it.value().toString());
+        for (const QString &header : Plugins::safeStreamHeaders(stream.value(QStringLiteral("headers")).toObject())) {
             if (!headers.contains(header))
                 headers << header;
         }
@@ -1596,10 +1637,12 @@ void Session::queuePluginSubtitles(const QJsonArray &subtitles)
     QVector<PluginSub> subs;
     QVector<PluginSub> hidden;
     for (const QJsonValue &v : subtitles) {
+        if (subs.size() + hidden.size() >= 300)
+            break;
         const QJsonObject sub = v.toObject();
         const QString url = sub.value(QStringLiteral("url")).toString();
         const QString format = sub.value(QStringLiteral("format")).toString().toLower();
-        if (url.isEmpty() || (format != u"srt" && format != u"vtt" && format != u"ass"))
+        if (!Plugins::safeStreamUrl(url) || (format != u"srt" && format != u"vtt" && format != u"ass"))
             continue;
         PluginSub entry;
         entry.url = url;

@@ -211,6 +211,15 @@ void AppSettings::setTouchpadGestures(bool v)
 
 QString AppSettings::themeMode() const { return m_settings.value("appearance/theme", "system").toString(); }
 void AppSettings::setThemeMode(const QString &v) { store("appearance/theme", v, &AppSettings::themeModeChanged); }
+
+QString AppSettings::activeThemeId() const
+{
+    return m_settings.value("appearance/themePluginId").toString().left(120);
+}
+void AppSettings::setActiveThemeId(const QString &v)
+{
+    store("appearance/themePluginId", v.left(120), &AppSettings::activeThemeIdChanged);
+}
 // clang-format on
 
 QString AppSettings::hwdec() const
@@ -763,6 +772,8 @@ void AppSettings::importJson(const QJsonObject &object)
     emit autoRepeatCountChanged();
     emit offlineDictionaryChanged();
     emit touchpadGesturesChanged();
+    emit themeModeChanged();
+    emit activeThemeIdChanged();
     emit hwdecChanged();
     emit streamEngineChanged();
     emit prefetchTranscriptChanged();

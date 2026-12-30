@@ -72,7 +72,7 @@ flowchart LR
 | `src/plugins.*` | Source/voice/translate/speech add-ons: registry, install, update, running a plugin per link, word, or line |
 | `src/dictionarypacks.*` | Offline dictionary packs (data only): install, update, lookup |
 | `src/asr.*` | Speech add-on driver: model download, chunked local subtitle generation |
-| `src/opensubtitles.*` | OpenSubtitles search and download |
+| `src/subtitlesearch.*` | Subtitle-search add-on host: dialog state, result validation/caps, applying downloaded subtitles (the service itself is an add-on, #141) |
 | `src/updatechecker.*` | Checks the website's latest-release file for a newer version |
 | `src/archive.*` | Zip reading for add-on packages; tar writing/reading for backups |
 | `src/languages.*` | The language list and ISO 639-1 / 639-2 matching |
@@ -221,8 +221,9 @@ most every two seconds with `QSaveFile`); a cached translation stays usable offl
 saving a word, whichever provider or add-on made it.
 
 `WordLookup` fills the dictionary card: a translation of the word, plus definitions from a
-downloaded offline pack when one has the word, otherwise dictionaryapi.dev for English and the
-Wiktionary REST API for other languages, preferring entries in the language being studied. With
+downloaded offline pack when one has the word, otherwise an installed
+online dictionary add-on (`dictionary` type, issue #142); no provider
+code or endpoint stays in core and there is no built-in fallback. With
 offline dictionary only on (Settings → Dictionary), no outside service is asked for a clicked
 word: the pack content and any already-cached translation are what is shown and saved, together
 with the dictionary source.
@@ -302,9 +303,12 @@ subtitles and downloaded-voice hints to installed + enabled state, so
 they appear/disappear without a restart; manual translation tracks
 and Qt voices are core and stay. The manifest JSON schema describes
 only simple add-on settings fields, never core UI or player controls.
-Online dictionary and subtitle search are the same
-break risk and remain the known built-ins to move out next, rather than
-growing inside main.
+Online dictionary (#142) and subtitle search (#141) moved out the
+same way. AI tutor (#148) and podcast (#149) hosts are installed-only
+core screens over separate per-service add-ons; declared add-on
+settings live under All settings → Installed plugins (#152), while
+the Add-ons tab keeps install/update/remove/on-off and a type
+filter (#151).
 
 Pinned versions of the playback libraries and build tools, and how often
 they are reviewed, are recorded in [DEPENDENCIES.md](DEPENDENCIES.md).

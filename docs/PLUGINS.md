@@ -1,13 +1,17 @@
 # Building a LangPlayer plugin
 
 A source plugin teaches LangPlayer to open links from one website, a voice
-plugin speaks words in one or more languages, and a translate plugin
-translates a word or a subtitle line, and a backup plugin stores
-backups (Local, Google, or another cloud). LangPlayer core stays stable; when a
-site, a voice, or a translation provider changes, only its plugin needs an
-update — users install/update the plugin without waiting for a LangPlayer
-release. This guide covers source plugins first, then voice and translate
-add-ons, dictionary packs and the speech add-on below.
+plugin speaks words in one or more languages, a translate plugin
+translates a word or a subtitle line, a subtitle-search plugin finds
+subtitles on one outside service (OpenSubtitles first), a backup plugin
+stores backups (Local, Google, or another cloud), and a theme plugin
+changes colours and font only, with no code at all. Each service is its
+own plugin — never combine two services into one. LangPlayer core stays
+stable; when a site, a voice, or a translation provider changes, only
+its plugin needs an update — users install/update the plugin without
+waiting for a LangPlayer release. This guide covers source plugins
+first, then voice and translate add-ons, dictionary packs and the
+speech add-on below.
 
 That is the architecture rule for all of LangPlayer (issue #96, and
 [ARCHITECTURE.md](ARCHITECTURE.md#stable-core-in-main-fast-changing-in-add-ons)):
@@ -627,6 +631,53 @@ force-refreshed token. Only ever delete your own
 backup is safely stored and listed. Password settings are masked,
 stored per add-on on this computer, and never in a backup archive.
 
+## Subtitle search add-ons
+
+Each outside subtitle service is its own add-on (manifest
+`"type": "subtitle-search"`, `"hosts": []`); never combine two
+services into one plugin. Official add-on: OpenSubtitles
+(`langplayer-plugin-opensubtitles`). Core keeps the stable parts:
+the search dialog, validating and capping results, parsing the
+downloaded subtitle text, and applying it to the player. Manual
+subtitle file load is core and always works with no add-on. The
+"Find subtitles…" entry in the subtitle menu shows only while a
+subtitle-search add-on is installed and enabled; removing or
+disabling it hides the entry and closes the dialog without
+restarting. If several are installed, core uses the first enabled
+one and titles the dialog with its name.
+
+Requests (generic `settings` ride along, see "Add-on settings"):
+
+```json
+{ "action": "setup" }
+{ "action": "search", "query": "Movie 2020", "language": "en", "settings": { } }
+{ "action": "download", "id": "12345", "name": "Movie 2020.srt", "settings": { } }
+```
+
+Search answers:
+
+```json
+{ "ok": true, "results": [
+  { "id": "12345", "name": "Movie 2020.srt", "language": "en",
+    "downloads": 1234, "trusted": true, "hearingImpaired": false,
+    "hd": true } ] }
+```
+
+`id` is opaque to core — return whatever your service needs to find
+the file again (at most 200 characters). Core shows at most 100
+results, drops rows without an id or name, and caps every field.
+Download answers `{ "ok": true, "name": "Movie 2020.srt",
+"text": "<subtitle file text>" }`; core refuses text over 4M
+characters or text that parses to no cues, and keeps only a plain
+file name. Failures are `{ "ok": false, "error": "...",
+"message": "plain words" }` — say plainly when a daily limit or a
+key is the problem. Search is killed after 45 s, download after
+90 s. The add-on is re-looked-up for every request, so an updated
+add-on is used for the next search without restarting. An API key
+belongs in the add-on's declared settings as a `password` field
+(masked, stored per add-on on this computer, never in backups) —
+never in core.
+
 ## Word-game add-ons (Practice games)
 
 Each Practice game is an add-on; LangPlayer is the host. Core keeps the
@@ -732,12 +783,116 @@ echo '{"action":"round","game":"choices","words":[],"settings":{}}' | python3 ma
 echo '{"action":"setup"}' | python3 main.py
 ```
 
+## Theme add-ons (colours and font only)
+
+A theme is a separate add-on per theme (official: Tokyo Night and
+Catppuccin, each in its own repository). It is **data only**: colours and
+one font file. There is no entry file and core never runs anything for a
+theme — no setup run, no requests, no QML/HTML, no database. A theme also
+cannot replace icons: there is no icon field or icon file in the
+contract, and packages holding code, markup, or image/icon files are
+refused at install. Layout, icon shapes, and corner radius stay core;
+existing icons simply take the theme colours where they already use them.
+
+Registry: kind `plugin`, type `theme`, listed under **Themes**, with
+`minAppVersion` set to the first LangPlayer release with theme support.
+Installed and switched-on themes appear in **Settings → Look → Theme
+add-on** (Default is always an option; with no theme installed there is
+no picker at all). Choosing a theme, switching its variant, updating it,
+switching it off, or removing it applies at once without restarting;
+removing or disabling the active theme returns to the Default look. While
+a theme is active its variant decides dark or light, so the
+Light/Dark/System choice is paused until Default is chosen again.
+
+Manifest: `"type": "theme"`, `"hosts": []`, no permissions, no `entry`,
+plus a `theme` object. Variants (at most 8) each declare `id`, `label`,
+`mode` (`dark` or `light`, matching the background), and `colors`.
+Declare the variant choice as a normal generic choice setting with key
+`variant`, so it shows both in Look and under the add-on's own row, and
+switching it re-applies immediately:
+
+```json
+{
+  "id": "org.example.theme",
+  "name": "Example Theme",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "author": "Your name",
+  "type": "theme",
+  "hosts": [],
+  "permissions": [],
+  "settings": [
+    { "key": "variant", "label": "Variant", "type": "choice", "default": "night",
+      "options": [{ "value": "night", "label": "Night" },
+                  { "value": "light", "label": "Light" }] }
+  ],
+  "theme": {
+    "font": { "family": "Example Sans", "file": "fonts/ExampleSans.ttf" },
+    "variants": [
+      { "id": "night", "label": "Night", "mode": "dark",
+        "colors": { "bg": "#1a1b26", "panel": "#24283b", "text": "#c0caf5",
+                    "muted": "#9aa5ce", "accent": "#7aa2f7",
+                    "translation": "#ff9e64" } }
+    ]
+  },
+  "updateUrl": "https://example.com/theme/latest.json"
+}
+```
+
+A variant may declare `"glass": true` for a liquid-glass look: its
+surfaces (`panel`, `panel2`, `raised`, `activeRow`, `border`) may then be
+translucent `#AARRGGBB` (alpha at least 35%), and core makes the main
+background itself a bit opaque liquid glass: a subtle tinted gradient
+and highlight from the theme colours, with no image or wash shapes.
+Still colours only — no layout, shape, or icon change, and the existing icons are only tinted.
+
+Colour tokens (any subset; missing tokens keep the built-in colour for
+that mode): `bg`, `panel`, `panel2`, `raised`, `border`, `cyan`, `green`,
+`accent`, `amber`, `red`, `text`, `muted`, `activeRow`, `overlayText`,
+`overlayMuted`, `cueSegment`, `cueActive`, `hoverWash`, `glass`,
+`glassStrong`, `cinemaPill`, `translation`, `translationOverlay`,
+`tooltipBg`, `tooltipText`. Values are plain hex: `#RRGGBB`, or
+`#AARRGGBB` for the translucent tokens (`cueSegment`, `hoverWash`,
+`glass`, `glassStrong`, `cinemaPill`, and glass-variant surfaces).
+Unknown tokens are dropped.
+
+Readability is checked, not trusted. Main `text` must reach 4.5:1
+contrast against `bg` and every surface (`panel`, `panel2`, `activeRow`,
+composited over `bg` and, for glass, over the accent-tinted backdrop
+wash) or the variant is refused; the `cinemaPill` must keep `text` at
+4:1 composited over both a white frame and a black one, or it falls
+back to the built-in readable pill;
+`muted` needs 3.5:1, `accent`/`translation`/`cueActive` 3:1, and
+`cyan`/`green`/`amber`/`red` 2.5:1 against both. Subtitle overlay
+colours are checked against black (they sit on the dark video gradient):
+`overlayText` 4.5:1, `overlayMuted` 3.5:1, `translationOverlay` 3:1.
+`tooltipBg`/`tooltipText` must come as a pair at 4.5:1. A colour that is
+malformed or below its bar is dropped on its own and the built-in colour
+for that part shows instead, so a theme can never make text unreadable.
+
+The font is optional. `file` must be one `.ttf`/`.otf` (1 KiB–8 MiB)
+inside the add-on folder — no `..`, no symlink escape — and the package
+must carry the font's licence (for example `FONT-LICENSE.txt`). Ship an
+open-licensed font from its official source and state its size in your
+README. The theme font carries the interface and subtitles; scripts it
+lacks (for example Bangla) fall back to a system font, and numbers and
+timecodes keep the system mono font so they stay aligned. A bad font is
+dropped and the normal font stays; colours still apply.
+
+Package contents are an allowlist: `plugin.json`, the font file, and
+`README`/`CHANGELOG`/`LICENSE`/`NOTICE`/`COPYING` text or Markdown files
+(at most 32 files, 16 MiB total, manifest at most 256 KiB). Anything
+else — code, executables, QML/HTML, images, icons — refuses the whole
+package before a file is written. Updates use the same `latest.json`
+(`version`, `downloadUrl`, `sha256`) as other add-ons and apply without
+restarting.
+
 ## Dictionary packs (data only)
 
 Dictionary packs are separate downloads, never bundled in the app binary, and
 contain no code. Install one in Settings → Add-ons, or from a file in
 Settings → Dictionary. Word lookups use an installed pack for the study
-language first and fall back to the online dictionary when the word is not
+language first and ask an installed online dictionary add-on when the word is not
 in the pack — unless the user turns on **Use offline dictionary only**, in
 which case no online service is asked for a clicked word at all.
 
@@ -746,7 +901,12 @@ A `.lpdpack` file is a zip containing only `pack.json`, `dictionary.db`
 (plus optional `README.md`/`LICENSE*`). Packages containing code or other
 files are rejected. `pack.json` fields: `apiVersion` (1), `id`, `name`,
 `language`, `version`, `author`, `source`, `license`, `attribution`,
-`updateUrl`, `entryCount`. The update URL serves `latest.json`
+`updateUrl`, `entryCount`, and optional `definitionLanguage` for a
+bilingual pack (`language` is the headword/study language,
+`definitionLanguage` the language of the meanings, e.g. `en` headwords
+with `bn` meanings). Lookups prefer an installed pack whose
+`definitionLanguage` matches the user's own language, then a
+same-language pack. The update URL serves `latest.json`
 (`version`, `downloadUrl`, `sha256`); updates are user-initiated and
 checksum-verified, like source plugins.
 
@@ -773,3 +933,55 @@ medium) and are never bundled with the plugin or the app. Make
 subtitles UI shows only while the speech add-on is installed and
 enabled. The official
 plugin lives in its own repository: `langplayer-plugin-whisper`.
+
+
+## Online dictionary add-ons (#142)
+
+`"type": "dictionary"`, `"hosts": []`, optional `"languages"`. One
+provider per add-on, never combined. Core sends
+`{"action":"lookup","word":"...","lang":"en","settings":{...}}` and the
+add-on answers `{"ok":true,"phonetic":"...","source":"...",
+"entries":[{"pos":"noun","definitions":["..."],"examples":["..."]}]}`.
+Core caps entries/definitions/examples and renders the same word popup;
+offline packs are asked first and keep working with no add-on. There is
+no built-in online dictionary fallback. The official add-on is
+`langplayer-plugin-dictionary-online`.
+
+## Video, subtitle, and cloud backup examples (#145–#147)
+
+Each video source, subtitle source, and backup provider is its own
+separate plugin, repository, and registry entry — never combine two
+services in one add-on. New video sources use the source contract
+above; core only plays plain http/https stream/subtitle URLs and an
+allowlisted set of headers (`User-Agent`, `Referer`, `Origin`,
+`Accept`, `Accept-Language`, `Cookie`), dropping anything else.
+New subtitle sources use the subtitle-search contract; new cloud
+backup providers use the backup contract and only ever store/retrieve
+the core-made archive. Template repositories:
+`langplayer-plugin-source-example`,
+`langplayer-plugin-subtitle-example`, and
+`langplayer-plugin-backup-webdav-example`.
+
+## AI tutor add-ons (#148)
+
+`"type": "ai-tutor"`, `"hosts": []`. Provider, key, model, and prompt
+are declared settings owned by the add-on. Core sends
+`{"action":"tutor","mode":"chat|grammar|correction","text":"...",
+"history":[...],"studyLang":"...","nativeLang":"...","settings":{...}}`
+(history capped) and the add-on answers
+`{"ok":true,"text":"...","choices":[]}`. Core shows the plain text in
+the Practice **AI Tutor** tab, which appears only while an ai-tutor
+add-on is installed and enabled. No plugin UI, no database access.
+Template: `langplayer-plugin-ai-tutor-example`.
+
+## Podcast add-ons (#149)
+
+`"type": "podcast"`, `"hosts": []`. Each podcast source/service is
+its own add-on — never combine sources. Core sends
+`{"action":"search","query":"...","settings":{...}}`; the add-on
+answers `{"ok":true,"episodes":[{"id":"...","title":"...",
+"description":"...","audioUrl":"https://...","subtitleUrl":"https://...",
+"duration":"..."}]}`. Core validates/caps episodes, only plain
+http/https audio/subtitle URLs reach the player, and the Podcasts
+button/dialog appear only while a podcast add-on is installed and
+enabled. Template: `langplayer-plugin-podcast-rss` (one RSS feed).

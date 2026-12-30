@@ -30,7 +30,7 @@ ToolBar {
     signal shortcutsRequested()
 
     // Cinema: transparent top bar over the full-height video area.
-    Material.background: cinema ? "transparent" : Theme.bg
+    Material.background: cinema || Theme.glassVariant ? "transparent" : Theme.bg
     Material.elevation: 0
     implicitHeight: 48
 

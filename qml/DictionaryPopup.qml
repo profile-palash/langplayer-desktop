@@ -232,6 +232,9 @@ Popup {
                 id: body
                 width: scroller.availableWidth > 0 ? scroller.availableWidth
                        : popup.width - popup.leftPadding - popup.rightPadding
+                // Keep the natural height: a stretched body pushes the
+                // entries below the visible card for short entries.
+                height: implicitHeight
                 spacing: 8
 
                 Label {
@@ -243,7 +246,8 @@ Popup {
                     Layout.fillWidth: true
                     visible: popup.lookup && !popup.lookup.lookingUp && popup.lookup.entries.length === 0
                     text: Settings.offlineDictionary ? qsTr("No offline dictionary entry found.")
-                                                     : qsTr("No dictionary entry found.")
+                          : Plugins.dictionaryAvailable ? qsTr("No dictionary entry found.")
+                          : qsTr("No dictionary entry found. Install an online dictionary add-on in Settings → Add-ons for online meanings.")
                     color: Theme.muted
                     wrapMode: Text.Wrap
                 }
@@ -263,6 +267,7 @@ Popup {
                         Layout.fillWidth: true
                         spacing: 2
                         Label {
+                            visible: text.length > 0
                             text: entry.modelData.pos
                             color: Theme.green
                             font.italic: true
