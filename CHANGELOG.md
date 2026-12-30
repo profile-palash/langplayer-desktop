@@ -27,11 +27,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Context AI, AI Tutor, Voices, Podcasts and offline-dictionary groups
   are gone; the add-ons themselves work exactly as before.
 
-- The Glass theme now lets the colour of the window underneath show
-  through the main background, blurred where your system supports it
-  (Windows acrylic, macOS vibrancy, KDE on X11; a translucent tint
-  elsewhere, including Wayland). Panels, settings and dropdown lists
-  stay clearly readable, and video and fullscreen are unchanged.
+- Glass is a separate data-only theme add-on with a bit opaque
+  liquid-glass main background inside the app. Panels, settings and
+  dropdown lists stay clearly readable, and video and fullscreen are
+  unchanged.
 - OpenSubtitles settings (All settings → Installed plugins) now show
   **Downloads left today** beside a **Test connection** button. The
   counter updates after each subtitle download; if the daily limit is

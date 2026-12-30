@@ -1028,7 +1028,7 @@ else:
     // built-in system voice is the fallback and only a plain error (never
     // the plugin's own words) can reach the user.
     // Issue #161: Computer voice (the default) never calls the voice
-    // add-on; Piper chosen calls it, and its failure is a plain error
+    // add-on; Downloaded voice chosen calls it, and its failure is a plain error
     // pointing at Installed plugins, never the add-on's own words.
     void voiceProviderChoice()
     {
@@ -1071,7 +1071,7 @@ else:
         QTest::qWait(400);
         QVERIFY(!QFileInfo::exists(pluginDir + QStringLiteral("/request.json")));
 
-        AppSettings::instance()->setSpeechProvider(QStringLiteral("piper"));
+        AppSettings::instance()->setSpeechProvider(QStringLiteral("voice"));
         lookup.speakWord(QStringLiteral("hola"), QStringLiteral("es-MX"));
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pluginDir + QStringLiteral("/request.json")), 10000);
         QTest::qWait(300);

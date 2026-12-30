@@ -14,12 +14,7 @@ ApplicationWindow {
     minimumHeight: 520
     visible: true
     title: appSession.hasMedia ? qsTr("%1 — LangPlayer").arg(appSession.mediaName) : "LangPlayer"
-    // A glass theme makes the window itself translucent so the
-    // underneath window colour shows through the main background
-    // (#162); every other theme keeps the opaque background. Video
-    // and fullscreen are unaffected: the player paints its own
-    // opaque picture over this.
-    color: Theme.glassVariant && !fullscreen ? "transparent" : Theme.bg
+    color: Theme.bg
 
     Material.theme: Theme.dark ? Material.Dark : Material.Light
     Material.accent: Theme.cyan
@@ -40,17 +35,6 @@ ApplicationWindow {
     readonly property var layouts: ["clean", "study", "cinema"]
     readonly property var speeds: [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
     readonly property MpvItem player: playerView.player
-
-    function applyWindowBlur() {
-        WindowBlur.setBlurBehind(window, Theme.glassVariant && !fullscreen, Theme.bg)
-    }
-    Component.onCompleted: applyWindowBlur()
-    onFullscreenChanged: applyWindowBlur()
-    Connections {
-        target: Theme
-        function onGlassVariantChanged() { window.applyWindowBlur() }
-        function onBgChanged() { window.applyWindowBlur() }
-    }
 
     Session {
         id: appSession
@@ -210,15 +194,16 @@ ApplicationWindow {
         onShortcutsRequested: shortcuts.open()
     }
 
-    // Glass main background (#162): a translucent liquid-glass
-    // surface over the transparent window, so the underneath window
-    // colour is sensed through it. Subtle gradient and top highlight
-    // only -- no image and no wash shapes behind the panels.
-    // Blur-behind is requested from the compositor where supported
-    // (WindowBlur); otherwise the tint alone carries the effect.
+    // Glass main background: the background itself is a bit opaque
+    // liquid-glass surface inside the app. Subtle gradient and top
+    // highlight only -- no image and no wash shapes behind the panels.
     Item {
         anchors.fill: parent
-        visible: Theme.glassVariant && !window.fullscreen
+        visible: Theme.glassVariant
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.bg
+        }
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {

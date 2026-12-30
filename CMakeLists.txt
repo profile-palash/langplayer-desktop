@@ -90,7 +90,6 @@ qt_add_qml_module(langplayer_core
     src/subtitles.cpp src/subtitles.h
     src/translation.cpp src/translation.h
     src/updatechecker.cpp src/updatechecker.h
-    src/windowblur.cpp src/windowblur.h
   QML_FILES ${langplayer_qml}
   RESOURCES
     resources/langplayer.svg
