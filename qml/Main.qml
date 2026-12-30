@@ -111,6 +111,11 @@ ApplicationWindow {
         playerView.showOsd(subtitlesVisible ? qsTr("Subtitles visible") : qsTr("Subtitles hidden"))
     }
 
+    // Screenshot helper (LANGPLAYER_SCREENSHOT_PAGE): open one Settings page.
+    function openSettingsPage(page) {
+        settingsDialog.openPage(page)
+    }
+
     function openWord(word, scenePos, cueIndex) {
         if (word.length > 0)
             dictionary.openAt(word, scenePos, cueIndex === undefined ? -1 : cueIndex)

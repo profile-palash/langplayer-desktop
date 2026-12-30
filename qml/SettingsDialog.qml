@@ -73,7 +73,7 @@ Dialog {
     // navigation use this same filtered list, so nothing dead remains.
     readonly property var allPages: [
         { id: "languages", group: qsTr("Start"), icon: "translate", title: qsTr("Languages"), info: qsTr("The language you study and your own language.") },
-        { id: "appearance", group: qsTr("Start"), icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, or follow your desktop.") },
+        { id: "appearance", group: qsTr("Start"), icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, follow your desktop, or a theme add-on.") },
         { id: "translation", group: qsTr("Watching"), icon: "translate", title: qsTr("Translation"), info: qsTr("Translation add-on for your language.") },
         { id: "asr", group: qsTr("Watching"), icon: "audio", title: qsTr("Make subtitles"), info: qsTr("Turn speech in a video into subtitles.") },
         { id: "subtitles", group: qsTr("Watching"), icon: "subtitles", title: qsTr("Subtitles"), info: qsTr("Size and timing of subtitle text.") },
@@ -457,11 +457,17 @@ Dialog {
     }
 
     component AppearancePage: PageColumn {
-        Label { text: qsTr("Theme"); color: Theme.muted }
+        id: appearancePage
+        // Installed-only theme picker (#150): no theme add-on installed
+        // and switched on means no picker, just Light/Dark/System.
+        readonly property var themeAddons: Plugins.plugins.filter(pl => pl.type === "theme" && pl.enabled)
+        readonly property var activeAddon: themeAddons.find(pl => pl.id === Settings.activeThemeId) || null
+        Label { text: qsTr("Light or dark"); color: Theme.muted }
         PlainComboBox {
             id: themeBox
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
+            enabled: !appearancePage.activeAddon
             readonly property var modes: [
                 { key: "light", label: qsTr("Light") },
                 { key: "dark", label: qsTr("Dark") },
@@ -477,7 +483,79 @@ Dialog {
                 function onThemeModeChanged() { themeBox.sync() }
             }
         }
-        Hint { text: qsTr("System follows the light or dark setting of your desktop.") }
+        Hint {
+            text: appearancePage.activeAddon
+                  ? qsTr("%1 decides light or dark. Choose Default below to use Light, Dark, or System again.")
+                        .arg(appearancePage.activeAddon.name)
+                  : qsTr("System follows the light or dark setting of your desktop.")
+        }
+        Label {
+            visible: Plugins.themeAvailable
+            text: qsTr("Theme add-on")
+            color: Theme.muted
+        }
+        PlainComboBox {
+            id: themeAddonBox
+            objectName: "themeAddonPicker"
+            visible: Plugins.themeAvailable
+            focusPolicy: Qt.NoFocus
+            Layout.fillWidth: true
+            readonly property var choices: [{ id: "", name: qsTr("Default") }].concat(appearancePage.themeAddons)
+            model: choices
+            textRole: "name"
+            valueRole: "id"
+            function sync() {
+                const at = choices.findIndex(c => c.id === Settings.activeThemeId)
+                currentIndex = at >= 0 ? at : 0
+            }
+            Component.onCompleted: sync()
+            onChoicesChanged: sync()
+            onActivated: index => Settings.activeThemeId = choices[index].id
+            Connections {
+                target: Settings
+                function onActiveThemeIdChanged() { themeAddonBox.sync() }
+            }
+        }
+        // Variant choice for the active theme (for example Night, Storm,
+        // or Light), stored as the add-on's own generic setting.
+        Label {
+            visible: !!appearancePage.activeAddon
+                     && (appearancePage.activeAddon.themeVariants || []).length > 1
+            text: qsTr("Variant")
+            color: Theme.muted
+        }
+        PlainComboBox {
+            id: themeVariantBox
+            objectName: "themeVariantPicker"
+            visible: !!appearancePage.activeAddon
+                     && (appearancePage.activeAddon.themeVariants || []).length > 1
+            focusPolicy: Qt.NoFocus
+            Layout.fillWidth: true
+            readonly property var variants: appearancePage.activeAddon
+                                            ? (appearancePage.activeAddon.themeVariants || []) : []
+            model: variants
+            textRole: "label"
+            valueRole: "id"
+            function sync() {
+                if (!appearancePage.activeAddon)
+                    return
+                const chosen = appearancePage.activeAddon.settingValues.variant
+                const at = variants.findIndex(v => v.id === chosen)
+                currentIndex = at >= 0 ? at : 0
+            }
+            Component.onCompleted: sync()
+            onVariantsChanged: sync()
+            onActivated: index => Plugins.setPluginSetting(appearancePage.activeAddon.id,
+                                                           "variant", variants[index].id)
+            Connections {
+                target: Plugins
+                function onChanged() { themeVariantBox.sync() }
+            }
+        }
+        Hint {
+            visible: Plugins.themeAvailable
+            text: qsTr("A theme changes colours and font only. Buttons, icons, and layout stay the same, and a theme cannot run code.")
+        }
     }
 
     component TranslationPage: PageColumn {
@@ -1117,6 +1195,7 @@ Dialog {
         id: pluginsPage
         property string query: ""
         function groupOf(e) {
+            if (e.kind === "theme" || e.type === "theme") return qsTr("Themes")
             if (e.kind === "word-game" || e.type === "word-game") return qsTr("Games")
             if (e.kind === "backup" || e.type === "backup") return qsTr("Backup")
             if (e.kind === "context" || e.type === "context") return qsTr("Context AI")
@@ -1140,7 +1219,7 @@ Dialog {
         readonly property var otherPlugins: Plugins.plugins.filter(pl =>
             !Plugins.registry.some(e => e.id === pl.id))
         readonly property var groups: {
-            const order = [qsTr("Video sources"), qsTr("Translation"), qsTr("Context AI"), qsTr("Games"), qsTr("Voices"), qsTr("Speech"), qsTr("Backup"), qsTr("Dictionaries (offline)")]
+            const order = [qsTr("Video sources"), qsTr("Translation"), qsTr("Context AI"), qsTr("Games"), qsTr("Themes"), qsTr("Voices"), qsTr("Speech"), qsTr("Backup"), qsTr("Dictionaries (offline)")]
             const out = []
             for (const g of order) {
                 const items = Plugins.registry.filter(e => groupOf(e) === g && matches(e))
@@ -1182,7 +1261,8 @@ Dialog {
                 // What the installed plugin is for: its sites, or its languages.
                 readonly property string pluginFor: plugin ? (plugin.hosts || plugin.languages
                     || ((plugin.type === "translate" || plugin.type === "voice") ? qsTr("all languages")
-                        : plugin.type === "word-game" ? qsTr("Practice game") : plugin.type) || "") : ""
+                        : plugin.type === "word-game" ? qsTr("Practice game")
+                        : plugin.type === "theme" ? qsTr("colours and font only") : plugin.type) || "") : ""
                 RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
@@ -1257,7 +1337,8 @@ Dialog {
             delegate: ColumnLayout {
                 id: pluginRow
                 required property var modelData
-                readonly property string pluginFor: modelData.hosts || modelData.languages || modelData.type || ""
+                readonly property string pluginFor: modelData.hosts || modelData.languages
+                    || (modelData.type === "theme" ? qsTr("colours and font only") : modelData.type) || ""
                 Layout.fillWidth: true
                 spacing: 4
                 RowLayout {
@@ -1313,7 +1394,7 @@ Dialog {
             parent: Overlay.overlay
             anchors.centerIn: parent
             modal: true
-            title: qsTr("Install plugin?")
+            title: qsTr("Install add-on?")
             standardButtons: Dialog.Yes | Dialog.Cancel
             Overlay.modal: ModalDim {}
             function ask(selected) {
@@ -1323,9 +1404,10 @@ Dialog {
             Label {
                 width: 400
                 wrapMode: Text.Wrap
-                text: qsTr("A plugin is a program that runs on your computer when LangPlayer uses it "
-                           + "— for example to open a link, speak a word, or translate a line. Only install it if you "
-                           + "trust who made it.")
+                text: qsTr("Most add-ons are programs that run on your computer when LangPlayer uses them "
+                           + "— for example to open a link, speak a word, or translate a line. A theme add-on is "
+                           + "different: it only changes colours and font and cannot run code. Only install an "
+                           + "add-on if you trust who made it.")
             }
             onAccepted: Plugins.installFromFile(file)
         }

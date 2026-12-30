@@ -1,12 +1,16 @@
 #include "plugins.h"
 
 #include "apppaths.h"
+#include "appsettings.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
+#include <QFontDatabase>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
@@ -19,6 +23,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QtMath>
 
 #include <zlib.h>
 
@@ -142,6 +147,98 @@ bool safeEntryFile(const QString &entry)
     return clean != u"." && clean != u".." && !clean.startsWith(QStringLiteral("../"));
 }
 
+// Theme colour tokens core knows (qml/Theme.qml). A theme may set any of
+// these and nothing else: no layout, shape, radius, or icon names exist
+// in the contract, so a theme cannot change them (#150).
+const QStringList &themeColorTokens()
+{
+    static const QStringList tokens = {QStringLiteral("bg"),
+                                       QStringLiteral("panel"),
+                                       QStringLiteral("panel2"),
+                                       QStringLiteral("raised"),
+                                       QStringLiteral("border"),
+                                       QStringLiteral("cyan"),
+                                       QStringLiteral("green"),
+                                       QStringLiteral("accent"),
+                                       QStringLiteral("amber"),
+                                       QStringLiteral("red"),
+                                       QStringLiteral("text"),
+                                       QStringLiteral("muted"),
+                                       QStringLiteral("activeRow"),
+                                       QStringLiteral("overlayText"),
+                                       QStringLiteral("overlayMuted"),
+                                       QStringLiteral("cueSegment"),
+                                       QStringLiteral("cueActive"),
+                                       QStringLiteral("hoverWash"),
+                                       QStringLiteral("glass"),
+                                       QStringLiteral("glassStrong"),
+                                       QStringLiteral("cinemaPill"),
+                                       QStringLiteral("translation"),
+                                       QStringLiteral("translationOverlay"),
+                                       QStringLiteral("tooltipBg"),
+                                       QStringLiteral("tooltipText")};
+    return tokens;
+}
+
+bool isHexColor(const QString &value, bool opaqueOnly)
+{
+    static const QRegularExpression opaque(QStringLiteral("^#[0-9a-fA-F]{6}$"));
+    static const QRegularExpression withAlpha(QStringLiteral("^#[0-9a-fA-F]{8}$"));
+    return opaque.match(value).hasMatch() || (!opaqueOnly && withAlpha.match(value).hasMatch());
+}
+
+double relativeLuminance(const QString &hex)
+{
+    QString digits = hex.mid(1);
+    if (digits.size() == 8)
+        digits = digits.mid(2);
+    if (digits.size() != 6)
+        return 0.0;
+    const auto channel = [&digits](int at) {
+        const double c = digits.mid(at, 2).toInt(nullptr, 16) / 255.0;
+        return c <= 0.03928 ? c / 12.92 : qPow((c + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+}
+
+// A theme package is data only. Anything that could run, render markup,
+// or replace an icon is refused, so installing a theme can never add
+// code or pictures to LangPlayer (#150).
+bool themePackageFileAllowed(const QString &relative)
+{
+    const QString name = QFileInfo(relative).fileName().toLower();
+    const QString suffix = QFileInfo(relative).suffix().toLower();
+    if (relative == QStringLiteral("plugin.json"))
+        return true;
+    if (suffix == QStringLiteral("ttf") || suffix == QStringLiteral("otf") || suffix == QStringLiteral("md") ||
+        suffix == QStringLiteral("txt"))
+        return true;
+    return name.startsWith(QStringLiteral("license")) || name.startsWith(QStringLiteral("licence")) ||
+           name.startsWith(QStringLiteral("copying")) || name.startsWith(QStringLiteral("notice")) ||
+           name.startsWith(QStringLiteral("readme")) || name.startsWith(QStringLiteral("changelog"));
+}
+
+bool themeDirHasDisallowedFile(const QString &dir)
+{
+    int seen = 0;
+    QList<QString> stack{dir};
+    while (!stack.isEmpty()) {
+        const QDir current(stack.takeLast());
+        for (const QFileInfo &info : current.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot)) {
+            if (++seen > 64)
+                return true;
+            if (info.isDir()) {
+                if (info.isSymLink())
+                    return true;
+                stack << info.filePath();
+            } else if (!themePackageFileAllowed(QDir(dir).relativeFilePath(info.filePath()))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 QString platformKey()
 {
 #if defined(Q_OS_WIN)
@@ -173,6 +270,11 @@ constexpr qint64 kMaxPythonBytes = 64 * 1024 * 1024;
 Plugins::Plugins(QObject *parent)
     : QObject(parent)
 {
+    // Choosing a theme (or Default) in Settings applies at once.
+    connect(AppSettings::instance(), &AppSettings::activeThemeIdChanged, this, [this] {
+        applyActiveThemeFont();
+        emit changed();
+    });
     refresh();
 }
 
@@ -345,6 +447,225 @@ bool Plugins::gameAvailable() const
                        [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("word-game"); });
 }
 
+bool Plugins::themeAvailable() const
+{
+    return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
+                       [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("theme"); });
+}
+
+double Plugins::contrastRatio(const QString &a, const QString &b)
+{
+    if (!isHexColor(a, false) || !isHexColor(b, false))
+        return 1.0;
+    const double la = relativeLuminance(a);
+    const double lb = relativeLuminance(b);
+    return (qMax(la, lb) + 0.05) / (qMin(la, lb) + 0.05);
+}
+
+QJsonObject Plugins::validatedTheme(const QJsonValue &value, const QString &pluginDir)
+{
+    // A manifest is untrusted input: keep only known tokens with plain
+    // hex colours, cap every count and length, and check readability.
+    // A malformed or hard-to-read colour is dropped on its own and the
+    // built-in colour for that part shows instead; only a variant whose
+    // main text cannot be read on its own background is refused whole,
+    // because no fallback could fix that pairing (#150).
+    const QJsonObject theme = value.toObject();
+    static const QRegularExpression variantId(QStringLiteral("^[a-z0-9][a-z0-9-]{0,39}$"));
+    // Minimum contrast against the theme background and panel. Main text
+    // is strictest; status hues are large/bold marks, so they get the
+    // lower bar. Overlay text sits on the dark video gradient instead.
+    static const QMap<QString, double> minimum = {
+        {QStringLiteral("muted"), 3.5},     {QStringLiteral("accent"), 3.0}, {QStringLiteral("translation"), 3.0},
+        {QStringLiteral("cueActive"), 3.0}, {QStringLiteral("cyan"), 2.5},   {QStringLiteral("green"), 2.5},
+        {QStringLiteral("amber"), 2.5},     {QStringLiteral("red"), 2.5}};
+    QJsonArray variants;
+    QStringList seenIds;
+    for (const QJsonValue &item : theme.value(QStringLiteral("variants")).toArray()) {
+        if (variants.size() >= 8)
+            break;
+        const QJsonObject variant = item.toObject();
+        const QString id = variant.value(QStringLiteral("id")).toString().trimmed();
+        const QString mode = variant.value(QStringLiteral("mode")).toString().trimmed();
+        if (!variantId.match(id).hasMatch() || seenIds.contains(id) ||
+            (mode != QStringLiteral("dark") && mode != QStringLiteral("light")))
+            continue;
+        const QJsonObject rawColors = variant.value(QStringLiteral("colors")).toObject();
+        QJsonObject colors;
+        for (const QString &token : themeColorTokens()) {
+            const QString color = rawColors.value(token).toString().trimmed().toLower();
+            // Text and solid surfaces must be opaque; translucent glass,
+            // washes, and the cinema pill may carry an alpha channel.
+            const bool opaqueOnly = token != QStringLiteral("cueSegment") && token != QStringLiteral("hoverWash") &&
+                                    token != QStringLiteral("glass") && token != QStringLiteral("glassStrong") &&
+                                    token != QStringLiteral("cinemaPill");
+            if (isHexColor(color, opaqueOnly))
+                colors.insert(token, color);
+        }
+        const QString bg = colors.value(QStringLiteral("bg")).toString();
+        const QString text = colors.value(QStringLiteral("text")).toString();
+        if (bg.isEmpty() || text.isEmpty())
+            continue;
+        // The declared mode must match the background, or the built-in
+        // fallback colours for that mode would clash with it.
+        if (mode == QStringLiteral("dark") && contrastRatio(bg, QStringLiteral("#ffffff")) < 3.0)
+            continue;
+        if (mode == QStringLiteral("light") && contrastRatio(bg, QStringLiteral("#000000")) < 3.0)
+            continue;
+        QStringList backgrounds{bg};
+        if (colors.contains(QStringLiteral("panel")))
+            backgrounds << colors.value(QStringLiteral("panel")).toString();
+        const auto readable = [&backgrounds](const QString &color, double least) {
+            return std::all_of(backgrounds.cbegin(), backgrounds.cend(),
+                               [&color, least](const QString &back) { return contrastRatio(color, back) >= least; });
+        };
+        if (!readable(text, 4.5))
+            continue;
+        for (auto it = minimum.cbegin(); it != minimum.cend(); ++it) {
+            if (colors.contains(it.key()) && !readable(colors.value(it.key()).toString(), it.value()))
+                colors.remove(it.key());
+        }
+        // Subtitle overlay colours are read over video, on a dark
+        // gradient in every theme, so they are checked against black.
+        if (colors.contains(QStringLiteral("overlayText")) &&
+            contrastRatio(colors.value(QStringLiteral("overlayText")).toString(), QStringLiteral("#000000")) < 4.5)
+            colors.remove(QStringLiteral("overlayText"));
+        if (colors.contains(QStringLiteral("overlayMuted")) &&
+            contrastRatio(colors.value(QStringLiteral("overlayMuted")).toString(), QStringLiteral("#000000")) < 3.5)
+            colors.remove(QStringLiteral("overlayMuted"));
+        if (colors.contains(QStringLiteral("translationOverlay")) &&
+            contrastRatio(colors.value(QStringLiteral("translationOverlay")).toString(), QStringLiteral("#000000")) <
+                3.0)
+            colors.remove(QStringLiteral("translationOverlay"));
+        // The hover dictionary is an inverse pair: keep both or neither.
+        const bool hasTooltipBg = colors.contains(QStringLiteral("tooltipBg"));
+        const bool hasTooltipText = colors.contains(QStringLiteral("tooltipText"));
+        if (hasTooltipBg != hasTooltipText ||
+            (hasTooltipBg && contrastRatio(colors.value(QStringLiteral("tooltipBg")).toString(),
+                                           colors.value(QStringLiteral("tooltipText")).toString()) < 4.5)) {
+            colors.remove(QStringLiteral("tooltipBg"));
+            colors.remove(QStringLiteral("tooltipText"));
+        }
+        QString label = variant.value(QStringLiteral("label")).toString().trimmed().left(60);
+        if (label.isEmpty())
+            label = id;
+        seenIds << id;
+        variants << QJsonObject{{QStringLiteral("id"), id},
+                                {QStringLiteral("label"), label},
+                                {QStringLiteral("mode"), mode},
+                                {QStringLiteral("colors"), colors}};
+    }
+    if (variants.isEmpty())
+        return {};
+    QJsonObject out{{QStringLiteral("variants"), variants}};
+    // Optional font: one .ttf/.otf that really sits inside the add-on
+    // folder (no "..", no symlink escape), capped in size. A bad font is
+    // dropped and the normal font stays; colours still apply.
+    const QJsonObject font = theme.value(QStringLiteral("font")).toObject();
+    const QString family = font.value(QStringLiteral("family")).toString().trimmed().left(80);
+    const QString file = font.value(QStringLiteral("file")).toString().trimmed();
+    static const QRegularExpression familyPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9 ._-]*$"));
+    const QString suffix = QFileInfo(file).suffix().toLower();
+    if (familyPattern.match(family).hasMatch() && safeEntryFile(file) &&
+        (suffix == QStringLiteral("ttf") || suffix == QStringLiteral("otf")) && !pluginDir.isEmpty()) {
+        const QFileInfo info(QDir(pluginDir).filePath(file));
+        const QString root = QFileInfo(pluginDir).canonicalFilePath();
+        const QString canonical = info.canonicalFilePath();
+        if (!root.isEmpty() && info.isFile() && info.size() >= 1024 && info.size() <= 8 * 1024 * 1024 &&
+            canonical.startsWith(root + u'/'))
+            out.insert(QStringLiteral("font"), QJsonObject{{QStringLiteral("family"), family},
+                                                           {QStringLiteral("file"), QDir::cleanPath(file)}});
+    }
+    return out;
+}
+
+QVariantMap Plugins::activeTheme() const
+{
+    const QString wanted = AppSettings::instance()->activeThemeId();
+    if (wanted.isEmpty())
+        return {};
+    for (const Plugin &plugin : m_plugins) {
+        if (!plugin.enabled || plugin.type != QStringLiteral("theme") || plugin.id != wanted || plugin.theme.isEmpty())
+            continue;
+        const QJsonArray variants = plugin.theme.value(QStringLiteral("variants")).toArray();
+        if (variants.isEmpty())
+            return {};
+        // The variant is a normal generic choice setting; an unknown or
+        // missing value means the theme's first variant.
+        const QString chosen = pluginSettings(plugin).value(QStringLiteral("variant")).toString();
+        QJsonObject variant = variants.first().toObject();
+        for (const QJsonValue &item : variants)
+            if (item.toObject().value(QStringLiteral("id")).toString() == chosen)
+                variant = item.toObject();
+        QString fontFamily =
+            plugin.theme.value(QStringLiteral("font")).toObject().value(QStringLiteral("family")).toString();
+        if (!m_resolvedThemeFontFamily.isEmpty())
+            fontFamily = m_resolvedThemeFontFamily;
+        return {{QStringLiteral("id"), plugin.id},
+                {QStringLiteral("name"), plugin.name},
+                {QStringLiteral("variantId"), variant.value(QStringLiteral("id")).toString()},
+                {QStringLiteral("variantLabel"), variant.value(QStringLiteral("label")).toString()},
+                {QStringLiteral("mode"), variant.value(QStringLiteral("mode")).toString()},
+                {QStringLiteral("colors"), variant.value(QStringLiteral("colors")).toObject().toVariantMap()},
+                {QStringLiteral("fontFamily"), fontFamily}};
+    }
+    // Chosen theme removed or switched off: the Default look.
+    return {};
+}
+
+void Plugins::applyActiveThemeFont()
+{
+    auto *gui = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
+    if (!gui)
+        return;
+    if (!m_defaultFontCaptured) {
+        m_defaultFontFamily = QGuiApplication::font().family();
+        m_defaultFontCaptured = true;
+    }
+    const QString wanted = AppSettings::instance()->activeThemeId();
+    QString key;
+    QString fontPath;
+    QString manifestFamily;
+    for (const Plugin &plugin : m_plugins) {
+        if (!plugin.enabled || plugin.type != QStringLiteral("theme") || plugin.id != wanted)
+            continue;
+        const QJsonObject font = plugin.theme.value(QStringLiteral("font")).toObject();
+        const QString file = font.value(QStringLiteral("file")).toString();
+        if (file.isEmpty())
+            break;
+        const QFileInfo info(QDir(plugin.dir).filePath(file));
+        // Size and mtime in the key: an updated theme font reloads
+        // without restarting, an unchanged one is not re-added.
+        key = plugin.id + u'|' + file + u'|' + QString::number(info.size()) + u'|' +
+              QString::number(info.lastModified().toMSecsSinceEpoch());
+        fontPath = info.filePath();
+        manifestFamily = font.value(QStringLiteral("family")).toString();
+        break;
+    }
+    if (key == m_appliedThemeFontKey && (key.isEmpty() || !m_resolvedThemeFontFamily.isEmpty()))
+        return;
+    m_appliedThemeFontKey = key;
+    m_resolvedThemeFontFamily.clear();
+    if (!fontPath.isEmpty()) {
+        const int fontId = QFontDatabase::addApplicationFont(fontPath);
+        const QStringList families = fontId >= 0 ? QFontDatabase::applicationFontFamilies(fontId) : QStringList{};
+        if (!families.isEmpty())
+            m_resolvedThemeFontFamily = families.contains(manifestFamily) ? manifestFamily : families.first();
+    }
+    QFont font = QGuiApplication::font();
+    if (m_resolvedThemeFontFamily.isEmpty()) {
+        font.setFamily(m_defaultFontFamily);
+    } else {
+        // Scripts the theme font lacks (for example Bangla) fall back to
+        // a system font instead of showing boxes.
+        QFont::insertSubstitutions(m_resolvedThemeFontFamily,
+                                   {QStringLiteral("Noto Sans Bengali"), QStringLiteral("Noto Sans"),
+                                    QStringLiteral("DejaVu Sans"), QStringLiteral("sans-serif")});
+        font.setFamily(m_resolvedThemeFontFamily);
+    }
+    QGuiApplication::setFont(font);
+}
+
 QList<Plugins::Plugin> Plugins::gamePlugins() const
 {
     QList<Plugin> out;
@@ -478,6 +799,10 @@ void Plugins::setPluginSetting(const QString &id, const QString &key, const QVar
                 settings.setValue(storageKey, value.toBool());
             else
                 settings.setValue(storageKey, value.toString().left(8000));
+            settings.sync();
+            // A theme variant switch applies at once, no restart (#150).
+            if (plugin.type == QStringLiteral("theme"))
+                applyActiveThemeFont();
             emit changed();
             return;
         }
@@ -491,7 +816,7 @@ void Plugins::refresh()
     const QDir root(pluginsDir());
     for (const QFileInfo &dir : root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         QFile manifest(dir.filePath() + QStringLiteral("/plugin.json"));
-        if (!manifest.open(QIODevice::ReadOnly))
+        if (!manifest.open(QIODevice::ReadOnly) || manifest.size() > 256 * 1024)
             continue;
         const QJsonObject json = QJsonDocument::fromJson(manifest.readAll()).object();
         Plugin plugin;
@@ -517,21 +842,34 @@ void Plugins::refresh()
         plugin.gameDescription = game.value(QStringLiteral("description")).toString().trimmed().left(300);
         if (plugin.gameTab.isEmpty())
             plugin.gameTab = plugin.name.left(40);
+        if (plugin.type == QStringLiteral("theme"))
+            plugin.theme = validatedTheme(json.value(QStringLiteral("theme")), dir.filePath());
         // Source plugins claim hosts; speech, voice and translate add-ons
         // claim none.
         const bool noHosts = plugin.type == QStringLiteral("speech") || plugin.type == QStringLiteral("voice") ||
                              plugin.type == QStringLiteral("translate") || plugin.type == QStringLiteral("context") ||
-                             plugin.type == QStringLiteral("backup") || plugin.type == QStringLiteral("word-game");
+                             plugin.type == QStringLiteral("backup") || plugin.type == QStringLiteral("word-game") ||
+                             plugin.type == QStringLiteral("theme");
         static const QStringList gameKinds = {QStringLiteral("match"), QStringLiteral("recall"),
                                               QStringLiteral("choices"), QStringLiteral("input"),
                                               QStringLiteral("statistics")};
         if (plugin.type == QStringLiteral("word-game") && !gameKinds.contains(plugin.gameKind))
             continue;
-        if (!safePluginId(plugin.id) || plugin.name.isEmpty() || (!noHosts && plugin.hosts.isEmpty()) ||
-            !safeEntryFile(plugin.entryFile) || json.value(QStringLiteral("apiVersion")).toInt() != kApiVersion)
+        // A theme is data only: no entry file, a readable theme object,
+        // and no code or icon files in its folder (#150). Every other
+        // add-on keeps the usual entry-file check.
+        const bool entryOk = plugin.type == QStringLiteral("theme")
+                                 ? plugin.entryType.isEmpty() && plugin.entryFile.isEmpty() &&
+                                       !plugin.theme.isEmpty() && !themeDirHasDisallowedFile(dir.filePath())
+                                 : safeEntryFile(plugin.entryFile);
+        if (!safePluginId(plugin.id) || plugin.name.isEmpty() || (!noHosts && plugin.hosts.isEmpty()) || !entryOk ||
+            json.value(QStringLiteral("apiVersion")).toInt() != kApiVersion)
             continue;
         m_plugins << plugin;
     }
+    // Install, update, remove, enable, and disable all land here, so the
+    // active theme (and its font) follows without restarting.
+    applyActiveThemeFont();
     emit changed();
 }
 
@@ -539,23 +877,27 @@ QVariantList Plugins::plugins() const
 {
     QVariantList out;
     for (const Plugin &p : m_plugins) {
-        out << QVariantMap{{QStringLiteral("id"), p.id},
-                           {QStringLiteral("name"), p.name},
-                           {QStringLiteral("version"), p.version},
-                           {QStringLiteral("author"), p.author},
-                           {QStringLiteral("hosts"), p.hosts.join(QStringLiteral(", "))},
-                           {QStringLiteral("type"), p.type},
-                           {QStringLiteral("languages"), p.languages.join(QStringLiteral(", "))},
-                           {QStringLiteral("permissions"), p.permissions.join(QStringLiteral(", "))},
-                           {QStringLiteral("enabled"), p.enabled},
-                           {QStringLiteral("settings"), p.settingsSchema.toVariantList()},
-                           {QStringLiteral("settingValues"), pluginSettings(p).toVariantMap()},
-                           {QStringLiteral("auth"), p.auth},
-                           {QStringLiteral("fileExport"), p.fileExport},
-                           {QStringLiteral("gameKind"), p.gameKind},
-                           {QStringLiteral("gameTab"), p.gameTab},
-                           {QStringLiteral("gameDescription"), p.gameDescription},
-                           {QStringLiteral("canUpdate"), !p.updateUrl.isEmpty()}};
+        out << QVariantMap{
+            {QStringLiteral("id"), p.id},
+            {QStringLiteral("name"), p.name},
+            {QStringLiteral("version"), p.version},
+            {QStringLiteral("author"), p.author},
+            {QStringLiteral("hosts"), p.hosts.join(QStringLiteral(", "))},
+            {QStringLiteral("type"), p.type},
+            {QStringLiteral("languages"), p.languages.join(QStringLiteral(", "))},
+            {QStringLiteral("permissions"), p.permissions.join(QStringLiteral(", "))},
+            {QStringLiteral("enabled"), p.enabled},
+            {QStringLiteral("settings"), p.settingsSchema.toVariantList()},
+            {QStringLiteral("settingValues"), pluginSettings(p).toVariantMap()},
+            {QStringLiteral("auth"), p.auth},
+            {QStringLiteral("fileExport"), p.fileExport},
+            {QStringLiteral("gameKind"), p.gameKind},
+            {QStringLiteral("gameTab"), p.gameTab},
+            {QStringLiteral("gameDescription"), p.gameDescription},
+            {QStringLiteral("themeVariants"), p.theme.value(QStringLiteral("variants")).toArray().toVariantList()},
+            {QStringLiteral("themeFontFamily"),
+             p.theme.value(QStringLiteral("font")).toObject().value(QStringLiteral("family")).toString()},
+            {QStringLiteral("canUpdate"), !p.updateUrl.isEmpty()}};
     }
     return out;
 }
@@ -846,6 +1188,11 @@ void Plugins::ensurePython(bool announce, std::function<void(const QString &, co
 void Plugins::runPlugin(const Plugin &plugin, const QJsonObject &requestIn, int timeoutMs,
                         std::function<void(const QJsonObject &, const QString &)> done, bool announcePythonDownload)
 {
+    // Themes are data only and must never be run, whatever asks (#150).
+    if (plugin.type == QStringLiteral("theme")) {
+        done({}, tr("A theme add-on only changes colours and font; it cannot run."));
+        return;
+    }
     // Generic add-on settings ride along on every request (setup too),
     // unless the caller already set them.
     QJsonObject request = requestIn;
@@ -978,7 +1325,48 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
         *error = tr("Plugin has an unsafe id.");
         return false;
     }
-    if (!safeEntryFile(manifest.value(QStringLiteral("entry")).toObject().value(QStringLiteral("file")).toString())) {
+    if (manifest.value(QStringLiteral("type")).toString() == QStringLiteral("theme")) {
+        // A theme is colours and a font only: no entry/code, no icon or
+        // markup files, no permissions, capped counts and sizes (#150).
+        // Anything else is refused whole, before a file is written.
+        if (manifest.contains(QStringLiteral("entry")) ||
+            !manifest.value(QStringLiteral("permissions")).toArray().isEmpty() ||
+            files.value(prefix + QStringLiteral("plugin.json")).size() > 256 * 1024) {
+            *error = tr("That theme package is not colours and font only, so it was not installed.");
+            return false;
+        }
+        qint64 totalBytes = 0;
+        int fileCount = 0;
+        for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
+            if (!it.key().startsWith(prefix))
+                continue;
+            const QString relative = it.key().mid(prefix.size());
+            if (relative.isEmpty())
+                continue;
+            totalBytes += it.value().size();
+            if (++fileCount > 32 || totalBytes > 16 * 1024 * 1024 || !themePackageFileAllowed(relative)) {
+                *error = tr("That theme package is not colours and font only, so it was not installed.");
+                return false;
+            }
+        }
+        if (validatedTheme(manifest.value(QStringLiteral("theme")), {}).isEmpty()) {
+            *error = tr("That theme's colours could not be read, so it was not installed.");
+            return false;
+        }
+        const QJsonObject font =
+            manifest.value(QStringLiteral("theme")).toObject().value(QStringLiteral("font")).toObject();
+        if (!font.isEmpty()) {
+            const QString fontFile = QDir::cleanPath(font.value(QStringLiteral("file")).toString().trimmed());
+            const QString suffix = QFileInfo(fontFile).suffix().toLower();
+            const QByteArray fontBytes = files.value(prefix + fontFile);
+            if (!safeEntryFile(fontFile) || (suffix != QStringLiteral("ttf") && suffix != QStringLiteral("otf")) ||
+                fontBytes.size() < 1024 || fontBytes.size() > 8 * 1024 * 1024) {
+                *error = tr("That theme's font file is missing or unsafe, so it was not installed.");
+                return false;
+            }
+        }
+    } else if (!safeEntryFile(
+                   manifest.value(QStringLiteral("entry")).toObject().value(QStringLiteral("file")).toString())) {
         *error = tr("Plugin has an unsafe entry file.");
         return false;
     }

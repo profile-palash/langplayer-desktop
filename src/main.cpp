@@ -93,6 +93,11 @@ void scheduleScreenshot(QGuiApplication &app, QQmlApplicationEngine &engine, con
                                       Q_ARG(QVariant, -1));
         });
     }
+    if (const QString page = qEnvironmentVariable("LANGPLAYER_SCREENSHOT_PAGE"); !page.isEmpty()) {
+        QTimer::singleShot(800 + int(keys.size()) * 300, &app, [&engine, page] {
+            QMetaObject::invokeMethod(engine.rootObjects().constFirst(), "openSettingsPage", Q_ARG(QVariant, page));
+        });
+    }
     const int delay = qEnvironmentVariableIntValue("LANGPLAYER_SCREENSHOT_DELAY_MS");
     QTimer::singleShot(800 + int(keys.size()) * 300 + (delay > 0 ? delay : 1500), &app, [&engine, path] {
         if (auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()))

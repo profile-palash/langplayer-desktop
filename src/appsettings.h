@@ -36,6 +36,10 @@ class AppSettings : public QObject
     Q_PROPERTY(bool touchpadGestures READ touchpadGestures WRITE setTouchpadGestures NOTIFY touchpadGesturesChanged)
     // light | dark | system
     Q_PROPERTY(QString themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
+    // Installed theme add-on chosen in Settings > Look; empty = the
+    // built-in Default look. If that add-on is removed or switched off,
+    // the Default look returns at once (issue #150).
+    Q_PROPERTY(QString activeThemeId READ activeThemeId WRITE setActiveThemeId NOTIFY activeThemeIdChanged)
     Q_PROPERTY(QString hwdec READ hwdec WRITE setHwdec NOTIFY hwdecChanged)
     // Default height for plugin videos (720 unless changed; 0 = Auto).
     Q_PROPERTY(int defaultQualityHeight READ defaultQualityHeight WRITE setDefaultQualityHeight NOTIFY
@@ -85,6 +89,8 @@ public:
     void setTouchpadGestures(bool v);
     QString themeMode() const;
     void setThemeMode(const QString &v);
+    QString activeThemeId() const;
+    void setActiveThemeId(const QString &v);
     QString hwdec() const;
     void setHwdec(const QString &v);
     int defaultQualityHeight() const;
@@ -145,6 +151,7 @@ signals:
     void offlineDictionaryChanged();
     void touchpadGesturesChanged();
     void themeModeChanged();
+    void activeThemeIdChanged();
     void hwdecChanged();
     void defaultQualityHeightChanged();
     void streamEngineChanged();
