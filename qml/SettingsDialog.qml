@@ -39,10 +39,20 @@ Dialog {
     }
     property var sectionItems: ({})
     property string searchText: ""
+    readonly property var installedSettingPlugins: Plugins.plugins.filter(pl =>
+        pl.enabled && (pl.settings || []).length > 0)
     function pageMatches(page) {
         const q = searchText.trim().toLowerCase()
-        return q.length === 0 || page.title.toLowerCase().includes(q)
-               || page.info.toLowerCase().includes(q) || page.group.toLowerCase().includes(q)
+        if (q.length === 0)
+            return true
+        if (page.title.toLowerCase().includes(q) || page.info.toLowerCase().includes(q)
+                || page.group.toLowerCase().includes(q))
+            return true
+        // Settings search finds installed-plugin fields by plugin name
+        // and field label (#152).
+        return page.id === "installed" && installedSettingPlugins.some(pl =>
+            pl.name.toLowerCase().includes(q)
+            || (pl.settings || []).some(f => (f.label || "").toLowerCase().includes(q)))
     }
     function firstInGroup(index) {
         for (let i = 0; i < index; ++i)
@@ -81,6 +91,7 @@ Dialog {
         { id: "dictionary", group: qsTr("Words"), icon: "article", title: qsTr("Dictionary"), info: qsTr("Word meanings and sounds.") },
         { id: "context", group: qsTr("Words"), icon: "school", title: qsTr("Word help"), info: qsTr("Extra help under a word meaning.") },
         { id: "backup", group: qsTr("More"), icon: "download", title: qsTr("Backup"), info: qsTr("Keep your saved words safe.") },
+        { id: "installed", group: qsTr("More"), icon: "puzzle", title: qsTr("Installed plugins"), info: qsTr("Settings for add-ons you installed and switched on.") },
         { id: "about", group: qsTr("More"), icon: "check", title: qsTr("About"), info: qsTr("Version, updates and links.") }
     ]
     readonly property var pages: allPages.filter(page =>
@@ -88,6 +99,7 @@ Dialog {
         .filter(page => page.id !== "asr" || Plugins.speechAvailable)
         .filter(page => page.id !== "context" || Plugins.contextAvailable)
         .filter(page => page.id !== "backup" || Plugins.backupAvailable)
+        .filter(page => page.id !== "installed" || installedSettingPlugins.length > 0)
     // Translation and Word help pages exist only with their add-on;
     // they show the ready add-on, never a dead provider picker.
     readonly property var translationAddons: Plugins.plugins.filter(pl => pl.type === "translate")
@@ -265,6 +277,7 @@ Dialog {
                             : sectionCol.modelData.id === "subtitles" ? subtitlesComp
                             : sectionCol.modelData.id === "playback" ? playbackComp
                             : sectionCol.modelData.id === "backup" ? backupComp
+                            : sectionCol.modelData.id === "installed" ? installedComp
                             : sectionCol.modelData.id === "plugins" ? pluginsComp
                             : aboutComp
                     }
@@ -337,6 +350,7 @@ Dialog {
     Component { id: playbackComp; PlaybackPage { host: dialog } }
     Component { id: backupComp; BackupPage { host: dialog } }
     Component { id: pluginsComp; PluginsPage {} }
+    Component { id: installedComp; InstalledPluginsPage { host: dialog } }
     Component { id: aboutComp; AboutPage {} }
 
     component PageColumn: ColumnLayout {
@@ -601,9 +615,9 @@ Dialog {
         }
 
         SectionTitle { text: qsTr("Offline dictionary packs") }
-        Hint { text: qsTr("Dictionary packs are separate downloads with word meanings for one language. They contain data only — no code — and are not part of the app download. When a pack is installed, word lookups use it first. Unless offline dictionary only is on, they go online if the word is not in the pack.") }
+        Hint { text: qsTr("Dictionary packs are separate downloads with word meanings for one language. They contain data only — no code — and are not part of the app download. When a pack is installed, word lookups use it first. Unless offline dictionary only is on, an online dictionary add-on is asked if the word is not in the pack.") }
         Button { text: qsTr("Install dictionary pack from file…"); focusPolicy: Qt.NoFocus; enabled: !DictionaryPacks.busy; onClicked: dictPackDialog.open() }
-        Label { Layout.fillWidth: true; visible: DictionaryPacks.packs.length === 0; wrapMode: Text.Wrap; color: Theme.muted; text: Settings.offlineDictionary ? qsTr("No dictionary packs installed yet, so offline lookups will find nothing. Install a pack below or in Add-ons.") : qsTr("No dictionary packs installed yet. Dictionary lookups use the internet.") }
+        Label { Layout.fillWidth: true; visible: DictionaryPacks.packs.length === 0; wrapMode: Text.Wrap; color: Theme.muted; text: Settings.offlineDictionary ? qsTr("No dictionary packs installed yet, so offline lookups will find nothing. Install a pack below or in Add-ons.") : Plugins.dictionaryAvailable ? qsTr("No dictionary packs installed yet. Online meanings come from the dictionary add-on.") : qsTr("No dictionary packs installed yet. Install an online dictionary add-on in Add-ons for online meanings.") }
         Repeater {
             model: DictionaryPacks.packs
             delegate: ColumnLayout {
@@ -661,13 +675,13 @@ Dialog {
             onClicked: host.currentTab = 1
         }
         Hint {
-            text: qsTr("Word help comes from the add-on, and its settings below belong to the add-on. LangPlayer only shows and stores them on this computer; updating the add-on can change them without a LangPlayer update.")
+            text: qsTr("Word help comes from the add-on. Its provider, key, model, and prompt settings are under All settings → Installed plugins.")
         }
-        // The add-on declares these fields; core renders them generically.
-        // No add-on installed means no AI settings here at all.
-        AddonSettings {
-            Layout.fillWidth: true
-            plugin: host.contextAddons.find(pl => pl.enabled) || host.contextAddons[0] || null
+        Button {
+            text: qsTr("Open Installed plugins")
+            flat: true
+            focusPolicy: Qt.NoFocus
+            onClicked: host.scrollToSection("installed")
         }
     }
 
@@ -1007,10 +1021,7 @@ Dialog {
                         }
                     }
                 }
-                AddonSettings {
-                    Layout.fillWidth: true
-                    plugin: Plugins.plugins.find(pl => pl.id === backupSection.modelData.id) || null
-                }
+                Hint { text: qsTr("This backup add-on's settings are under All settings → Installed plugins.") }
                 Hint { text: qsTr("Last backup: %1 · %2").arg(backupSection.modelData.lastLabel).arg(backupSection.modelData.sizeLabel) }
                 Hint {
                     visible: Settings.backupPluginId === backupSection.modelData.id && Settings.backupSchedule !== "off"
@@ -1191,9 +1202,25 @@ Dialog {
         }
     }
 
+    component InstalledPluginsPage: PageColumn {
+        required property var host
+        Hint { text: qsTr("Settings for add-ons you installed and switched on. Switching an add-on off or removing it hides its settings here; values are kept on this computer.") }
+        Repeater {
+            model: host.installedSettingPlugins
+            delegate: ColumnLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 6
+                SectionTitle { text: modelData.name }
+                AddonSettings { Layout.fillWidth: true; plugin: modelData }
+            }
+        }
+    }
+
     component PluginsPage: PageColumn {
         id: pluginsPage
         property string query: ""
+        property string typeFilter: ""
         function groupOf(e) {
             if (e.kind === "theme" || e.type === "theme") return qsTr("Themes")
             if (e.kind === "subtitle-search" || e.type === "subtitle-search") return qsTr("Subtitle search")
@@ -1202,6 +1229,10 @@ Dialog {
             if (e.kind === "context" || e.type === "context") return qsTr("Context AI")
             if (e.kind === "translate" || e.type === "translate") return qsTr("Translation")
             if (e.kind === "voice" || e.type === "voice") return qsTr("Voices")
+            if (e.kind === "dictionary" && e.type === "dictionary") return qsTr("Dictionary")
+            if (e.type === "dictionary") return qsTr("Dictionary")
+            if (e.type === "ai-tutor") return qsTr("AI Tutor")
+            if (e.type === "podcast") return qsTr("Podcasts")
             if (e.kind === "dictionary") return qsTr("Dictionaries (offline)")
             if (e.kind === "speech" || /speech|subtitle/i.test(e.name + " " + e.help)) return qsTr("Speech")
             return qsTr("Video sources")
@@ -1218,17 +1249,33 @@ Dialog {
             return DictionaryPacks.packs.find(pack => pack.id === e.id || pack.language === e.id) || null
         }
         readonly property var otherPlugins: Plugins.plugins.filter(pl =>
-            !Plugins.registry.some(e => e.id === pl.id))
+            !Plugins.registry.some(e => e.id === pl.id)
+            && (typeFilter.length === 0 || groupOf(pl) === typeFilter)
+            && matches({name: pl.name, help: "", author: pl.author, type: pl.type, languages: pl.languages}))
         readonly property var groups: {
-            const order = [qsTr("Video sources"), qsTr("Subtitle search"), qsTr("Translation"), qsTr("Context AI"), qsTr("Games"), qsTr("Themes"), qsTr("Voices"), qsTr("Speech"), qsTr("Backup"), qsTr("Dictionaries (offline)")]
+            const order = [qsTr("Video sources"), qsTr("Podcasts"), qsTr("Subtitle search"), qsTr("Translation"), qsTr("Dictionary"), qsTr("Context AI"), qsTr("AI Tutor"), qsTr("Games"), qsTr("Themes"), qsTr("Voices"), qsTr("Speech"), qsTr("Backup"), qsTr("Dictionaries (offline)")]
             const out = []
             for (const g of order) {
+                if (typeFilter.length > 0 && g !== typeFilter)
+                    continue
                 const items = Plugins.registry.filter(e => groupOf(e) === g && matches(e))
                 if (items.length > 0) out.push({ title: g, items: items })
             }
             return out
         }
-        Hint { text: qsTr("Extra features you can add. Only install add-ons you trust.") }
+        readonly property var typeFilters: {
+            const labels = []
+            for (const e of Plugins.registry) {
+                const g = groupOf(e)
+                if (!labels.includes(g)) labels.push(g)
+            }
+            for (const pl of Plugins.plugins) {
+                const g = groupOf(pl)
+                if (!labels.includes(g)) labels.push(g)
+            }
+            return labels
+        }
+        Hint { text: qsTr("Extra features you can add. Only install add-ons you trust. Install, update, remove, and on/off live here; add-on settings are under All settings → Installed plugins.") }
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
@@ -1244,11 +1291,28 @@ Dialog {
                 onClicked: pluginFileDialog.open()
             }
         }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+                model: [qsTr("All")].concat(pluginsPage.typeFilters)
+                delegate: Button {
+                    required property var modelData
+                    objectName: "addonTypeFilter_" + modelData
+                    text: modelData
+                    flat: true
+                    focusPolicy: Qt.NoFocus
+                    font.bold: (modelData === qsTr("All") && pluginsPage.typeFilter.length === 0)
+                               || pluginsPage.typeFilter === modelData
+                    onClicked: pluginsPage.typeFilter = modelData === qsTr("All") ? "" : modelData
+                }
+            }
+        }
         RowLayout { Layout.fillWidth: true
             Hint { Layout.fillWidth: true; text: Plugins.registryLoaded ? qsTr("List from the community registry. Official = made by LangPlayer.") : qsTr("Loading add-on list…") }
             Button { text: qsTr("Refresh"); flat: true; focusPolicy: Qt.NoFocus; onClicked: Plugins.refreshRegistry() } }
         Component.onCompleted: Plugins.refreshRegistry()
-        Hint { visible: Plugins.registryLoaded && pluginsPage.groups.length === 0; text: qsTr("No add-ons match your search.") }
+        Hint { visible: Plugins.registryLoaded && pluginsPage.groups.length === 0; text: qsTr("No add-ons match your search and type filter.") }
         Repeater { model: pluginsPage.groups; delegate: ColumnLayout { required property var modelData; Layout.fillWidth: true; spacing: 8
             SectionTitle { text: modelData.title }
             Repeater { model: modelData.items; delegate: ColumnLayout {
@@ -1325,12 +1389,6 @@ Dialog {
                                               : Plugins.removePlugin(addonRow.plugin.id)
                 }
                 }
-                // Settings the add-on itself declares, under its own row.
-                AddonSettings {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 12
-                    plugin: addonRow.plugin
-                }
             } } } }
         // Plugins installed from a file that are not in the registry list.
         SectionTitle { visible: pluginsPage.otherPlugins.length > 0; text: qsTr("Installed from a file") }
@@ -1376,11 +1434,6 @@ Dialog {
                         .arg(pluginRow.modelData.author || qsTr("unknown"))
                         .arg(pluginRow.pluginFor)
                         .arg(pluginRow.modelData.permissions || qsTr("none"))
-                }
-                AddonSettings {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 12
-                    plugin: pluginRow.modelData
                 }
             }
         }

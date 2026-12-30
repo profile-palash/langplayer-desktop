@@ -47,6 +47,7 @@ set(langplayer_qml
   qml/LearningView.qml
   qml/SignInDialog.qml
   qml/SubtitleSearchDialog.qml
+  qml/PodcastDialog.qml
   qml/AsrDialog.qml
   qml/SettingsDialog.qml
   qml/HistoryDialog.qml
@@ -66,6 +67,7 @@ qt_add_qml_module(langplayer_core
     src/apppaths.cpp src/apppaths.h
     src/appsettings.cpp src/appsettings.h
     src/archive.cpp src/archive.h
+    src/addonhosts.cpp src/addonhosts.h
     src/asr.cpp src/asr.h
     src/backup.cpp src/backup.h
     src/contextai.cpp src/contextai.h

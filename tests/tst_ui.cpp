@@ -1,3 +1,4 @@
+#include "addonhosts.h"
 #include "appsettings.h"
 #include "dictionarypacks.h"
 #include "learning.h"
@@ -1118,6 +1119,41 @@ private slots:
     }
 
     void themePlugins() { themePluginsCheck(m_window, m_warnings); }
+
+    void pluginBatchContracts()
+    {
+        // #145 source validation: only plain http/https streams and
+        // allowlisted headers reach the player.
+        QVERIFY(Plugins::safeStreamUrl(QStringLiteral("https://cdn.example.com/v.mp4?x=1")));
+        QVERIFY(!Plugins::safeStreamUrl(QStringLiteral("file:///etc/passwd")));
+        QVERIFY(!Plugins::safeStreamUrl(QStringLiteral("https://user:pass@example.com/v.mp4")));
+        QVERIFY(!Plugins::safeStreamUrl(QStringLiteral("javascript:alert(1)")));
+        const QStringList headers =
+            Plugins::safeStreamHeaders({{QStringLiteral("referer"), QStringLiteral("https://example.com/")},
+                                        {QStringLiteral("X-Evil"), QStringLiteral("1")},
+                                        {QStringLiteral("Cookie"), QStringLiteral("a=b\r\nInjected: 1")}});
+        QCOMPARE(headers, QStringList{QStringLiteral("Referer: https://example.com/")});
+        // #148/#149 answer validation and caps.
+        QCOMPARE(AddonHosts::validatedTutorText(
+                     {{QStringLiteral("ok"), true}, {QStringLiteral("text"), QStringLiteral("  hi  ")}}),
+                 QStringLiteral("hi"));
+        QVERIFY(AddonHosts::validatedTutorText(
+                    {{QStringLiteral("ok"), false}, {QStringLiteral("text"), QStringLiteral("hi")}})
+                    .isEmpty());
+        const QVariantList episodes = AddonHosts::validatedEpisodes(
+            QJsonArray{QJsonObject{{QStringLiteral("title"), QStringLiteral("Good")},
+                                   {QStringLiteral("audioUrl"), QStringLiteral("https://example.com/a.mp3")}},
+                       QJsonObject{{QStringLiteral("title"), QStringLiteral("Bad")},
+                                   {QStringLiteral("audioUrl"), QStringLiteral("file:///etc/passwd")}},
+                       QJsonObject{{QStringLiteral("title"), QString()},
+                                   {QStringLiteral("audioUrl"), QStringLiteral("https://example.com/b.mp3")}}});
+        QCOMPARE(episodes.size(), 1);
+        QCOMPARE(episodes.first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Good"));
+        // New types are installed-only: none installed in this profile.
+        QVERIFY(!Plugins::instance()->dictionaryAvailable());
+        QVERIFY(!Plugins::instance()->tutorAvailable());
+        QVERIFY(!Plugins::instance()->podcastAvailable());
+    }
 
     void cleanupTestCase()
     {

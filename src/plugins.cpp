@@ -799,6 +799,77 @@ void Plugins::runSubtitleSearch(const Plugin &plugin, const QJsonObject &request
     runPlugin(*current, request, timeoutMs, std::move(done));
 }
 
+bool Plugins::dictionaryAvailable() const
+{
+    return !pluginsOfType(QStringLiteral("dictionary")).isEmpty();
+}
+bool Plugins::tutorAvailable() const
+{
+    return !pluginsOfType(QStringLiteral("ai-tutor")).isEmpty();
+}
+bool Plugins::podcastAvailable() const
+{
+    return !pluginsOfType(QStringLiteral("podcast")).isEmpty();
+}
+
+QList<Plugins::Plugin> Plugins::pluginsOfType(const QString &type) const
+{
+    QList<Plugin> out;
+    for (const Plugin &p : m_plugins)
+        if (p.enabled && p.type == type)
+            out << p;
+    return out;
+}
+
+const Plugins::Plugin *Plugins::pluginOfType(const QString &type, const QString &id) const
+{
+    for (const Plugin &p : m_plugins)
+        if (p.enabled && p.type == type && p.id == id)
+            return &p;
+    return nullptr;
+}
+
+void Plugins::runTyped(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
+                       std::function<void(const QJsonObject &, const QString &)> done)
+{
+    const Plugin *current = pluginOfType(plugin.type, plugin.id);
+    if (!current) {
+        done({}, tr("That add-on is not installed or is switched off."));
+        return;
+    }
+    runPlugin(*current, request, timeoutMs, std::move(done));
+}
+
+bool Plugins::safeStreamUrl(const QString &url)
+{
+    if (url.size() > 8192 || url.contains(QChar(u'\n')) || url.contains(QChar(u'\r')))
+        return false;
+    const QUrl parsed(url);
+    return parsed.isValid() && (parsed.scheme() == u"http" || parsed.scheme() == u"https") &&
+           !parsed.host().isEmpty() && parsed.userInfo().isEmpty();
+}
+
+QStringList Plugins::safeStreamHeaders(const QJsonObject &headers)
+{
+    static const QStringList allowed = {QStringLiteral("User-Agent"),      QStringLiteral("Referer"),
+                                        QStringLiteral("Origin"),          QStringLiteral("Accept"),
+                                        QStringLiteral("Accept-Language"), QStringLiteral("Cookie")};
+    QStringList out;
+    for (auto it = headers.constBegin(); it != headers.constEnd() && out.size() < 8; ++it) {
+        QString name;
+        for (const QString &candidate : allowed)
+            if (candidate.compare(it.key(), Qt::CaseInsensitive) == 0)
+                name = candidate;
+        const QString value = it.value().toString();
+        if (name.isEmpty() || value.size() > 4096 || value.contains(QChar(u'\n')) || value.contains(QChar(u'\r')))
+            continue;
+        const QString header = QStringLiteral("%1: %2").arg(name, value);
+        if (!out.contains(header))
+            out << header;
+    }
+    return out;
+}
+
 void Plugins::runBackup(const Plugin &plugin, const QJsonObject &request,
                         std::function<void(const QJsonObject &, const QString &)> done)
 {
@@ -955,7 +1026,9 @@ void Plugins::refresh()
                              plugin.type == QStringLiteral("translate") || plugin.type == QStringLiteral("context") ||
                              plugin.type == QStringLiteral("backup") || plugin.type == QStringLiteral("word-game") ||
                              plugin.type == QStringLiteral("theme") ||
-                             plugin.type == QStringLiteral("subtitle-search");
+                             plugin.type == QStringLiteral("subtitle-search") ||
+                             plugin.type == QStringLiteral("dictionary") || plugin.type == QStringLiteral("ai-tutor") ||
+                             plugin.type == QStringLiteral("podcast");
         static const QStringList gameKinds = {QStringLiteral("match"), QStringLiteral("recall"),
                                               QStringLiteral("choices"), QStringLiteral("input"),
                                               QStringLiteral("statistics")};

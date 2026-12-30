@@ -17,6 +17,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
   switching variant, updating, switching off or removing a theme applies
   straight away, with no restart; Default brings back the built-in look.
 
+- Online dictionary meanings now come from an add-on too: install it
+  in Settings → Add-ons → Dictionary. Offline dictionary packs still
+  work first and on their own; with no online dictionary add-on, no
+  online service is asked for a clicked word.
+- Add-ons can be filtered by type in Settings → Add-ons, and add-on
+  settings now live under All settings → Installed plugins. The
+  Add-ons tab keeps only install, update, remove, and on/off.
+- New add-on kinds for makers: AI tutor (Practice tab), podcasts
+  (home button), and example templates for video sources, subtitle
+  sources, and cloud backup. Each service stays its own add-on.
+
 ### Changed
 
 - OpenSubtitles is now an add-on, not part of the main app: install it

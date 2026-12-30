@@ -49,6 +49,7 @@ Item {
     readonly property bool recallPage: page === "main" && tab === "recall"
     readonly property bool listPage: page === "main" && (tab === "list")
     readonly property bool statsPage: page === "main" && tab === "stats"
+    readonly property bool tutorPage: page === "main" && tab === "tutor" && Plugins.tutorAvailable
     readonly property bool genericPage: page === "main" && tab.startsWith("game:")
     readonly property string genericGameId: genericPage ? tab.slice(5) : ""
     readonly property bool detailPage: page === "detail"
@@ -97,6 +98,8 @@ Item {
     function tabAvailable(name) {
         if (name === "list" || name === "stats")
             return true
+        if (name === "tutor")
+            return Plugins.tutorAvailable
         if (name === "match")
             return game.games.some(g => g.kind === "match")
         if (name === "recall")
@@ -440,6 +443,17 @@ Item {
             labelColor: tabs.styleText("list")
             bold: tabs.current === "list"
             onClicked: tabs.picked("list")
+        }
+        PillButton {
+            visible: Plugins.tutorAvailable
+            objectName: "tutorTab"
+            text: qsTr("AI Tutor")
+            iconName: "school"
+            fill: tabs.styleFill("tutor")
+            lineColor: tabs.styleLine("tutor")
+            labelColor: tabs.styleText("tutor")
+            bold: tabs.current === "tutor"
+            onClicked: tabs.picked("tutor")
         }
         PillButton {
             text: qsTr("Stats")
@@ -2477,6 +2491,82 @@ Item {
                             valueColor: Theme.text
                         }
                     }
+                }
+            }
+        }
+        ColumnLayout {
+            visible: view.tutorPage
+            objectName: "tutorPage"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 12
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                text: qsTr("Chat, grammar help, or sentence correction from the %1 add-on. Its provider and key settings are under All settings → Installed plugins.").arg(AddonHosts.tutorName)
+            }
+            RowLayout {
+                spacing: 8
+                Repeater {
+                    model: [{key: "chat", label: qsTr("Chat")}, {key: "grammar", label: qsTr("Grammar")},
+                            {key: "correction", label: qsTr("Correct my sentence")}]
+                    delegate: PillButton {
+                        required property var modelData
+                        text: modelData.label
+                        fill: tutorMode.current === modelData.key ? Theme.glassStrong : Theme.glass
+                        labelColor: Theme.text
+                        bold: tutorMode.current === modelData.key
+                        onClicked: tutorMode.current = modelData.key
+                    }
+                }
+                Item { id: tutorMode; property string current: "chat" }
+            }
+            TextArea {
+                id: tutorInput
+                Layout.fillWidth: true
+                Layout.preferredHeight: 110
+                placeholderText: ""
+                leftPadding: 14
+                rightPadding: 14
+                topPadding: 12
+                bottomPadding: 12
+                wrapMode: Text.Wrap
+                color: Theme.text
+                background: Rectangle { color: Theme.glass; radius: 12 }
+                Label {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 14
+                    anchors.top: parent.top
+                    anchors.topMargin: 12
+                    visible: tutorInput.text.length === 0
+                    text: qsTr("Write in the language you are learning…")
+                    color: Theme.muted
+                }
+            }
+            Button {
+                text: AddonHosts.tutorBusy ? qsTr("Asking…") : qsTr("Ask tutor")
+                enabled: !AddonHosts.tutorBusy && tutorInput.text.trim().length > 0
+                focusPolicy: Qt.NoFocus
+                onClicked: AddonHosts.askTutor(tutorMode.current, tutorInput.text, Settings.studyLang, Settings.nativeLang)
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: AddonHosts.tutorError.length > 0
+                wrapMode: Text.Wrap
+                color: Theme.red
+                text: AddonHosts.tutorError
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                Label {
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    color: Theme.text
+                    font.pixelSize: 15
+                    text: AddonHosts.tutorText
                 }
             }
         }

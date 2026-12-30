@@ -230,6 +230,7 @@ ApplicationWindow {
         session: appSession
         player: window.player
         onOpenFileRequested: videoDialog.open()
+        onPodcastsRequested: podcastDialog.open()
     }
 
     PlayerView {
@@ -348,6 +349,11 @@ ApplicationWindow {
         session: appSession
     }
 
+    PodcastDialog {
+        id: podcastDialog
+        session: appSession
+    }
+
     AsrDialog {
         id: asrDialog
         objectName: "asrDialog"
@@ -362,6 +368,8 @@ ApplicationWindow {
                 asrDialog.close()
             if (!Plugins.subtitleSearchAvailable && subtitleSearchDialog.opened)
                 subtitleSearchDialog.close()
+            if (!Plugins.podcastAvailable && podcastDialog.opened)
+                podcastDialog.close()
         }
     }
 

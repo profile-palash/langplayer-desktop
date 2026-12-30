@@ -139,6 +139,10 @@ public:
     // A path, a file:// URL or an http(s) URL.
     Q_INVOKABLE void open(const QString &input);
     Q_INVOKABLE void openUrl(const QUrl &url);
+    // Play a validated add-on stream directly (podcast episode, #149):
+    // title/source label ride along, subtitle URL is queued as external.
+    Q_INVOKABLE void openStream(const QString &url, const QString &title, const QString &subtitleUrl,
+                                const QString &sourceName);
     Q_INVOKABLE void close();
     Q_INVOKABLE bool loadSubtitleFile(const QUrl &url);
     // Load a subtitle file and use it as the translation subtitle.

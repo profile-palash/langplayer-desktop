@@ -892,7 +892,7 @@ restarting.
 Dictionary packs are separate downloads, never bundled in the app binary, and
 contain no code. Install one in Settings → Add-ons, or from a file in
 Settings → Dictionary. Word lookups use an installed pack for the study
-language first and fall back to the online dictionary when the word is not
+language first and ask an installed online dictionary add-on when the word is not
 in the pack — unless the user turns on **Use offline dictionary only**, in
 which case no online service is asked for a clicked word at all.
 
@@ -928,3 +928,55 @@ medium) and are never bundled with the plugin or the app. Make
 subtitles UI shows only while the speech add-on is installed and
 enabled. The official
 plugin lives in its own repository: `langplayer-plugin-whisper`.
+
+
+## Online dictionary add-ons (#142)
+
+`"type": "dictionary"`, `"hosts": []`, optional `"languages"`. One
+provider per add-on, never combined. Core sends
+`{"action":"lookup","word":"...","lang":"en","settings":{...}}` and the
+add-on answers `{"ok":true,"phonetic":"...","source":"...",
+"entries":[{"pos":"noun","definitions":["..."],"examples":["..."]}]}`.
+Core caps entries/definitions/examples and renders the same word popup;
+offline packs are asked first and keep working with no add-on. There is
+no built-in online dictionary fallback. The official add-on is
+`langplayer-plugin-dictionary-online`.
+
+## Video, subtitle, and cloud backup examples (#145–#147)
+
+Each video source, subtitle source, and backup provider is its own
+separate plugin, repository, and registry entry — never combine two
+services in one add-on. New video sources use the source contract
+above; core only plays plain http/https stream/subtitle URLs and an
+allowlisted set of headers (`User-Agent`, `Referer`, `Origin`,
+`Accept`, `Accept-Language`, `Cookie`), dropping anything else.
+New subtitle sources use the subtitle-search contract; new cloud
+backup providers use the backup contract and only ever store/retrieve
+the core-made archive. Template repositories:
+`langplayer-plugin-source-example`,
+`langplayer-plugin-subtitle-example`, and
+`langplayer-plugin-backup-webdav-example`.
+
+## AI tutor add-ons (#148)
+
+`"type": "ai-tutor"`, `"hosts": []`. Provider, key, model, and prompt
+are declared settings owned by the add-on. Core sends
+`{"action":"tutor","mode":"chat|grammar|correction","text":"...",
+"history":[...],"studyLang":"...","nativeLang":"...","settings":{...}}`
+(history capped) and the add-on answers
+`{"ok":true,"text":"...","choices":[]}`. Core shows the plain text in
+the Practice **AI Tutor** tab, which appears only while an ai-tutor
+add-on is installed and enabled. No plugin UI, no database access.
+Template: `langplayer-plugin-ai-tutor-example`.
+
+## Podcast add-ons (#149)
+
+`"type": "podcast"`, `"hosts": []`. Each podcast source/service is
+its own add-on — never combine sources. Core sends
+`{"action":"search","query":"...","settings":{...}}`; the add-on
+answers `{"ok":true,"episodes":[{"id":"...","title":"...",
+"description":"...","audioUrl":"https://...","subtitleUrl":"https://...",
+"duration":"..."}]}`. Core validates/caps episodes, only plain
+http/https audio/subtitle URLs reach the player, and the Podcasts
+button/dialog appear only while a podcast add-on is installed and
+enabled. Template: `langplayer-plugin-podcast-rss` (one RSS feed).

@@ -185,14 +185,14 @@ and a card shows:
 
 - the translation into your Native language, when a translation add-on is installed
   (a translation already shown before may stay);
-- definitions from Wiktionary in your Study language's entry (for English, from the Free
-  Dictionary API);
+- definitions from a downloaded dictionary pack, or from an online
+  dictionary add-on when one is installed;
 - a speaker button that speaks the word (auto-play can be turned off in
   Settings → Dictionary). The built-in voices on your computer are listed in
   Settings → Dictionary under **Pronunciation**. More voices can be downloaded in
   Settings → Add-ons under **Voices**; a downloaded voice installed for your Study
   language speaks first, and if it cannot speak, a built-in voice is used instead;
-- buttons to copy the word and to open its full Wiktionary page.
+- a button to copy the word.
 
 Press <kbd>Space</kbd>, <kbd>A</kbd>, <kbd>S</kbd> or <kbd>D</kbd> (or resume from the controls) to
 close the card and keep studying from the keyboard.
@@ -261,9 +261,13 @@ it again.
 ## Add-ons
 
 Settings → **Add-ons** lists extra features you can add: source plugins (open links from a
-website), Voices, Translation (online or offline), Context AI, Games, Themes (colours and
-font only), the speech add-on (make subtitles from speech on this computer) and offline
-dictionary packs (word meanings without internet). Online translation and Context AI send the word or line
+website), Podcasts, subtitle search, Voices, Translation (online or offline), Dictionary,
+Context AI, AI Tutor, Games, Themes (colours and font only), Backup, the speech add-on
+(make subtitles from speech on this computer) and offline dictionary packs (word meanings
+without internet). Use the type filter at the top to see one kind only. The Add-ons tab is
+only for install, update, remove, and on/off; an add-on's own settings are under
+**All settings → Installed plugins**. Each video, podcast, subtitle, and backup service is
+its own add-on. Online translation and Context AI send the word or line
 online; Context AI also receives the key from its own settings. Offline translation
 and dictionary packs work without internet after download. Install, update, switch off or remove
 each add-on there, or install one from a file with **Install from a file…**. Only install
@@ -292,7 +296,8 @@ Watching, Words and More, with plain labels like **I am learning** and **My lang
 | Look | Light, dark, or follow your desktop; with a theme add-on installed, pick the theme and its variant here |
 | Translation | Shown only with a translation add-on: whether it is ready, and a button to open Add-ons |
 | Dictionary | Word sounds and built-in voices, **Use offline dictionary only**, and offline dictionary packs |
-| Word help | Shown only with the Context AI add-on: extra help under a word meaning; its service, key, model and prompt settings live with the add-on |
+| Word help | Shown only with the Context AI add-on: extra help under a word meaning; its service, key, model and prompt settings are under Installed plugins |
+| Installed plugins | Shown only when a switched-on add-on has settings: each add-on's own fields, grouped by add-on name |
 | Make subtitles | Shown only with the speech add-on: speech model size |
 | Text size | Size of the subtitle text in every layout |
 | Auto repeat | Play each subtitle 3, 5, 10 or 20 times, or keep repeating, then continue |

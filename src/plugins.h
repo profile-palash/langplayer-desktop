@@ -89,6 +89,9 @@ class Plugins : public QObject
     // (no theme chosen, or the chosen one removed/switched off).
     Q_PROPERTY(QVariantMap activeTheme READ activeTheme NOTIFY changed)
     Q_PROPERTY(bool subtitleSearchAvailable READ subtitleSearchAvailable NOTIFY changed)
+    Q_PROPERTY(bool dictionaryAvailable READ dictionaryAvailable NOTIFY changed)
+    Q_PROPERTY(bool tutorAvailable READ tutorAvailable NOTIFY changed)
+    Q_PROPERTY(bool podcastAvailable READ podcastAvailable NOTIFY changed)
 
 public:
     // A resolve may spend ~80 s across the plugin's own attempts, plus a
@@ -114,6 +117,9 @@ public:
     // (#141); a hang is a plain failure, playback is unaffected.
     static constexpr int kSubtitleSearchTimeoutMs = 45000;
     static constexpr int kSubtitleDownloadTimeoutMs = 90000;
+    static constexpr int kDictionaryTimeoutMs = 30000;
+    static constexpr int kTutorTimeoutMs = 60000;
+    static constexpr int kPodcastTimeoutMs = 45000;
 
     struct Plugin {
         QString id;
@@ -171,6 +177,21 @@ public:
     bool themeAvailable() const;
     QVariantMap activeTheme() const;
     bool subtitleSearchAvailable() const;
+    bool dictionaryAvailable() const;
+    bool tutorAvailable() const;
+    bool podcastAvailable() const;
+    // Enabled add-ons of one type, install order. Each provider/service
+    // is its own add-on; core never combines providers (#145-#149).
+    QList<Plugin> pluginsOfType(const QString &type) const;
+    const Plugin *pluginOfType(const QString &type, const QString &id) const;
+    // Run a contract request, re-looked up by id/type so updated add-ons
+    // apply without restart and removed/disabled ones fail plainly.
+    void runTyped(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
+                  std::function<void(const QJsonObject &, const QString &)> done);
+    // Source-contract validation (#145): only plain http/https stream
+    // URLs and a small header allowlist ever reach the player.
+    static bool safeStreamUrl(const QString &url);
+    static QStringList safeStreamHeaders(const QJsonObject &headers);
     // Enabled plugin claiming this URL's host, if any.
     const Plugin *match(const QUrl &url) const;
     // Ask a plugin to resolve a link. Callback gets the contract JSON, or an error.
