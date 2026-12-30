@@ -373,6 +373,40 @@ void Plugins::runGame(const Plugin &plugin, const QJsonObject &request,
     runPlugin(*current, request, kGameTimeoutMs, std::move(done));
 }
 
+bool Plugins::subtitleSearchAvailable() const
+{
+    return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
+                       [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("subtitle-search"); });
+}
+
+QList<Plugins::Plugin> Plugins::subtitleSearchPlugins() const
+{
+    QList<Plugin> out;
+    for (const Plugin &p : m_plugins)
+        if (p.enabled && p.type == QStringLiteral("subtitle-search"))
+            out << p;
+    return out;
+}
+
+const Plugins::Plugin *Plugins::subtitleSearchPlugin(const QString &id) const
+{
+    for (const Plugin &p : m_plugins)
+        if (p.enabled && p.type == QStringLiteral("subtitle-search") && p.id == id)
+            return &p;
+    return nullptr;
+}
+
+void Plugins::runSubtitleSearch(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
+                                std::function<void(const QJsonObject &, const QString &)> done)
+{
+    const Plugin *current = subtitleSearchPlugin(plugin.id);
+    if (!current) {
+        done({}, tr("That subtitle search add-on is not installed or is switched off."));
+        return;
+    }
+    runPlugin(*current, request, timeoutMs, std::move(done));
+}
+
 void Plugins::runBackup(const Plugin &plugin, const QJsonObject &request,
                         std::function<void(const QJsonObject &, const QString &)> done)
 {
@@ -521,7 +555,8 @@ void Plugins::refresh()
         // claim none.
         const bool noHosts = plugin.type == QStringLiteral("speech") || plugin.type == QStringLiteral("voice") ||
                              plugin.type == QStringLiteral("translate") || plugin.type == QStringLiteral("context") ||
-                             plugin.type == QStringLiteral("backup") || plugin.type == QStringLiteral("word-game");
+                             plugin.type == QStringLiteral("backup") || plugin.type == QStringLiteral("word-game") ||
+                             plugin.type == QStringLiteral("subtitle-search");
         static const QStringList gameKinds = {QStringLiteral("match"), QStringLiteral("recall"),
                                               QStringLiteral("choices"), QStringLiteral("input"),
                                               QStringLiteral("statistics")};
@@ -1013,7 +1048,8 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
         if (installed.type != QStringLiteral("speech") &&
             (!installed.hosts.isEmpty() || installed.type == QStringLiteral("voice") ||
              installed.type == QStringLiteral("translate") || installed.type == QStringLiteral("context") ||
-             installed.type == QStringLiteral("backup") || installed.type == QStringLiteral("word-game"))) {
+             installed.type == QStringLiteral("backup") || installed.type == QStringLiteral("word-game") ||
+             installed.type == QStringLiteral("subtitle-search"))) {
             setStatus(tr("Setting up %1…").arg(name), true);
             runSetupAfterInstall(installed, version);
             return true;

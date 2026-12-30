@@ -72,7 +72,7 @@ flowchart LR
 | `src/plugins.*` | Source/voice/translate/speech add-ons: registry, install, update, running a plugin per link, word, or line |
 | `src/dictionarypacks.*` | Offline dictionary packs (data only): install, update, lookup |
 | `src/asr.*` | Speech add-on driver: model download, chunked local subtitle generation |
-| `src/opensubtitles.*` | OpenSubtitles search and download |
+| `src/subtitlesearch.*` | Subtitle-search add-on host: dialog state, result validation/caps, applying downloaded subtitles (the service itself is an add-on, #141) |
 | `src/updatechecker.*` | Checks the website's latest-release file for a newer version |
 | `src/archive.*` | Zip reading for add-on packages; tar writing/reading for backups |
 | `src/languages.*` | The language list and ISO 639-1 / 639-2 matching |

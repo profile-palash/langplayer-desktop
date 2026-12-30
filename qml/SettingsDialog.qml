@@ -1117,6 +1117,7 @@ Dialog {
         id: pluginsPage
         property string query: ""
         function groupOf(e) {
+            if (e.kind === "subtitle-search" || e.type === "subtitle-search") return qsTr("Subtitle search")
             if (e.kind === "word-game" || e.type === "word-game") return qsTr("Games")
             if (e.kind === "backup" || e.type === "backup") return qsTr("Backup")
             if (e.kind === "context" || e.type === "context") return qsTr("Context AI")
@@ -1140,7 +1141,7 @@ Dialog {
         readonly property var otherPlugins: Plugins.plugins.filter(pl =>
             !Plugins.registry.some(e => e.id === pl.id))
         readonly property var groups: {
-            const order = [qsTr("Video sources"), qsTr("Translation"), qsTr("Context AI"), qsTr("Games"), qsTr("Voices"), qsTr("Speech"), qsTr("Backup"), qsTr("Dictionaries (offline)")]
+            const order = [qsTr("Video sources"), qsTr("Subtitle search"), qsTr("Translation"), qsTr("Context AI"), qsTr("Games"), qsTr("Voices"), qsTr("Speech"), qsTr("Backup"), qsTr("Dictionaries (offline)")]
             const out = []
             for (const g of order) {
                 const items = Plugins.registry.filter(e => groupOf(e) === g && matches(e))
@@ -1182,7 +1183,8 @@ Dialog {
                 // What the installed plugin is for: its sites, or its languages.
                 readonly property string pluginFor: plugin ? (plugin.hosts || plugin.languages
                     || ((plugin.type === "translate" || plugin.type === "voice") ? qsTr("all languages")
-                        : plugin.type === "word-game" ? qsTr("Practice game") : plugin.type) || "") : ""
+                        : plugin.type === "word-game" ? qsTr("Practice game")
+                        : plugin.type === "subtitle-search" ? qsTr("Subtitle search") : plugin.type) || "") : ""
                 RowLayout {
                 Layout.fillWidth: true
                 spacing: 8

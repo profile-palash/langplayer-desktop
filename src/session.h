@@ -4,9 +4,9 @@
 #include "contextai.h"
 #include "cuemodel.h"
 #include "mpvitem.h"
-#include "opensubtitles.h"
 #include "plugins.h"
 #include "subtitles.h"
+#include "subtitlesearch.h"
 #include "translation.h"
 
 #include <QByteArray>
@@ -54,7 +54,7 @@ class Session : public QObject
     Q_PROPERTY(bool dictionaryOpen READ dictionaryOpen NOTIFY dictionaryOpenChanged)
     Q_PROPERTY(bool wordSaved READ wordSaved NOTIFY wordSavedChanged)
     Q_PROPERTY(QStringList contextLines READ contextLines NOTIFY contextLinesChanged)
-    Q_PROPERTY(OpenSubtitlesClient *openSubtitles READ openSubtitles CONSTANT)
+    Q_PROPERTY(SubtitleSearchClient *subtitleSearch READ subtitleSearch CONSTANT)
     Q_PROPERTY(AsrEngine *asr READ asr CONSTANT)
     Q_PROPERTY(bool hasMedia READ hasMedia NOTIFY mediaChanged)
     Q_PROPERTY(bool loaded READ loaded NOTIFY mediaChanged)
@@ -105,7 +105,7 @@ public:
     bool dictionaryOpen() const { return m_dictionaryOpen; }
     bool wordSaved() const { return m_wordSaved; }
     QStringList contextLines() const { return m_contextLines; }
-    OpenSubtitlesClient *openSubtitles() { return &m_openSubtitles; }
+    SubtitleSearchClient *subtitleSearch() { return &m_subtitleSearch; }
     AsrEngine *asr() { return &m_asr; }
     bool hasMedia() const { return m_hasMedia; }
     bool loaded() const { return m_loaded; }
@@ -143,7 +143,7 @@ public:
     Q_INVOKABLE bool loadSubtitleFile(const QUrl &url);
     // Load a subtitle file and use it as the translation subtitle.
     Q_INVOKABLE bool loadTranslationFile(const QUrl &url);
-    // Load already-fetched subtitle text (e.g. from OpenSubtitles).
+    // Load already-fetched subtitle text (e.g. from a subtitle-search add-on).
     Q_INVOKABLE bool loadSubtitleData(const QString &name, const QString &text);
     // "off", "mpv:<track id>" or "file:<index>".
     Q_INVOKABLE void selectSubtitle(const QString &key);
@@ -297,7 +297,7 @@ private:
     TranslationService m_translation;
     WordLookup m_lookup;
     ContextAi m_context;
-    OpenSubtitlesClient m_openSubtitles;
+    SubtitleSearchClient m_subtitleSearch;
     AsrEngine m_asr;
     int m_asrExternalIndex = -1;
 

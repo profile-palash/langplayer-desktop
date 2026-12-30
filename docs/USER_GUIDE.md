@@ -78,6 +78,13 @@ timeline shows what is buffered in a lighter colour. Click or drag it to seek. S
 clean icon buttons open the **subtitle menu** and the **translation menu**; each menu has
 its own search box, so a long language list is easy to filter.
 
+**Finding subtitles online** is an add-on: install **OpenSubtitles** in
+Settings → Add-ons → Subtitle search, then use **Find subtitles…** at the
+bottom of the subtitle menu to search by title and language and load a
+result straight into the player. Only the title you search for is sent to
+OpenSubtitles. Without the add-on there is no search entry, and loading a
+subtitle file from your computer always works.
+
 When the video pauses, a small note in the video says how to resume — for example
 **Paused · move mouse away to resume** when your mouse is on the subtitle, or
 **Paused · press Space to resume** after clicking a word or pausing yourself.

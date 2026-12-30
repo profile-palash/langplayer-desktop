@@ -19,7 +19,7 @@ Item {
     signal toggleFullscreenRequested
     signal loadSubtitleRequested
     signal loadTranslationRequested
-    signal openSubtitlesRequested
+    signal subtitleSearchRequested
     signal generateSubtitlesRequested
 
     function showOsd(message, durationMs) {
@@ -74,7 +74,7 @@ Item {
                         onToggleFullscreenRequested: view.toggleFullscreenRequested()
                         onLoadSubtitleRequested: view.loadSubtitleRequested()
                         onLoadTranslationRequested: view.loadTranslationRequested()
-                        onOpenSubtitlesRequested: view.openSubtitlesRequested()
+                        onSubtitleSearchRequested: view.subtitleSearchRequested()
                         onGenerateSubtitlesRequested: view.generateSubtitlesRequested()
                     }
 

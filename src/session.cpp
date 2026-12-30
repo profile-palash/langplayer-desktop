@@ -75,7 +75,7 @@ Session::Session(QObject *parent)
     };
     connect(settings, &AppSettings::studyLangChanged, this, resetTranslations);
     connect(settings, &AppSettings::nativeLangChanged, this, resetTranslations);
-    connect(&m_openSubtitles, &OpenSubtitlesClient::subtitleReady, this,
+    connect(&m_subtitleSearch, &SubtitleSearchClient::subtitleReady, this,
             [this](const QString &name, const QString &text) { loadSubtitleData(name, text); });
     connect(&m_lookup, &WordLookup::changed, this, &Session::rememberSavedDetails);
     // Installed-only feature UI (#133): when an add-on is removed or
