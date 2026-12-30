@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Theme add-ons: install a theme in Settings → Add-ons → Themes, then
+  pick it in Settings → Look. A theme changes colours and font only —
+  buttons, icons and layout stay the same, and a theme cannot run code.
+  Tokyo Night (Night, Storm and Light) and Catppuccin (Mocha, Macchiato,
+  Frappe and Latte) are the first themes, each its own add-on. Choosing,
+  switching variant, updating, switching off or removing a theme applies
+  straight away, with no restart; Default brings back the built-in look.
+
 ## [0.1.13] - 2026-12-30
 
 ### Fixed

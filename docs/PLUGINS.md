@@ -1,9 +1,10 @@
 # Building a LangPlayer plugin
 
 A source plugin teaches LangPlayer to open links from one website, a voice
-plugin speaks words in one or more languages, and a translate plugin
-translates a word or a subtitle line, and a backup plugin stores
-backups (Local, Google, or another cloud). LangPlayer core stays stable; when a
+plugin speaks words in one or more languages, a translate plugin
+translates a word or a subtitle line, a backup plugin stores
+backups (Local, Google, or another cloud), and a theme plugin changes
+colours and font only, with no code at all. LangPlayer core stays stable; when a
 site, a voice, or a translation provider changes, only its plugin needs an
 update — users install/update the plugin without waiting for a LangPlayer
 release. This guide covers source plugins first, then voice and translate
@@ -731,6 +732,98 @@ plugin (above) and open Practice:
 echo '{"action":"round","game":"choices","words":[],"settings":{}}' | python3 main.py
 echo '{"action":"setup"}' | python3 main.py
 ```
+
+## Theme add-ons (colours and font only)
+
+A theme is a separate add-on per theme (official: Tokyo Night and
+Catppuccin, each in its own repository). It is **data only**: colours and
+one font file. There is no entry file and core never runs anything for a
+theme — no setup run, no requests, no QML/HTML, no database. A theme also
+cannot replace icons: there is no icon field or icon file in the
+contract, and packages holding code, markup, or image/icon files are
+refused at install. Layout, icon shapes, and corner radius stay core;
+existing icons simply take the theme colours where they already use them.
+
+Registry: kind `plugin`, type `theme`, listed under **Themes**, with
+`minAppVersion` set to the first LangPlayer release with theme support.
+Installed and switched-on themes appear in **Settings → Look → Theme
+add-on** (Default is always an option; with no theme installed there is
+no picker at all). Choosing a theme, switching its variant, updating it,
+switching it off, or removing it applies at once without restarting;
+removing or disabling the active theme returns to the Default look. While
+a theme is active its variant decides dark or light, so the
+Light/Dark/System choice is paused until Default is chosen again.
+
+Manifest: `"type": "theme"`, `"hosts": []`, no permissions, no `entry`,
+plus a `theme` object. Variants (at most 8) each declare `id`, `label`,
+`mode` (`dark` or `light`, matching the background), and `colors`.
+Declare the variant choice as a normal generic choice setting with key
+`variant`, so it shows both in Look and under the add-on's own row, and
+switching it re-applies immediately:
+
+```json
+{
+  "id": "org.example.theme",
+  "name": "Example Theme",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "author": "Your name",
+  "type": "theme",
+  "hosts": [],
+  "permissions": [],
+  "settings": [
+    { "key": "variant", "label": "Variant", "type": "choice", "default": "night",
+      "options": [{ "value": "night", "label": "Night" },
+                  { "value": "light", "label": "Light" }] }
+  ],
+  "theme": {
+    "font": { "family": "Example Sans", "file": "fonts/ExampleSans.ttf" },
+    "variants": [
+      { "id": "night", "label": "Night", "mode": "dark",
+        "colors": { "bg": "#1a1b26", "panel": "#24283b", "text": "#c0caf5",
+                    "muted": "#9aa5ce", "accent": "#7aa2f7",
+                    "translation": "#ff9e64" } }
+    ]
+  },
+  "updateUrl": "https://example.com/theme/latest.json"
+}
+```
+
+Colour tokens (any subset; missing tokens keep the built-in colour for
+that mode): `bg`, `panel`, `panel2`, `raised`, `border`, `cyan`, `green`,
+`accent`, `amber`, `red`, `text`, `muted`, `activeRow`, `overlayText`,
+`overlayMuted`, `cueSegment`, `cueActive`, `hoverWash`, `glass`,
+`glassStrong`, `cinemaPill`, `translation`, `translationOverlay`,
+`tooltipBg`, `tooltipText`. Values are plain hex: `#RRGGBB`, or
+`#AARRGGBB` for the translucent tokens (`cueSegment`, `hoverWash`,
+`glass`, `glassStrong`, `cinemaPill`). Unknown tokens are dropped.
+
+Readability is checked, not trusted. Main `text` must reach 4.5:1
+contrast against `bg` (and `panel` when set) or the variant is refused;
+`muted` needs 3.5:1, `accent`/`translation`/`cueActive` 3:1, and
+`cyan`/`green`/`amber`/`red` 2.5:1 against both. Subtitle overlay
+colours are checked against black (they sit on the dark video gradient):
+`overlayText` 4.5:1, `overlayMuted` 3.5:1, `translationOverlay` 3:1.
+`tooltipBg`/`tooltipText` must come as a pair at 4.5:1. A colour that is
+malformed or below its bar is dropped on its own and the built-in colour
+for that part shows instead, so a theme can never make text unreadable.
+
+The font is optional. `file` must be one `.ttf`/`.otf` (1 KiB–8 MiB)
+inside the add-on folder — no `..`, no symlink escape — and the package
+must carry the font's licence (for example `FONT-LICENSE.txt`). Ship an
+open-licensed font from its official source and state its size in your
+README. The theme font carries the interface and subtitles; scripts it
+lacks (for example Bangla) fall back to a system font, and numbers and
+timecodes keep the system mono font so they stay aligned. A bad font is
+dropped and the normal font stays; colours still apply.
+
+Package contents are an allowlist: `plugin.json`, the font file, and
+`README`/`CHANGELOG`/`LICENSE`/`NOTICE`/`COPYING` text or Markdown files
+(at most 32 files, 16 MiB total, manifest at most 256 KiB). Anything
+else — code, executables, QML/HTML, images, icons — refuses the whole
+package before a file is written. Updates use the same `latest.json`
+(`version`, `downloadUrl`, `sha256`) as other add-ons and apply without
+restarting.
 
 ## Dictionary packs (data only)
 

@@ -254,14 +254,22 @@ it again.
 ## Add-ons
 
 Settings → **Add-ons** lists extra features you can add: source plugins (open links from a
-website), Voices, Translation (online or offline), Context AI, Games, the speech add-on
-(make subtitles from speech on this computer) and offline dictionary packs (word
-meanings without internet). Online translation and Context AI send the word or line
+website), Voices, Translation (online or offline), Context AI, Games, Themes (colours and
+font only), the speech add-on (make subtitles from speech on this computer) and offline
+dictionary packs (word meanings without internet). Online translation and Context AI send the word or line
 online; Context AI also receives the key from its own settings. Offline translation
 and dictionary packs work without internet after download. Install, update, switch off or remove
 each add-on there, or install one from a file with **Install from a file…**. Only install
-add-ons you trust: plugins are programs that run on your computer. Official add-ons are
+add-ons you trust: most plugins are programs that run on your computer. A theme is
+different — it only changes colours and font and cannot run code. Official add-ons are
 made by LangPlayer; community add-ons come from other people.
+
+With a theme installed, **Settings → Look** gains a **Theme add-on** choice (Default is
+the built-in look) and a **Variant** choice when the theme has more than one, for example
+Tokyo Night's Night, Storm and Light. A theme changes colours and font only: buttons,
+icons and layout stay the same. While a theme is chosen it decides light or dark;
+choose Default to use Light, Dark or System again. Switching a theme off or removing it
+brings the Default look back straight away.
 
 ## Settings
 
@@ -273,7 +281,7 @@ Watching, Words and More, with plain labels like **I am learning** and **My lang
 | Setting | What it does |
 |---|---|
 | Languages | The language you study and your own language |
-| Look | Light, dark, or follow your desktop |
+| Look | Light, dark, or follow your desktop; with a theme add-on installed, pick the theme and its variant here |
 | Translation | Shown only with a translation add-on: whether it is ready, and a button to open Add-ons |
 | Dictionary | Word sounds and built-in voices, **Use offline dictionary only**, and offline dictionary packs |
 | Word help | Shown only with the Context AI add-on: extra help under a word meaning; its service, key, model and prompt settings live with the add-on |
