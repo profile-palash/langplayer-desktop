@@ -39,8 +39,14 @@ Dialog {
     }
     property var sectionItems: ({})
     property string searchText: ""
+    // Installed plugins page: add-ons with settings, plus enabled voice
+    // and subtitle-search add-ons even with no settings fields, because
+    // downloaded language voices (#161) and the subtitle downloads-left
+    // counter/Test connection (#165) are managed there. OpenSubtitles
+    // asks for no key, so it has no settings field to show.
     readonly property var installedSettingPlugins: Plugins.plugins.filter(pl =>
-        pl.enabled && (pl.settings || []).length > 0)
+        pl.enabled && ((pl.settings || []).length > 0 || pl.type === "voice"
+                       || pl.type === "subtitle-search"))
     function pageMatches(page) {
         const q = searchText.trim().toLowerCase()
         if (q.length === 0)
@@ -518,16 +524,33 @@ Dialog {
             model: choices
             textRole: "name"
             valueRole: "id"
-            function sync() {
+            // Issue #159: choices is a fresh array whenever the plugin
+            // list changes, and ComboBox resets currentIndex to 0 when
+            // its model is replaced — after onChoicesChanged has already
+            // run. That left the picker showing Default while a theme
+            // (Tokyo Glass) was active. So sync now and again on the
+            // next event-loop turn, once the model reset has settled;
+            // the timer dies with the picker, so a recreated page can
+            // never be synced by a stale callback.
+            function applySync() {
                 const at = choices.findIndex(c => c.id === Settings.activeThemeId)
                 currentIndex = at >= 0 ? at : 0
             }
+            function sync() { applySync(); syncTimer.restart() }
+            Timer { id: syncTimer; interval: 0; onTriggered: themeAddonBox.applySync() }
             Component.onCompleted: sync()
             onChoicesChanged: sync()
+            onModelChanged: sync()
+            onCountChanged: sync()
+            onVisibleChanged: if (visible) sync()
             onActivated: index => Settings.activeThemeId = choices[index].id
             Connections {
                 target: Settings
                 function onActiveThemeIdChanged() { themeAddonBox.sync() }
+            }
+            Connections {
+                target: Plugins
+                function onChanged() { themeAddonBox.sync() }
             }
         }
         // Variant choice for the active theme (for example Night, Storm,
@@ -550,15 +573,23 @@ Dialog {
             model: variants
             textRole: "label"
             valueRole: "id"
-            function sync() {
+            // Same deferred sync as the theme picker above (#159): a
+            // replaced model resets currentIndex after the change
+            // handler, so re-apply once it has settled.
+            function applySync() {
                 if (!appearancePage.activeAddon)
                     return
                 const chosen = appearancePage.activeAddon.settingValues.variant
                 const at = variants.findIndex(v => v.id === chosen)
                 currentIndex = at >= 0 ? at : 0
             }
+            function sync() { applySync(); variantSyncTimer.restart() }
+            Timer { id: variantSyncTimer; interval: 0; onTriggered: themeVariantBox.applySync() }
             Component.onCompleted: sync()
             onVariantsChanged: sync()
+            onModelChanged: sync()
+            onCountChanged: sync()
+            onVisibleChanged: if (visible) sync()
             onActivated: index => Plugins.setPluginSetting(appearancePage.activeAddon.id,
                                                            "variant", variants[index].id)
             Connections {
@@ -638,16 +669,55 @@ Dialog {
         FileDialog { id: dictPackDialog; title: qsTr("Install a dictionary pack"); nameFilters: [qsTr("Dictionary packs (*.lpdpack *.zip)"), qsTr("All files (*)")]; onAccepted: DictionaryPacks.installFromFile(selectedFile) }
 
         SectionTitle { text: qsTr("Pronunciation") }
+        // Who speaks a word (#161): the computer voice is always a
+        // choice; Piper appears only while its add-on is installed and
+        // switched on. If Piper was chosen and then removed or switched
+        // off, the computer voice speaks and the choice is kept.
+        Label { text: qsTr("Voice"); color: Theme.muted }
+        PlainComboBox {
+            id: speechProviderBox
+            objectName: "speechProviderPicker"
+            focusPolicy: Qt.NoFocus
+            Layout.fillWidth: true
+            readonly property var choices: [{ key: "system", label: qsTr("Computer voice") }]
+                .concat(Plugins.voiceAvailable ? [{ key: "piper", label: qsTr("Piper voice") }] : [])
+            model: choices
+            textRole: "label"
+            valueRole: "key"
+            function applySync() {
+                const at = choices.findIndex(c => c.key === Settings.speechProvider)
+                currentIndex = at >= 0 ? at : 0
+            }
+            function sync() { applySync(); speechSyncTimer.restart() }
+            Timer { id: speechSyncTimer; interval: 0; onTriggered: speechProviderBox.applySync() }
+            Component.onCompleted: sync()
+            onChoicesChanged: sync()
+            onModelChanged: sync()
+            onCountChanged: sync()
+            onVisibleChanged: if (visible) sync()
+            onActivated: index => Settings.speechProvider = choices[index].key
+            Connections {
+                target: Settings
+                function onSpeechProviderChanged() { speechProviderBox.sync() }
+            }
+            Connections {
+                target: Plugins
+                function onChanged() { speechProviderBox.sync() }
+            }
+        }
         Hint {
-            text: Plugins.voiceAvailable
-                  ? qsTr("Words are spoken by a downloaded voice for your study language when it can, otherwise by a voice on this computer.")
+            text: Settings.speechProvider === "piper" && Plugins.voiceAvailable
+                  ? qsTr("Words are spoken by the Piper voice you downloaded for your study language. Download or remove language voices in Installed plugins.")
+                  : Settings.speechProvider === "piper"
+                  ? qsTr("The Piper voice add-on is not installed or is switched off, so the computer voice speaks for now. Your Piper choice is kept.")
+                  : Plugins.voiceAvailable
+                  ? qsTr("Words are spoken by a voice on this computer. Choose Piper voice above to use the downloaded voice instead.")
                   : qsTr("Words are spoken by a voice on this computer.")
         }
         Hint {
-            visible: !host.session || host.session.lookup.systemVoices.length === 0
-            text: Plugins.voiceAvailable
-                  ? qsTr("No built-in voices were found on this computer. The downloaded voice can still speak words.")
-                  : qsTr("No built-in voices were found on this computer.")
+            visible: (!host.session || host.session.lookup.systemVoices.length === 0)
+                     && (Settings.speechProvider !== "piper" || !Plugins.voiceAvailable)
+            text: qsTr("No built-in voices were found on this computer.")
         }
         Repeater {
             model: host.session ? host.session.lookup.systemVoices : []
@@ -1202,6 +1272,101 @@ Dialog {
         }
     }
 
+    // Downloaded language voices for the enabled voice add-on (#161):
+    // one row per language the add-on offers, with its size, whether it
+    // is downloaded, and Download/Remove. Nothing downloads until the
+    // user taps Download here; speaking a word never downloads a voice.
+    component VoiceLanguages: ColumnLayout {
+        id: voiceLanguages
+        required property var plugin
+        required property bool active
+        spacing: 6
+        visible: plugin !== null && plugin !== undefined
+                 && plugin.type === "voice" && plugin.enabled
+        function refreshIfActive() {
+            if (active && visible)
+                Plugins.refreshVoiceLanguages()
+        }
+        Component.onCompleted: refreshIfActive()
+        onActiveChanged: refreshIfActive()
+        Hint { text: qsTr("Download a voice for each language you want Piper to speak. A voice is only downloaded when you tap Download here.") }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            BusyIndicator {
+                visible: Plugins.voiceBusy
+                running: visible
+                implicitWidth: 20
+                implicitHeight: 20
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: Plugins.voiceStatus.length > 0
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                text: Plugins.voiceStatus
+            }
+            Button {
+                text: qsTr("Refresh")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                enabled: !Plugins.voiceBusy
+                onClicked: Plugins.refreshVoiceLanguages()
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: !Plugins.voiceBusy && Plugins.voiceLanguages.length === 0
+            wrapMode: Text.Wrap
+            color: Theme.muted
+            text: qsTr("No language voices were reported by this add-on yet. Tap Refresh to check again.")
+        }
+        Repeater {
+            model: Plugins.voiceLanguages
+            delegate: RowLayout {
+                id: voiceRow
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 8
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label {
+                        text: voiceRow.modelData.name
+                        color: Theme.text
+                        font.bold: true
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Theme.muted
+                        font.pixelSize: 12
+                        text: (voiceRow.modelData.sizeBytes > 0
+                                   ? qsTr("%1 MB · ").arg((voiceRow.modelData.sizeBytes / 1048576).toFixed(1))
+                                   : "")
+                              + (voiceRow.modelData.downloaded ? qsTr("Downloaded")
+                                                               : qsTr("Not downloaded"))
+                    }
+                }
+                Button {
+                    text: qsTr("Download")
+                    focusPolicy: Qt.NoFocus
+                    visible: !voiceRow.modelData.downloaded
+                    enabled: !Plugins.voiceBusy
+                    onClicked: Plugins.downloadVoice(voiceRow.modelData.code)
+                }
+                Button {
+                    text: qsTr("Remove")
+                    flat: true
+                    focusPolicy: Qt.NoFocus
+                    visible: voiceRow.modelData.downloaded
+                    enabled: !Plugins.voiceBusy
+                    onClicked: Plugins.removeVoice(voiceRow.modelData.code)
+                }
+            }
+        }
+    }
+
     component InstalledPluginsPage: PageColumn {
         required property var host
         Hint { text: qsTr("Settings for add-ons you installed and switched on. Switching an add-on off or removing it hides its settings here; values are kept on this computer.") }
@@ -1213,34 +1378,103 @@ Dialog {
                 spacing: 6
                 SectionTitle { text: modelData.name }
                 AddonSettings { Layout.fillWidth: true; plugin: modelData }
+                // Subtitle-search add-ons (#165): Test connection beside
+                // the remaining-downloads counter, so a daily-limit
+                // refusal is plain and never looks like broken search.
+                // The counter is the last one the service reported on a
+                // download; a test uses no download and cannot refresh it.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: modelData.type === "subtitle-search"
+                    spacing: 4
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Button {
+                            text: Plugins.subtitleTestBusy ? qsTr("Testing…") : qsTr("Test connection")
+                            enabled: !Plugins.subtitleTestBusy
+                            onClicked: Plugins.testSubtitleSearch(modelData.id)
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: Theme.text
+                            font.pixelSize: 13
+                            text: Plugins.subtitleQuota.known
+                                  && Plugins.subtitleQuota.pluginId === modelData.id
+                                  ? qsTr("Downloads left today: %1").arg(Plugins.subtitleQuota.remaining)
+                                    + (Plugins.subtitleQuota.resetTimeUtc
+                                       ? qsTr(" (resets %1)").arg(Plugins.subtitleQuota.resetTimeUtc) : "")
+                                  : qsTr("Downloads left today: not checked yet — shown after your first subtitle download.")
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: Plugins.subtitleTestStatus.length > 0
+                        wrapMode: Text.Wrap
+                        color: Theme.muted
+                        font.pixelSize: 12
+                        text: Plugins.subtitleTestStatus
+                    }
+                }
+                VoiceLanguages {
+                    Layout.fillWidth: true
+                    plugin: modelData
+                    active: host.opened
+                }
             }
         }
     }
 
     component PluginsPage: PageColumn {
         id: pluginsPage
+        objectName: "addonsPage"
         property string query: ""
         property string typeFilter: ""
+        // User-facing groups merge related add-on kinds under one plain
+        // name; the internal types and contracts stay separate and
+        // unchanged, only the filter chip, group heading, and search
+        // see the merged name:
+        // - Subtitle: making subtitles from speech (the Whisper speech
+        //   add-on), finding subtitles online (subtitle-search, for
+        //   example OpenSubtitles), and any other subtitle-* type.
+        // - AI: Context AI, the AI Tutor, and the Piper voice add-on.
+        // - Dictionary: the online dictionary add-on and the offline
+        //   dictionary packs together.
+        // - Video sources: video source add-ons and podcasts.
         function groupOf(e) {
-            if (e.kind === "theme" || e.type === "theme") return qsTr("Themes")
-            if (e.kind === "subtitle-search" || e.type === "subtitle-search") return qsTr("Subtitle search")
-            if (e.kind === "word-game" || e.type === "word-game") return qsTr("Games")
-            if (e.kind === "backup" || e.type === "backup") return qsTr("Backup")
-            if (e.kind === "context" || e.type === "context") return qsTr("Context AI")
-            if (e.kind === "translate" || e.type === "translate") return qsTr("Translation")
-            if (e.kind === "voice" || e.type === "voice") return qsTr("Voices")
-            if (e.kind === "dictionary" && e.type === "dictionary") return qsTr("Dictionary")
-            if (e.type === "dictionary") return qsTr("Dictionary")
-            if (e.type === "ai-tutor") return qsTr("AI Tutor")
-            if (e.type === "podcast") return qsTr("Podcasts")
-            if (e.kind === "dictionary") return qsTr("Dictionaries (offline)")
-            if (e.kind === "speech" || /speech|subtitle/i.test(e.name + " " + e.help)) return qsTr("Speech")
+            const kind = (e.kind || "").toLowerCase()
+            const type = (e.type || "").toLowerCase()
+            if (kind === "theme" || type === "theme") return qsTr("Themes")
+            if (kind === "speech" || type === "speech"
+                    || kind.includes("subtitle") || type.includes("subtitle"))
+                return qsTr("Subtitle")
+            if (kind === "word-game" || type === "word-game") return qsTr("Games")
+            if (kind === "backup" || type === "backup") return qsTr("Backup")
+            if (kind === "context" || type === "context"
+                    || kind === "ai-tutor" || type === "ai-tutor"
+                    || kind === "voice" || type === "voice")
+                return qsTr("AI")
+            if (kind === "translate" || type === "translate") return qsTr("Translation")
+            if (kind === "dictionary" || type === "dictionary") return qsTr("Dictionary")
+            if (kind === "podcast" || type === "podcast") return qsTr("Video sources")
+            // An entry with no usable type that is plainly about speech
+            // or subtitles (for example "Make subtitles from speech")
+            // still lands in Subtitle, not Video sources.
+            if (/speech|subtitle/i.test((e.name || "") + " " + (e.help || "")))
+                return qsTr("Subtitle")
             return qsTr("Video sources")
         }
         function matches(e) {
             const q = query.trim().toLowerCase()
-            return q.length === 0 || (e.name + " " + e.help + " " + (e.author || "") + " " + (e.type || "")
-                                      + " " + (e.languages || "")).toLowerCase().includes(q)
+            // The group name is searchable too, so "subtitle" finds the
+            // speech add-on, "dictionary" finds offline packs, "ai"
+            // finds the Piper voice, and "video" finds podcasts,
+            // whichever chip they sit under.
+            return q.length === 0 || (e.name + " " + (e.help || "") + " " + (e.author || "")
+                                      + " " + (e.kind || "") + " " + (e.type || "")
+                                      + " " + (e.languages || "") + " " + groupOf(e))
+                                         .toLowerCase().includes(q)
         }
         function installedPlugin(e) {
             return Plugins.plugins.find(pl => pl.id === e.id) || null
@@ -1254,10 +1488,16 @@ Dialog {
             !Plugins.registry.some(e => e.id === pl.id)
             && (typeFilter.length === 0 || groupOf(pl) === typeFilter)
             && matches({name: pl.name, help: "", author: pl.author, type: pl.type, languages: pl.languages}))
+        // Group order, shared by the headings below and the filter
+        // chips above, so the chips always read in the same order as
+        // the groups they filter: Video sources (podcasts included),
+        // Subtitle, Translation, Dictionary (online and offline
+        // together), AI (Context AI, AI Tutor and Piper together),
+        // Games, Themes, Backup.
+        readonly property var groupOrder: [qsTr("Video sources"), qsTr("Subtitle"), qsTr("Translation"), qsTr("Dictionary"), qsTr("AI"), qsTr("Games"), qsTr("Themes"), qsTr("Backup")]
         readonly property var groups: {
-            const order = [qsTr("Video sources"), qsTr("Podcasts"), qsTr("Subtitle search"), qsTr("Translation"), qsTr("Dictionary"), qsTr("Context AI"), qsTr("AI Tutor"), qsTr("Games"), qsTr("Themes"), qsTr("Voices"), qsTr("Speech"), qsTr("Backup"), qsTr("Dictionaries (offline)")]
             const out = []
-            for (const g of order) {
+            for (const g of groupOrder) {
                 if (typeFilter.length > 0 && g !== typeFilter)
                     continue
                 const items = Plugins.registry.filter(e => groupOf(e) === g && matches(e))
@@ -1266,16 +1506,20 @@ Dialog {
             return out
         }
         readonly property var typeFilters: {
-            const labels = []
+            const present = []
             for (const e of Plugins.registry) {
                 const g = groupOf(e)
-                if (!labels.includes(g)) labels.push(g)
+                if (!present.includes(g)) present.push(g)
             }
             for (const pl of Plugins.plugins) {
                 const g = groupOf(pl)
-                if (!labels.includes(g)) labels.push(g)
+                if (!present.includes(g)) present.push(g)
             }
-            return labels
+            // Chips in group order (one Subtitle chip covers speech and
+            // subtitle-search together); anything unexpected keeps its
+            // place at the end rather than vanishing.
+            return groupOrder.filter(g => present.includes(g))
+                .concat(present.filter(g => !groupOrder.includes(g)))
         }
         Hint { text: qsTr("Extra features you can add. Only install add-ons you trust. Install, update, remove, and on/off live here; add-on settings are under All settings → Installed plugins.") }
         RowLayout {
@@ -1330,7 +1574,12 @@ Dialog {
                     || ((plugin.type === "translate" || plugin.type === "voice") ? qsTr("all languages")
                         : plugin.type === "word-game" ? qsTr("Practice game")
                         : plugin.type === "theme" ? qsTr("colours and font only")
-                        : plugin.type === "subtitle-search" ? qsTr("Subtitle search") : plugin.type) || "") : ""
+                        : (plugin.type === "subtitle-search" || plugin.type === "speech")
+                          ? qsTr("Subtitle")
+                        : (plugin.type === "context" || plugin.type === "ai-tutor")
+                          ? qsTr("AI")
+                        : plugin.type === "dictionary" ? qsTr("Dictionary")
+                        : plugin.type === "podcast" ? qsTr("Video sources") : plugin.type) || "") : ""
                 RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
@@ -1400,7 +1649,14 @@ Dialog {
                 id: pluginRow
                 required property var modelData
                 readonly property string pluginFor: modelData.hosts || modelData.languages
-                    || (modelData.type === "theme" ? qsTr("colours and font only") : modelData.type) || ""
+                    || (modelData.type === "theme" ? qsTr("colours and font only")
+                        : (modelData.type === "subtitle-search" || modelData.type === "speech")
+                          ? qsTr("Subtitle")
+                        : (modelData.type === "context" || modelData.type === "ai-tutor"
+                           || modelData.type === "voice")
+                          ? qsTr("AI")
+                        : modelData.type === "dictionary" ? qsTr("Dictionary")
+                        : modelData.type === "podcast" ? qsTr("Video sources") : modelData.type) || ""
                 Layout.fillWidth: true
                 spacing: 4
                 RowLayout {

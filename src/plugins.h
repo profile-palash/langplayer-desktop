@@ -17,7 +17,14 @@ class QQmlEngine;
 // on stdin and one JSON answer on stdout (contract v1). Source plugins turn a
 // link from one site into playable streams, subtitles, a title and quality
 // choices. Voice plugins (manifest "type": "voice", "hosts": [], optional
-// "languages": ["en", ...]) speak one word. Translate plugins (manifest
+// "languages": ["en", ...]) speak one word. A voice add-on with
+// downloadable per-language voices (Piper, issue #161) also answers
+// {"action":"status"} with {"ok":true,"languages":[{code, name,
+// sizeBytes, downloaded}]}, and {"action":"download"|"remove","lang":code}
+// to fetch or delete one language voice when the user asks in
+// Settings → Installed plugins. Speaking never downloads a voice: if
+// the language voice is not downloaded, speak answers an error and the
+// user is told where to download it. Translate plugins (manifest
 // "type": "translate", "hosts": [], optional "languages") translate one word
 // or line: the fast-changing provider code lives in the add-on, not in main
 // (issue #98). The speech add-on is separate again and speaks its own
@@ -92,6 +99,24 @@ class Plugins : public QObject
     Q_PROPERTY(bool dictionaryAvailable READ dictionaryAvailable NOTIFY changed)
     Q_PROPERTY(bool tutorAvailable READ tutorAvailable NOTIFY changed)
     Q_PROPERTY(bool podcastAvailable READ podcastAvailable NOTIFY changed)
+    // Downloadable voice languages of the enabled voice add-on (#161):
+    // [{pluginId, pluginName, code, name, sizeBytes, downloaded}], as
+    // last reported by its {"action":"status"} answer. Empty until
+    // refreshVoiceLanguages() has run (Settings does that when opened).
+    Q_PROPERTY(QVariantList voiceLanguages READ voiceLanguages NOTIFY voiceLanguagesChanged)
+    // A voice status/download/remove run is in flight, and its plain
+    // status line for Settings → Installed plugins.
+    Q_PROPERTY(bool voiceBusy READ voiceBusy NOTIFY voiceLanguagesChanged)
+    Q_PROPERTY(QString voiceStatus READ voiceStatus NOTIFY voiceLanguagesChanged)
+    // Remaining-downloads counter of the subtitle-search add-on
+    // (#165): {pluginId, remaining, used, resetTimeUtc, known}, as
+    // last reported by a download answer or quota refusal and kept
+    // across restarts. known=false until the first download report;
+    // a connection test cannot refresh it (the service only reports
+    // the counter on download answers).
+    Q_PROPERTY(QVariantMap subtitleQuota READ subtitleQuota NOTIFY subtitleQuotaChanged)
+    Q_PROPERTY(bool subtitleTestBusy READ subtitleTestBusy NOTIFY subtitleQuotaChanged)
+    Q_PROPERTY(QString subtitleTestStatus READ subtitleTestStatus NOTIFY subtitleQuotaChanged)
 
 public:
     // A resolve may spend ~80 s across the plugin's own attempts, plus a
@@ -120,6 +145,13 @@ public:
     static constexpr int kDictionaryTimeoutMs = 30000;
     static constexpr int kTutorTimeoutMs = 60000;
     static constexpr int kPodcastTimeoutMs = 45000;
+    // Voice language list / download / remove (#161). A voice download
+    // is tens of megabytes on a slow connection, so it gets a generous
+    // ten minutes; it only ever starts from the user's own tap in
+    // Settings, never from speaking a word.
+    static constexpr int kVoiceStatusTimeoutMs = 30000;
+    static constexpr int kVoiceDownloadTimeoutMs = 600000;
+    static constexpr int kVoiceRemoveTimeoutMs = 120000;
 
     struct Plugin {
         QString id;
@@ -180,6 +212,9 @@ public:
     bool dictionaryAvailable() const;
     bool tutorAvailable() const;
     bool podcastAvailable() const;
+    QVariantList voiceLanguages() const { return m_voiceLanguages; }
+    bool voiceBusy() const { return m_voiceBusy; }
+    QString voiceStatus() const { return m_voiceStatus; }
     // Enabled add-ons of one type, install order. Each provider/service
     // is its own add-on; core never combines providers (#145-#149).
     QList<Plugin> pluginsOfType(const QString &type) const;
@@ -217,6 +252,26 @@ public:
     // answer, a crash or a timeout is a failure the caller falls back from.
     void speak(const Plugin &plugin, const QString &text, const QString &lang,
                std::function<void(bool, const QString &)> done);
+    // The enabled voice add-on Settings manages voices for (the first
+    // one, install order), or nullptr. Speaking prefers a language
+    // match (voicePluginFor) and falls back to this one, so a chosen
+    // Piper voice that is not downloaded yet answers its plain error
+    // instead of silently using another voice (#161).
+    const Plugin *voicePlugin() const;
+    // Ask the voice add-on which language voices it offers and which
+    // are downloaded: {"action":"status"}. Updates voiceLanguages,
+    // voiceBusy and voiceStatus; a no-op while a voice run is busy or
+    // no voice add-on is enabled (the list is then cleared).
+    Q_INVOKABLE void refreshVoiceLanguages();
+    // Download or remove one language voice at the user's request:
+    // {"action":"download"|"remove","lang":code}. The list refreshes
+    // afterwards either way, so Settings always shows the real state.
+    Q_INVOKABLE void downloadVoice(const QString &lang);
+    Q_INVOKABLE void removeVoice(const QString &lang);
+    // Status-answer validation, public for tests: keeps only sane
+    // {code, name, sizeBytes, downloaded} rows, capped and deduped.
+    static QVariantList validatedVoiceLanguages(const QJsonObject &answer, const QString &pluginId,
+                                                const QString &pluginName);
     // Enabled translate plugin for this language pair, if any. A plugin
     // naming both languages wins over one claiming every language.
     const Plugin *translatePluginFor(const QString &source, const QString &target) const;
@@ -256,6 +311,16 @@ public:
     // removed/disabled one fails plainly. Settings ride along.
     void runSubtitleSearch(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
                            std::function<void(const QJsonObject &, const QString &)> done);
+    QVariantMap subtitleQuota() const { return m_subtitleQuota; }
+    bool subtitleTestBusy() const { return m_subtitleTestBusy; }
+    QString subtitleTestStatus() const { return m_subtitleTestStatus; }
+    // Settings -> Installed plugins "Test connection" (#165): asks the
+    // subtitle-search add-on to check its service and key without
+    // using a download; the plain result lands in subtitleTestStatus.
+    Q_INVOKABLE void testSubtitleSearch(const QString &id);
+    // Quota-answer validation, public for tests: keeps only a sane
+    // {remaining, used, resetTimeUtc} counter, capped.
+    static QVariantMap validatedSubtitleQuota(const QJsonObject &answer, const QString &pluginId);
     void explain(const Plugin &plugin, const QJsonObject &request,
                  std::function<void(const QString &, const QString &)> done);
     // Does a voice plugin's "languages" cover lang? Base codes are compared,
@@ -311,9 +376,24 @@ public:
 signals:
     void changed();
     void statusChanged();
+    void voiceLanguagesChanged();
+    void subtitleQuotaChanged();
 
 private:
     void setStatus(const QString &text, bool busy = false);
+    void setVoiceState(bool busy, const QString &status);
+    // Status run that keeps a just-finished download/remove message on
+    // screen instead of replacing it with "Checking…".
+    void refreshVoiceLanguagesKeeping(const QString &statusAfter);
+    void changeVoice(const QString &lang, bool download);
+    // Issue #162: Tokyo Night / Catppuccin no longer carry a Glass
+    // variant; Glass is its own theme add-on. If the active theme is
+    // one of those, its stored variant is "glass", and that variant is
+    // gone, move to the Glass theme when it is installed and switched
+    // on, otherwise reset the variant to the theme's first variant.
+    // Runs inside refresh(), so an update, install, enable, disable or
+    // remove all migrate without restarting.
+    void migrateGlassVariant();
     // Load the active theme's font (if any) and make it the app font, or
     // restore the font LangPlayer started with. Called whenever the
     // installed set, the chosen theme, or its variant changes, so themes
@@ -348,4 +428,12 @@ private:
     bool m_registryLoaded = false;
     QString m_status;
     bool m_busy = false;
+    QVariantList m_voiceLanguages;
+    bool m_voiceBusy = false;
+    QString m_voiceStatus;
+    QVariantMap m_subtitleQuota;
+    bool m_subtitleTestBusy = false;
+    QString m_subtitleTestStatus;
+    void noteSubtitleQuota(const QString &pluginId, const QJsonObject &answer);
+    void loadSubtitleQuota();
 };

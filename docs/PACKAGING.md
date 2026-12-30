@@ -104,8 +104,11 @@ bash packaging/linux/build-linux-packages.sh pacman  # Arch          -> dist/*.p
 ```
 
 Each package installs `/usr/bin/langplayer`, the desktop file, icon, metainfo
-and licence, and declares its Qt 6 / libmpv dependencies (the .deb works its
-library dependencies out with `dpkg-shlibdeps`). The release workflow builds
+and licence, and declares its Qt 6 / libmpv dependencies. The .deb names
+every Qt library and QML module it needs with a `>= 6.8` version, so apt
+refuses it on a system whose Qt is too old instead of installing an app
+that cannot start: Debian 13 is new enough, Ubuntu 24.04 (Qt 6.4) is not —
+Ubuntu 24.04 users take the AppImage instead. The release workflow builds
 all three and checks the package contents before publishing.
 
 Release builds compile in the Google client secret from the

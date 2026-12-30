@@ -305,6 +305,7 @@ Plugins::Plugins(QObject *parent)
         applyActiveThemeFont();
         emit changed();
     });
+    loadSubtitleQuota();
     refresh();
 }
 
@@ -796,7 +797,83 @@ void Plugins::runSubtitleSearch(const Plugin &plugin, const QJsonObject &request
         done({}, tr("That subtitle search add-on is not installed or is switched off."));
         return;
     }
-    runPlugin(*current, request, timeoutMs, std::move(done));
+    const QString id = current->id;
+    runPlugin(*current, request, timeoutMs,
+              [this, id, done = std::move(done)](const QJsonObject &json, const QString &error) {
+                  // A download answer (or quota refusal) carries the
+                  // remaining-downloads counter (#165); keep the last
+                  // known one for Settings, success or failure alike.
+                  noteSubtitleQuota(id, json);
+                  done(json, error);
+              });
+}
+
+QVariantMap Plugins::validatedSubtitleQuota(const QJsonObject &answer, const QString &pluginId)
+{
+    const QJsonObject quota = answer.value(QStringLiteral("quota")).toObject();
+    if (quota.isEmpty() || !quota.contains(QStringLiteral("remaining")))
+        return {};
+    const qint64 remaining =
+        std::clamp<qint64>(qint64(quota.value(QStringLiteral("remaining")).toDouble(-1)), 0, 1000000);
+    const qint64 used = std::clamp<qint64>(qint64(quota.value(QStringLiteral("used")).toDouble(0)), 0, 1000000);
+    return {{QStringLiteral("pluginId"), pluginId},
+            {QStringLiteral("remaining"), remaining},
+            {QStringLiteral("used"), used},
+            {QStringLiteral("resetTimeUtc"), quota.value(QStringLiteral("resetTimeUtc")).toString().trimmed().left(40)},
+            {QStringLiteral("known"), true}};
+}
+
+void Plugins::noteSubtitleQuota(const QString &pluginId, const QJsonObject &answer)
+{
+    const QVariantMap quota = validatedSubtitleQuota(answer, pluginId);
+    if (quota.isEmpty())
+        return;
+    m_subtitleQuota = quota;
+    QSettings settings;
+    settings.setValue(QStringLiteral("subtitleQuota/pluginId"), pluginId);
+    settings.setValue(QStringLiteral("subtitleQuota/remaining"), quota.value(QStringLiteral("remaining")));
+    settings.setValue(QStringLiteral("subtitleQuota/used"), quota.value(QStringLiteral("used")));
+    settings.setValue(QStringLiteral("subtitleQuota/resetTimeUtc"), quota.value(QStringLiteral("resetTimeUtc")));
+    emit subtitleQuotaChanged();
+}
+
+void Plugins::loadSubtitleQuota()
+{
+    QSettings settings;
+    if (!settings.contains(QStringLiteral("subtitleQuota/remaining")))
+        return;
+    m_subtitleQuota = {
+        {QStringLiteral("pluginId"), settings.value(QStringLiteral("subtitleQuota/pluginId")).toString()},
+        {QStringLiteral("remaining"), settings.value(QStringLiteral("subtitleQuota/remaining")).toLongLong()},
+        {QStringLiteral("used"), settings.value(QStringLiteral("subtitleQuota/used")).toLongLong()},
+        {QStringLiteral("resetTimeUtc"), settings.value(QStringLiteral("subtitleQuota/resetTimeUtc")).toString()},
+        {QStringLiteral("known"), true}};
+}
+
+void Plugins::testSubtitleSearch(const QString &id)
+{
+    if (m_subtitleTestBusy)
+        return;
+    const Plugin *plugin = subtitleSearchPlugin(id);
+    if (!plugin) {
+        m_subtitleTestStatus = tr("That subtitle search add-on is not installed or is switched off.");
+        emit subtitleQuotaChanged();
+        return;
+    }
+    m_subtitleTestBusy = true;
+    m_subtitleTestStatus = tr("Testing connection…");
+    emit subtitleQuotaChanged();
+    runSubtitleSearch(*plugin, {{QStringLiteral("action"), QStringLiteral("test")}}, kSubtitleSearchTimeoutMs,
+                      [this](const QJsonObject &json, const QString &error) {
+                          m_subtitleTestBusy = false;
+                          const QString message = json.value(QStringLiteral("message")).toString().trimmed();
+                          m_subtitleTestStatus =
+                              !error.isEmpty() ? error.left(400)
+                              : json.value(QStringLiteral("ok")).toBool()
+                                  ? (message.isEmpty() ? tr("Connected.") : message.left(400))
+                                  : (message.isEmpty() ? tr("Connection test failed.") : message.left(400));
+                          emit subtitleQuotaChanged();
+                      });
 }
 
 bool Plugins::dictionaryAvailable() const
@@ -1046,8 +1123,34 @@ void Plugins::refresh()
             continue;
         m_plugins << plugin;
     }
+    // OpenSubtitles no longer asks the user for a key: the included
+    // LangPlayer key is always used. Delete any own key stored by an
+    // older add-on version so it can never be passed again; plugin
+    // settings are only sent for fields the manifest still declares.
+    for (const Plugin &plugin : m_plugins) {
+        if (plugin.id != QStringLiteral("org.langplayer.subtitles.opensubtitles"))
+            continue;
+        bool declaresApiKey = false;
+        for (const QJsonValue &item : plugin.settingsSchema)
+            declaresApiKey =
+                declaresApiKey || item.toObject().value(QStringLiteral("key")).toString() == QStringLiteral("apiKey");
+        if (!declaresApiKey) {
+            QSettings stored;
+            stored.remove(QStringLiteral("pluginSettings/%1/apiKey").arg(plugin.id));
+            stored.sync();
+        }
+    }
     // Install, update, remove, enable, and disable all land here, so the
-    // active theme (and its font) follows without restarting.
+    // active theme (and its font) follows without restarting. The Glass
+    // migration (#162) runs first, so a theme update that dropped its
+    // Glass variant lands on the Glass theme (or the first variant) in
+    // the same refresh.
+    migrateGlassVariant();
+    if (!voiceAvailable() && !m_voiceBusy && !m_voiceLanguages.isEmpty()) {
+        m_voiceLanguages.clear();
+        m_voiceStatus.clear();
+        emit voiceLanguagesChanged();
+    }
     applyActiveThemeFont();
     emit changed();
 }
@@ -1133,13 +1236,196 @@ void Plugins::speak(const Plugin &plugin, const QString &text, const QString &la
                               {QStringLiteral("text"), text},
                               {QStringLiteral("lang"), base.isEmpty() ? QStringLiteral("en") : base}};
     runPlugin(plugin, request, kSpeakTimeoutMs, [done](const QJsonObject &json, const QString &error) {
-        // Only an explicit ok counts as spoken; anything else lets the
-        // caller fall back to the built-in system voice.
+        // Only an explicit ok counts as spoken. The plugin's own plain
+        // message (for example that this language voice is not
+        // downloaded yet) rides along so the caller can tell the user
+        // where to fix it; speaking itself never downloads anything.
         if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
             done(true, {});
         else
-            done(false, error);
+            done(false, error.isEmpty() ? json.value(QStringLiteral("message")).toString() : error);
     });
+}
+
+const Plugins::Plugin *Plugins::voicePlugin() const
+{
+    for (const Plugin &p : m_plugins)
+        if (p.enabled && p.type == QStringLiteral("voice"))
+            return &p;
+    return nullptr;
+}
+
+void Plugins::setVoiceState(bool busy, const QString &status)
+{
+    m_voiceBusy = busy;
+    m_voiceStatus = status;
+    emit voiceLanguagesChanged();
+}
+
+QVariantList Plugins::validatedVoiceLanguages(const QJsonObject &answer, const QString &pluginId,
+                                              const QString &pluginName)
+{
+    // The add-on's answer is untrusted input: keep only plain language
+    // codes with a short name, a sane size and a real downloaded flag,
+    // capped and deduped, so Settings rows can never be spoofed into
+    // something else (#161).
+    static const QRegularExpression codePattern(QStringLiteral("^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$"));
+    QVariantList out;
+    QStringList seen;
+    for (const QJsonValue &item : answer.value(QStringLiteral("languages")).toArray()) {
+        if (out.size() >= 200)
+            break;
+        const QJsonObject row = item.toObject();
+        const QString code = row.value(QStringLiteral("code")).toString().trimmed();
+        if (!codePattern.match(code).hasMatch() || seen.contains(code, Qt::CaseInsensitive))
+            continue;
+        seen << code;
+        QString name = row.value(QStringLiteral("name")).toString().trimmed().left(80);
+        if (name.isEmpty())
+            name = code;
+        const qint64 sizeBytes = qBound<qint64>(0, row.value(QStringLiteral("sizeBytes")).toVariant().toLongLong(),
+                                                qint64(4) * 1024 * 1024 * 1024);
+        out << QVariantMap{{QStringLiteral("pluginId"), pluginId},
+                           {QStringLiteral("pluginName"), pluginName},
+                           {QStringLiteral("code"), code},
+                           {QStringLiteral("name"), name},
+                           {QStringLiteral("sizeBytes"), sizeBytes},
+                           {QStringLiteral("downloaded"), row.value(QStringLiteral("downloaded")).toBool(false)}};
+    }
+    return out;
+}
+
+void Plugins::refreshVoiceLanguages()
+{
+    refreshVoiceLanguagesKeeping({});
+}
+
+void Plugins::refreshVoiceLanguagesKeeping(const QString &statusAfter)
+{
+    if (m_voiceBusy)
+        return;
+    const Plugin *voice = voicePlugin();
+    if (!voice) {
+        if (!m_voiceLanguages.isEmpty() || !m_voiceStatus.isEmpty()) {
+            m_voiceLanguages.clear();
+            setVoiceState(false, {});
+        }
+        return;
+    }
+    const Plugin plugin = *voice;
+    setVoiceState(true, statusAfter.isEmpty() ? tr("Checking downloaded voices…") : statusAfter);
+    runPlugin(plugin, QJsonObject{{QStringLiteral("action"), QStringLiteral("status")}}, kVoiceStatusTimeoutMs,
+              [this, plugin, statusAfter](const QJsonObject &json, const QString &error) {
+                  if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool()) {
+                      m_voiceLanguages = validatedVoiceLanguages(json, plugin.id, plugin.name);
+                      setVoiceState(false, statusAfter);
+                  } else {
+                      // Keep the last known rows; only the message changes.
+                      setVoiceState(false, statusAfter.isEmpty()
+                                               ? tr("Could not check the downloaded voices. Try again.")
+                                               : statusAfter);
+                  }
+              });
+}
+
+void Plugins::downloadVoice(const QString &lang)
+{
+    changeVoice(lang, true);
+}
+
+void Plugins::removeVoice(const QString &lang)
+{
+    changeVoice(lang, false);
+}
+
+void Plugins::changeVoice(const QString &lang, bool download)
+{
+    if (m_voiceBusy)
+        return;
+    const Plugin *voice = voicePlugin();
+    if (!voice)
+        return;
+    // Only a language the add-on itself listed can be asked for, so a
+    // stray code never reaches the add-on as a download request.
+    QString code;
+    QString name;
+    for (const QVariant &item : m_voiceLanguages) {
+        const QVariantMap row = item.toMap();
+        if (row.value(QStringLiteral("code")).toString().compare(lang.trimmed(), Qt::CaseInsensitive) == 0) {
+            code = row.value(QStringLiteral("code")).toString();
+            name = row.value(QStringLiteral("name")).toString();
+            break;
+        }
+    }
+    if (code.isEmpty())
+        return;
+    const Plugin plugin = *voice;
+    setVoiceState(true, download ? tr("Downloading the %1 voice…").arg(name) : tr("Removing the %1 voice…").arg(name));
+    const QJsonObject request{
+        {QStringLiteral("action"), download ? QStringLiteral("download") : QStringLiteral("remove")},
+        {QStringLiteral("lang"), code}};
+    runPlugin(
+        plugin, request, download ? kVoiceDownloadTimeoutMs : kVoiceRemoveTimeoutMs,
+        [this, name, download](const QJsonObject &json, const QString &error) {
+            const bool ok = error.isEmpty() && json.value(QStringLiteral("ok")).toBool();
+            const QString message =
+                ok ? (download ? tr("The %1 voice is ready.").arg(name) : tr("The %1 voice was removed.").arg(name))
+                   : (download ? tr("Could not download the %1 voice. Check your connection and try again.").arg(name)
+                               : tr("Could not remove the %1 voice. Try again.").arg(name));
+            // Refresh the real state either way, keeping the
+            // plain result message on screen.
+            m_voiceBusy = false;
+            refreshVoiceLanguagesKeeping(message);
+        });
+}
+
+void Plugins::migrateGlassVariant()
+{
+    AppSettings *settings = AppSettings::instance();
+    const QString activeId = settings->activeThemeId();
+    const QString lowerId = activeId.toLower();
+    // Only the two themes that used to carry a Glass variant migrate;
+    // any other theme's variants are its own business (#162).
+    if (!lowerId.contains(QStringLiteral("tokyo")) && !lowerId.contains(QStringLiteral("catppuccin")))
+        return;
+    const Plugin *active = nullptr;
+    const Plugin *glass = nullptr;
+    for (const Plugin &p : m_plugins) {
+        if (!p.enabled || p.type != QStringLiteral("theme"))
+            continue;
+        if (p.id == activeId)
+            active = &p;
+        if (p.id == QStringLiteral("org.langplayer.theme.glass"))
+            glass = &p;
+    }
+    if (!active || active->theme.isEmpty())
+        return;
+    // Read the stored choice directly: the updated theme may no longer
+    // declare a variant setting, in which case pluginSettings() would
+    // not report the old "glass" value at all.
+    const QString chosen = QSettings()
+                               .value(QStringLiteral("pluginSettings/%1/variant").arg(active->id),
+                                      pluginSettings(*active).value(QStringLiteral("variant")).toString())
+                               .toString();
+    if (chosen != QStringLiteral("glass"))
+        return;
+    const QJsonArray variants = active->theme.value(QStringLiteral("variants")).toArray();
+    if (variants.isEmpty())
+        return;
+    for (const QJsonValue &item : variants)
+        if (item.toObject().value(QStringLiteral("id")).toString() == QStringLiteral("glass"))
+            return; // This version still has its Glass variant; nothing to move.
+    // The Glass variant is gone from this theme. Reset its stored
+    // variant to the first one either way, so choosing this theme again
+    // later shows that variant instead of migrating a second time.
+    // Written directly: the updated theme may no longer declare a
+    // variant setting at all, and setPluginSetting would then no-op.
+    QSettings stored;
+    stored.setValue(QStringLiteral("pluginSettings/%1/variant").arg(active->id),
+                    variants.first().toObject().value(QStringLiteral("id")).toString());
+    stored.sync();
+    if (glass)
+        settings->setActiveThemeId(glass->id);
 }
 
 const Plugins::Plugin *Plugins::translatePluginFor(const QString &source, const QString &target) const
@@ -1449,7 +1735,10 @@ void Plugins::runPluginWithProgram(const Plugin &plugin, const QJsonObject &requ
         if (!json.isEmpty()) {
             const QString error = json.value(QStringLiteral("message")).toString();
             if (json.contains(QStringLiteral("error")))
-                finish({}, error.isEmpty() ? tr("The %1 plugin could not do that.").arg(name) : error);
+                // Keep the answer beside the error: a quota refusal
+                // carries its remaining-downloads counter there (#165).
+                // Callers check the error first, as before.
+                finish(json, error.isEmpty() ? tr("The %1 plugin could not do that.").arg(name) : error);
             else
                 finish(json, {});
             return;

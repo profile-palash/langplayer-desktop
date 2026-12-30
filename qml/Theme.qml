@@ -82,11 +82,15 @@ QtObject {
     // Hover dictionary: inverse of the background so it always stands out.
     readonly property color tooltipBg: token("tooltipBg", dark ? "#f5f5f5" : "#1c1c1c")
     readonly property color tooltipText: token("tooltipText", dark ? "#111111" : "#ffffff")
-    // Main glass background: mostly opaque so text stays clear, with
-    // just enough tint/gradient/highlight to feel like liquid glass.
-    readonly property color glassBgTop: mix(bg, accent, 0.10, 0.94)
-    readonly property color glassBgMid: mix(bg, panel2, 0.35, 0.96)
-    readonly property color glassBgBottom: mix(bg, cyan, 0.06, 0.98)
+    // Main glass background (#162): genuinely translucent, so the
+    // colour of the window underneath is sensed through it (blurred
+    // where the compositor supports blur-behind, see WindowBlur).
+    // Alpha stays high enough that text contrast holds over pure
+    // white, pure black and saturated colours underneath; panels,
+    // settings and dropdowns use their own near-opaque fills.
+    readonly property color glassBgTop: mix(bg, accent, 0.10, dark ? 0.80 : 0.76)
+    readonly property color glassBgMid: mix(bg, panel2, 0.35, dark ? 0.82 : 0.78)
+    readonly property color glassBgBottom: mix(bg, cyan, 0.06, dark ? 0.84 : 0.80)
     readonly property color glassHighlight: Qt.rgba(1, 1, 1, dark ? 0.07 : 0.16)
     readonly property int radius: 12
     // Numbers and timecodes keep the system mono font in every theme, so

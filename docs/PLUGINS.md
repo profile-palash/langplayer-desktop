@@ -333,8 +333,15 @@ registry: the registry entry's `latestUrl` points at it. Dictionary packs use
 the single-`downloadUrl` form and must publish `sha256`.
 
 A voice or translate add-on's registry entry is a normal plugin entry with
-its type and languages named, so Settings can list it under **Voices** or
-**Translation** (a translate entry uses `"type": "translate"`):
+its type and languages named, so Settings can list it under **AI** (the
+voice add-on sits with Context AI and the AI Tutor) or **Translation**
+(a translate entry uses `"type": "translate"`). The Add-ons filter groups
+are user-facing only and merge related types under one plain name —
+**Subtitle** (speech, subtitle-search and any other subtitle type),
+**AI** (context, ai-tutor, voice), **Dictionary** (the online dictionary
+add-on and offline dictionary packs together) and **Video sources**
+(video sources and podcasts) — while every internal type and contract
+below stays separate and unchanged:
 
 ```json
 {
@@ -385,15 +392,25 @@ users to only install plugins from people they trust. As an author:
 ## Voice add-ons
 
 A voice add-on speaks a word when the user taps a word's speaker button (or
-auto-play speaks a clicked word). LangPlayer first uses the built-in voices
-on the computer; a downloaded voice is an alternative that needs no change
-to the app itself, so no voice engine or voice model is ever bundled in
-LangPlayer. When an enabled voice plugin covers the study language,
-LangPlayer asks it first and falls back to a built-in system voice if the
-plugin fails, crashes, answers without `ok`, or takes longer than
-**20 seconds**. The user only sees an error when every voice fails, in
-plain words — your error message is not shown, so keep diagnostics on
-stderr.
+auto-play speaks a clicked word). Who speaks is the user's choice in
+**Settings → Dictionary → Pronunciation**: **Computer voice** (the built-in
+voices on the computer, always offered) or **Piper voice** (offered only
+while a voice add-on is installed and switched on). No voice engine or
+voice model is ever bundled in LangPlayer.
+
+- Computer voice chosen: LangPlayer uses its built-in text-to-speech only
+  and never runs your add-on.
+- Piper voice chosen and your add-on is installed and switched on:
+  LangPlayer asks it to speak (20-second limit). If it fails, crashes,
+  answers without `ok`, or takes too long, the user sees one plain error
+  pointing at **Settings → Installed plugins** — the computer voice does
+  not silently cover for it, so the user learns the downloaded voice needs
+  attention. Keep diagnostics on stderr; your message is only used to tell
+  "not downloaded yet" apart from other failures (include the word
+  "download" in that message).
+- Piper voice chosen but the add-on was removed or switched off: the
+  computer voice speaks instead, and the Piper choice is kept for when the
+  add-on returns.
 
 Manifest: `"type": "voice"`, `"hosts": []`, and the languages you speak:
 
@@ -427,35 +444,81 @@ you answer — then print one JSON object on stdout and exit:
 { "ok": true }
 ```
 
-On failure, print the usual error object instead (still exit normally) and
-LangPlayer falls back to a built-in voice:
+On failure, print the usual error object instead (still exit normally):
 
 ```json
 { "error": "speak", "message": "This voice is not ready yet." }
 ```
 
+### Downloadable language voices (status / download / remove)
+
+A voice add-on whose voices are per-language downloads (Piper) also
+answers three more actions. LangPlayer shows one row per language under
+**Settings → Installed plugins** for the enabled voice add-on, with the
+size in MB, whether it is downloaded, and a Download or Remove button.
+Nothing is downloaded until the user taps Download there: `speak` must
+**never** download a voice on its own. If the language voice is not
+downloaded, `speak` answers an error whose message contains the word
+"download" (for example `"The Spanish voice is not downloaded yet."`), and
+LangPlayer tells the user to download it in Settings → Installed plugins.
+
+`{ "action": "status" }` — list every language voice you offer. This runs
+when Settings opens and after each download/remove, so keep it a quick
+local check with no network:
+
+```json
+{ "ok": true,
+  "languages": [
+    { "code": "en", "name": "English", "sizeBytes": 63201234, "downloaded": true },
+    { "code": "es", "name": "Spanish", "sizeBytes": 61234567, "downloaded": false }
+  ] }
+```
+
+`code` is the base language code `speak` will receive, `name` is shown to
+the user, `sizeBytes` is the download size shown in MB, and `downloaded`
+says whether that voice is ready to speak now. LangPlayer keeps only sane
+rows (plain language codes, capped counts and sizes) and ignores extra
+fields.
+
+`{ "action": "download", "lang": "es" }` — download that one language
+voice (and, on first use, the small program that plays it) from the
+official download links named in your repository, checksum-verified, into
+your own plugin folder. The user asked for this download, so it gets a
+generous **10 minutes**. Answer `{ "ok": true }` when the voice is ready,
+or the error object; LangPlayer refreshes the list either way and shows
+one plain result message.
+
+`{ "action": "remove", "lang": "es" }` — delete that language voice's
+files (2-minute limit), then answer `{ "ok": true }` or the error object.
+Removing a voice that is not downloaded should still answer `ok`.
+
 Right after install or update, LangPlayer also sends `{ "action": "setup" }`
-with the same five-minute budget as source plugins: download or prepare
-whatever your voice needs there, print `{ "ok": true }`, and exit. Setup
-failure is not fatal; your first `speak` should simply retry preparation,
-but remember a `speak` only gets 20 seconds. A voice with nothing to
-prepare may answer setup with the error object.
+with the same five-minute budget as source plugins. Prepare your program
+there if you must, but do **not** download language voices in setup —
+voices download only from the user's own tap above. Print `{ "ok": true }`
+and exit; setup failure is not fatal. A voice with nothing to prepare may
+answer setup with the error object.
 
 Test the contract directly, then package and install it like a source
-plugin (above) and tap a word's speaker button:
+plugin (above), choose Piper voice in Settings → Dictionary →
+Pronunciation, download a language in Settings → Installed plugins, and
+tap a word's speaker button:
 
 ```sh
+echo '{"action":"status"}' | python3 main.py
+echo '{"action":"download","lang":"es"}' | python3 main.py
 echo '{"action":"speak","text":"hola","lang":"es"}' | python3 main.py
+echo '{"action":"remove","lang":"es"}' | python3 main.py
 echo '{"action":"setup"}' | python3 main.py
 ```
 
-A voice plugin only ever receives the word to speak and its language. The
-security rules above apply, with one narrow exception: your setup may
-download the voice files (and the small program that plays them) that your
-voice needs, from the official download links named in your repository,
-checksum-verified, into your own plugin folder — never bundled in
-LangPlayer itself. No daemons (speak and exit — an idle voice must use no
-memory), and no phoning home.
+A voice plugin only ever receives the word to speak and its language (plus
+the language code for download/remove). The security rules above apply,
+with one narrow exception: a user-requested `download` may fetch the voice
+files (and the small program that plays them) from the official download
+links named in your repository, checksum-verified, into your own plugin
+folder — never bundled in LangPlayer itself. No daemons (answer and exit —
+an idle voice must use no memory), and no phoning home.
 
 ## Translate add-ons
 
@@ -635,7 +698,11 @@ stored per add-on on this computer, and never in a backup archive.
 
 Each outside subtitle service is its own add-on (manifest
 `"type": "subtitle-search"`, `"hosts": []`); never combine two
-services into one plugin. Official add-on: OpenSubtitles
+services into one plugin. In Settings → Add-ons it is listed under the
+one user-facing **Subtitle** filter and heading, together with the
+speech add-on (making subtitles from speech) and any other
+subtitle-related add-on type; the internal types stay separate.
+Official add-on: OpenSubtitles
 (`langplayer-plugin-opensubtitles`). Core keeps the stable parts:
 the search dialog, validating and capping results, parsing the
 downloaded subtitle text, and applying it to the player. Manual
@@ -652,6 +719,7 @@ Requests (generic `settings` ride along, see "Add-on settings"):
 { "action": "setup" }
 { "action": "search", "query": "Movie 2020", "language": "en", "settings": { } }
 { "action": "download", "id": "12345", "name": "Movie 2020.srt", "settings": { } }
+{ "action": "test", "settings": { } }
 ```
 
 Search answers:
@@ -672,11 +740,22 @@ characters or text that parses to no cues, and keeps only a plain
 file name. Failures are `{ "ok": false, "error": "...",
 "message": "plain words" }` — say plainly when a daily limit or a
 key is the problem. Search is killed after 45 s, download after
-90 s. The add-on is re-looked-up for every request, so an updated
-add-on is used for the next search without restarting. An API key
-belongs in the add-on's declared settings as a `password` field
-(masked, stored per add-on on this computer, never in backups) —
-never in core.
+90 s. A download answer (or a quota refusal) may also carry
+`"quota": { "remaining": 17, "used": 3, "resetTimeUtc": "..." }`;
+core keeps the last known counter and shows "Downloads left today"
+beside **Test connection** in All settings → Installed plugins, so a
+daily-limit refusal is plain and never looks like broken search. The
+`test` action checks the service without using a download
+and answers `{ "ok": true, "message": "Connected..." }`; it cannot
+refresh the counter when the service only reports it on downloads.
+The add-on is re-looked-up for every request, so an updated
+add-on is used for the next search without restarting. The official
+OpenSubtitles add-on asks the user for no key: its included LangPlayer
+app key is always used, so its daily download limit is shared by
+LangPlayer users, and core deletes any own key stored by an older
+version. Another subtitle service that truly needs a user key declares
+it as a `password` setting (masked, stored per add-on on this
+computer, never in backups) — never in core.
 
 ## Word-game add-ons (Practice games)
 
@@ -846,6 +925,18 @@ background itself a bit opaque liquid glass: a subtle tinted gradient
 and highlight from the theme colours, with no image or wash shapes.
 Still colours only — no layout, shape, or icon change, and the existing icons are only tinted.
 
+Glass is also its own official theme add-on (`org.langplayer.theme.glass`).
+Tokyo Night and Catppuccin no longer carry a Glass variant: if a user's
+active theme is one of those, their stored variant is `glass`, and an
+update removed that variant, LangPlayer moves them to the Glass theme when
+it is installed and switched on, and otherwise resets their variant to the
+theme's first variant. The stored variant is reset either way, so choosing
+Tokyo Night or Catppuccin again later does not migrate a second time. This
+runs whenever the installed set changes (install, update, enable, disable,
+remove), with no restart. Dropdown lists stay near-opaque (at least 96%
+alpha) over a Glass theme, with the selected and hovered rows clearly
+marked, so they stay readable over any background.
+
 Colour tokens (any subset; missing tokens keep the built-in colour for
 that mode): `bg`, `panel`, `panel2`, `raised`, `border`, `cyan`, `green`,
 `accent`, `amber`, `red`, `text`, `muted`, `activeRow`, `overlayText`,
@@ -931,7 +1022,10 @@ offset) on stdout and exits non-zero with a message on stderr on failure.
 Models are chosen and downloaded by the user in the app (tiny/base/small/
 medium) and are never bundled with the plugin or the app. Make
 subtitles UI shows only while the speech add-on is installed and
-enabled. The official
+enabled. In Settings → Add-ons the speech add-on is listed under the
+one user-facing **Subtitle** filter and heading ("Make subtitles from
+speech"), together with subtitle-search add-ons; the internal `speech`
+type and its protocol below are unchanged. The official
 plugin lives in its own repository: `langplayer-plugin-whisper`.
 
 

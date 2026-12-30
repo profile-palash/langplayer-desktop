@@ -68,8 +68,10 @@ void AppSettings::migrate()
         m_settings.remove(QStringLiteral("backup/lastFileId"));
     }
 
-    // Speaking a word uses Qt text-to-speech only. Drop the old speech-source settings
-    // (including any API keys stored for them) so they are ignored and do not linger.
+    // Drop the old speech-source settings (including any API keys stored
+    // for them) so they are ignored and do not linger. The current
+    // computer-voice/Piper choice (#161) lives under dictionary/, not
+    // speech/, so this never touches it.
     m_settings.remove(QStringLiteral("speech"));
 
     // Issues #131/#132: translation and word help are add-on only, and AI
@@ -184,6 +186,20 @@ void AppSettings::setGameFontScale(double v)
 
 bool AppSettings::autoPlayWordAudio() const { return m_settings.value("dictionary/autoPlayAudio", true).toBool(); }
 void AppSettings::setAutoPlayWordAudio(bool v) { store("dictionary/autoPlayAudio", v, &AppSettings::autoPlayWordAudioChanged); }
+
+QString AppSettings::speechProvider() const
+{
+    // Anything unknown (an old or hand-edited value) means the computer voice.
+    return m_settings.value("dictionary/speechProvider", "system").toString() == QStringLiteral("piper")
+               ? QStringLiteral("piper")
+               : QStringLiteral("system");
+}
+void AppSettings::setSpeechProvider(const QString &v)
+{
+    store("dictionary/speechProvider", v == QStringLiteral("piper") ? QStringLiteral("piper")
+                                                                     : QStringLiteral("system"),
+          &AppSettings::speechProviderChanged);
+}
 
 int AppSettings::autoRepeatCount() const
 {
@@ -769,6 +785,7 @@ void AppSettings::importJson(const QJsonObject &object)
     emit subtitleScaleChanged();
     emit gameFontScaleChanged();
     emit autoPlayWordAudioChanged();
+    emit speechProviderChanged();
     emit autoRepeatCountChanged();
     emit offlineDictionaryChanged();
     emit touchpadGesturesChanged();

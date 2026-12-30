@@ -79,10 +79,14 @@ clean icon buttons open the **subtitle menu** and the **translation menu**; each
 its own search box, so a long language list is easy to filter.
 
 **Finding subtitles online** is an add-on: install **OpenSubtitles** in
-Settings → Add-ons → Subtitle search, then use **Find subtitles…** at the
+Settings → Add-ons under **Subtitle** (the same place as making subtitles
+from speech), then use **Find subtitles…** at the
 bottom of the subtitle menu to search by title and language and load a
 result straight into the player. Only the title you search for is sent to
-OpenSubtitles. Without the add-on there is no search entry, and loading a
+OpenSubtitles. No key is asked from you; LangPlayer's included key is
+used, so the daily download limit is shared by LangPlayer users. See
+downloads left and test the connection in All settings → Installed
+plugins. Without the add-on there is no search entry, and loading a
 subtitle file from your computer always works.
 
 When the video pauses, a small note in the video says how to resume — for example
@@ -188,10 +192,15 @@ and a card shows:
 - definitions from a downloaded dictionary pack, or from an online
   dictionary add-on when one is installed;
 - a speaker button that speaks the word (auto-play can be turned off in
-  Settings → Dictionary). The built-in voices on your computer are listed in
-  Settings → Dictionary under **Pronunciation**. More voices can be downloaded in
-  Settings → Add-ons under **Voices**; a downloaded voice installed for your Study
-  language speaks first, and if it cannot speak, a built-in voice is used instead;
+  Settings → Dictionary). In Settings → Dictionary under **Pronunciation**
+  you choose who speaks: **Computer voice** (the built-in voices on your
+  computer, listed there) or **Piper voice**, shown while the Piper add-on
+  is installed and switched on (install it in Settings → Add-ons under
+  **AI**). Download Piper's language voices one by one in Settings →
+  Installed plugins; speaking a word never downloads a voice on its own, so
+  if your Study language is not downloaded yet LangPlayer tells you where
+  to get it. If Piper is removed or switched off, the computer voice
+  speaks and your Piper choice is kept;
 - a button to copy the word.
 
 Press <kbd>Space</kbd>, <kbd>A</kbd>, <kbd>S</kbd> or <kbd>D</kbd> (or resume from the controls) to

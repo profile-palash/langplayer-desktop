@@ -28,6 +28,12 @@ class AppSettings : public QObject
     Q_PROPERTY(double gameFontScale READ gameFontScale WRITE setGameFontScale NOTIFY gameFontScaleChanged)
     // Speak a word with Qt text-to-speech when it is clicked.
     Q_PROPERTY(bool autoPlayWordAudio READ autoPlayWordAudio WRITE setAutoPlayWordAudio NOTIFY autoPlayWordAudioChanged)
+    // Who speaks a word (#161): "system" (the computer voice, Qt
+    // text-to-speech, always available as a choice) or "piper" (the
+    // downloaded Piper voice add-on, only offered while that add-on is
+    // installed and switched on; if it is removed or switched off the
+    // computer voice speaks instead, and this choice is kept).
+    Q_PROPERTY(QString speechProvider READ speechProvider WRITE setSpeechProvider NOTIFY speechProviderChanged)
     // How many times Auto plays each subtitle before continuing: 3, 5, 10, 20, or 0 = keep repeating.
     Q_PROPERTY(int autoRepeatCount READ autoRepeatCount WRITE setAutoRepeatCount NOTIFY autoRepeatCountChanged)
     // Dictionary lookups use downloaded packs only, with no online dictionary, translation or word help.
@@ -81,6 +87,8 @@ public:
     void setGameFontScale(double v);
     bool autoPlayWordAudio() const;
     void setAutoPlayWordAudio(bool v);
+    QString speechProvider() const;
+    void setSpeechProvider(const QString &v);
     int autoRepeatCount() const;
     void setAutoRepeatCount(int v);
     bool offlineDictionary() const;
@@ -147,6 +155,7 @@ signals:
     void subtitleScaleChanged();
     void gameFontScaleChanged();
     void autoPlayWordAudioChanged();
+    void speechProviderChanged();
     void autoRepeatCountChanged();
     void offlineDictionaryChanged();
     void touchpadGesturesChanged();
