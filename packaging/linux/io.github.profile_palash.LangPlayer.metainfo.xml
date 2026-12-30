@@ -65,6 +65,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.14" date="2026-12-30">
+      <description>
+        <p>Theme add-ons with Glass variants, OpenSubtitles and online dictionary as add-ons, bilingual offline dictionary packs, add-on type filter, plugin settings under Installed plugins, and new AI tutor, podcast, source, subtitle and backup add-on kinds.</p>
+      </description>
+    </release>
     <release version="0.1.13" date="2026-12-30">
       <description>
         <p>Translation, Word help, backup and Practice games are now add-ons that show only while installed; Cinema top-bar groups stay readable over bright video, history playback keeps player shortcuts, and swipe or drag left goes to the next subtitle.</p>
