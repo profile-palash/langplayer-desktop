@@ -126,7 +126,8 @@ void themePluginsCheck(QQuickWindow *m_window, const QList<QQmlError> &m_warning
         QFile file(path);
         return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
     };
-    QVERIFY(writeFile(fontDir.filePath(QStringLiteral("outside.ttf")), QByteArray(2048, 'x')));
+    QVERIFY(writeFile(fontDir.filePath(QStringLiteral("outside.ttf")),
+                      QByteArray("\x00\x01\x00\x00", 4) + QByteArray(2044, 'x')));
     const auto themeWithFont = [](const QString &file) {
         return QJsonObject{
             {QStringLiteral("variants"),
@@ -145,7 +146,8 @@ void themePluginsCheck(QQuickWindow *m_window, const QList<QQmlError> &m_warning
     if (QFile::link(fontDir.filePath(QStringLiteral("outside.ttf")), themeDir + QStringLiteral("/fonts/link.ttf")))
         QVERIFY(!Plugins::validatedTheme(themeWithFont(QStringLiteral("fonts/link.ttf")), themeDir)
                      .contains(QStringLiteral("font")));
-    QVERIFY(writeFile(themeDir + QStringLiteral("/fonts/Fixture.ttf"), QByteArray(2048, 'x')));
+    QVERIFY(writeFile(themeDir + QStringLiteral("/fonts/Fixture.ttf"),
+                      QByteArray("\x00\x01\x00\x00", 4) + QByteArray(2044, 'x')));
     QVERIFY(Plugins::validatedTheme(themeWithFont(QStringLiteral("fonts/Fixture.ttf")), themeDir)
                 .contains(QStringLiteral("font")));
 
@@ -173,7 +175,7 @@ void themePluginsCheck(QQuickWindow *m_window, const QList<QQmlError> &m_warning
         if (fonts.hasNext())
             systemFont = fonts.next();
     }
-    QByteArray fontBytes(4096, 'x');
+    QByteArray fontBytes = QByteArray("\x00\x01\x00\x00", 4) + QByteArray(4092, 'x');
     if (!systemFont.isEmpty()) {
         QFile fontFile(systemFont);
         QVERIFY(fontFile.open(QIODevice::ReadOnly));

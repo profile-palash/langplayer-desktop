@@ -634,9 +634,14 @@ QJsonObject Plugins::validatedTheme(const QJsonValue &value, const QString &plug
         const QFileInfo info(QDir(pluginDir).filePath(file));
         const QString root = QDir::fromNativeSeparators(QFileInfo(pluginDir).canonicalFilePath());
         const QString canonical = QDir::fromNativeSeparators(info.canonicalFilePath());
-        // A symlink (or a Windows .lnk shortcut, whose canonical path
-        // stays inside the folder) must never stand in for the font.
-        if (!root.isEmpty() && info.isFile() && !info.isSymLink() && info.size() >= 1024 &&
+        // A symlink (or a Windows .lnk shortcut renamed .ttf, whose
+        // canonical path stays inside the folder) must never stand in
+        // for the font, so the file must also carry a real font header.
+        QFile fontFile(info.absoluteFilePath());
+        const QByteArray magic = fontFile.open(QIODevice::ReadOnly) ? fontFile.read(4) : QByteArray();
+        const bool realFont =
+            magic == QByteArray("\x00\x01\x00\x00", 4) || magic == "OTTO" || magic == "true" || magic == "ttcf";
+        if (!root.isEmpty() && info.isFile() && !info.isSymLink() && realFont && info.size() >= 1024 &&
             info.size() <= 8 * 1024 * 1024 && canonical.startsWith(root + u'/'))
             out.insert(QStringLiteral("font"), QJsonObject{{QStringLiteral("family"), family},
                                                            {QStringLiteral("file"), QDir::cleanPath(file)}});
