@@ -192,7 +192,7 @@ else:
         // no dictionary add-on is asked in offline-only mode (#142).
         bool done = false;
         TranslationService::DictResult result;
-        service.lookup(QStringLiteral("hello"), QStringLiteral("en"), &service,
+        service.lookup(QStringLiteral("hello"), QStringLiteral("en"), QStringLiteral("bn"), &service,
                        [&](const TranslationService::DictResult &r) {
                            done = true;
                            result = r;

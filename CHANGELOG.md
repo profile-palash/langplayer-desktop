@@ -17,6 +17,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
   switching variant, updating, switching off or removing a theme applies
   straight away, with no restart; Default brings back the built-in look.
 
+- Bilingual offline dictionary packs: a pack can give meanings in
+  your own language (for example an English word with Bangla
+  meanings). When your language matches, that pack is used first for
+  hover and click lookups, before a same-language pack.
 - Online dictionary meanings now come from an add-on too: install it
   in Settings → Add-ons → Dictionary. Offline dictionary packs still
   work first and on their own; with no online dictionary add-on, no

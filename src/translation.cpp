@@ -295,7 +295,8 @@ void TranslationService::saveCache()
     file.commit();
 }
 
-void TranslationService::lookup(const QString &input, const QString &lang, QObject *context, LookupCallback callback)
+void TranslationService::lookup(const QString &input, const QString &lang, const QString &nativeLang, QObject *context,
+                                LookupCallback callback)
 {
     const QString word = input.trimmed().toLower();
     if (word.isEmpty()) {
@@ -307,7 +308,7 @@ void TranslationService::lookup(const QString &input, const QString &lang, QObje
     // in core, and no add-on means no online lookup (offline packs and
     // cached/saved data keep working).
     const bool offlineOnly = AppSettings::instance()->offlineDictionary();
-    const auto offline = DictionaryPacks::instance()->lookup(word, lang);
+    const auto offline = DictionaryPacks::instance()->lookup(word, lang, nativeLang);
     if (offline.found()) {
         DictResult result;
         result.phonetic = offline.phonetic;
@@ -411,7 +412,7 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
                 emit changed();
             });
     }
-    m_service->lookup(word, studyLang, this, [this, serial](const TranslationService::DictResult &r) {
+    m_service->lookup(word, studyLang, nativeLang, this, [this, serial](const TranslationService::DictResult &r) {
         if (serial != m_serial)
             return;
         m_phonetic = r.phonetic;

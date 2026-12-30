@@ -901,7 +901,12 @@ A `.lpdpack` file is a zip containing only `pack.json`, `dictionary.db`
 (plus optional `README.md`/`LICENSE*`). Packages containing code or other
 files are rejected. `pack.json` fields: `apiVersion` (1), `id`, `name`,
 `language`, `version`, `author`, `source`, `license`, `attribution`,
-`updateUrl`, `entryCount`. The update URL serves `latest.json`
+`updateUrl`, `entryCount`, and optional `definitionLanguage` for a
+bilingual pack (`language` is the headword/study language,
+`definitionLanguage` the language of the meanings, e.g. `en` headwords
+with `bn` meanings). Lookups prefer an installed pack whose
+`definitionLanguage` matches the user's own language, then a
+same-language pack. The update URL serves `latest.json`
 (`version`, `downloadUrl`, `sha256`); updates are user-initiated and
 checksum-verified, like source plugins.
 

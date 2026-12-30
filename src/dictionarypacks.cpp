@@ -18,6 +18,8 @@
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTimer>
+
+#include <algorithm>
 namespace {
 DictionaryPacks *g = nullptr;
 constexpr qint64 kMax = 256 * 1024 * 1024;
@@ -89,6 +91,7 @@ void DictionaryPacks::refresh()
         p.id = j["id"].toString();
         p.name = j["name"].toString();
         p.language = j["language"].toString().toLower();
+        p.definitionLanguage = j["definitionLanguage"].toString().toLower();
         p.version = j["version"].toString();
         p.author = j["author"].toString();
         p.source = j["source"].toString();
@@ -111,6 +114,7 @@ QVariantList DictionaryPacks::packs() const
         o << QVariantMap{{"id", p.id},
                          {"name", p.name},
                          {"language", p.language},
+                         {"definitionLanguage", p.definitionLanguage},
                          {"version", p.version},
                          {"author", p.author},
                          {"source", p.source},
@@ -121,13 +125,30 @@ QVariantList DictionaryPacks::packs() const
                          {"canUpdate", !p.updateUrl.isEmpty()}};
     return o;
 }
-DictionaryPacks::Result DictionaryPacks::lookup(const QString &word, const QString &lang) const
+DictionaryPacks::Result DictionaryPacks::lookup(const QString &word, const QString &lang,
+                                                const QString &nativeLang) const
 {
     QString base = lang.section('-', 0, 0).section('_', 0, 0).toLower();
+    QString nativeBase = nativeLang.section('-', 0, 0).section('_', 0, 0).toLower();
+    // Bilingual packs first when their definition language is the user's
+    // own language (English word, Bangla meanings), then same-language
+    // packs, then any other installed pack for the study language.
+    QList<Pack> ordered = m_packs;
+    std::stable_sort(ordered.begin(), ordered.end(), [&](const Pack &a, const Pack &b) {
+        auto rank = [&](const Pack &p) {
+            QString def = p.definitionLanguage.section('-', 0, 0);
+            if (!nativeBase.isEmpty() && def == nativeBase)
+                return 0;
+            if (def.isEmpty() || def == base)
+                return 1;
+            return 2;
+        };
+        return rank(a) < rank(b);
+    });
     QString w = word.trimmed().toLower();
     static QRegularExpression punct(QStringLiteral("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$"));
     w.remove(punct);
-    for (auto &p : m_packs) {
+    for (auto &p : ordered) {
         if (!p.enabled || p.language.section('-', 0, 0) != base)
             continue;
         QString conn = "dictpack-" + p.id;
@@ -167,9 +188,9 @@ DictionaryPacks::Result DictionaryPacks::lookup(const QString &word, const QStri
     }
     return {};
 }
-QString DictionaryPacks::meaning(const QString &word, const QString &lang) const
+QString DictionaryPacks::meaning(const QString &word, const QString &lang, const QString &nativeLang) const
 {
-    const auto r = lookup(word, lang);
+    const auto r = lookup(word, lang, nativeLang);
     if (!r.found() || r.entries.first().definitions.isEmpty())
         return {};
     QString out = r.entries.first().definitions.first();

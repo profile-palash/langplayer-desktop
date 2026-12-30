@@ -36,6 +36,8 @@ def main():
     ap.add_argument("--license", default="CC BY-SA 4.0")
     ap.add_argument("--attribution", default="Dictionary data from Wiktionary contributors, via Wiktextract/kaikki.org, licensed CC BY-SA 4.0. https://www.wiktionary.org/")
     ap.add_argument("--update-url", default="")
+    ap.add_argument("--license-file", default="", help="licence text file copied into the pack as LICENSE.txt")
+    ap.add_argument("--definition-language", default="", help="bilingual pack: language of the definitions, e.g. bn for English to Bangla")
     a = ap.parse_args()
     rows = {}
     for line in Path(a.input).read_text(encoding="utf-8").splitlines():
@@ -60,10 +62,12 @@ def main():
         manifest = {"apiVersion":1,"id":a.id,"name":a.name,"language":a.language,"version":a.version,
                     "author":a.author,"source":a.source,"license":a.license,"attribution":a.attribution,
                     "updateUrl":a.update_url,"entryCount":len(rows)}
+        if a.definition_language: manifest["definitionLanguage"] = a.definition_language
         attribution = f"# Attribution\n\n{a.attribution}\n\nSource: {a.source}\nLicence: {a.license}\n"
         with zipfile.ZipFile(a.output, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("pack.json", json.dumps(manifest, indent=2, ensure_ascii=False))
             z.write(db, "dictionary.db"); z.writestr("ATTRIBUTION.md", attribution)
+            if a.license_file: z.write(a.license_file, "LICENSE.txt")
     data = Path(a.output).read_bytes()
     print(f"{a.output}: {len(rows)} words, sha256 {hashlib.sha256(data).hexdigest()}")
     print(json.dumps({"version":a.version,"downloadUrl":"","sha256":hashlib.sha256(data).hexdigest()}))

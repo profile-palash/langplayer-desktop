@@ -14,7 +14,7 @@ class DictionaryPacks : public QObject
 Q_OBJECT QML_NAMED_ELEMENT(DictionaryPacks) QML_SINGLETON Q_PROPERTY(QVariantList packs READ packs NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
         Q_PROPERTY(bool busy READ busy NOTIFY statusChanged) public : struct Pack {
-        QString id, name, language, version, author, source, license, attribution, updateUrl, dir;
+        QString id, name, language, definitionLanguage, version, author, source, license, attribution, updateUrl, dir;
         int entryCount = 0;
         bool enabled = true;
     };
@@ -34,9 +34,9 @@ Q_OBJECT QML_NAMED_ELEMENT(DictionaryPacks) QML_SINGLETON Q_PROPERTY(QVariantLis
     QVariantList packs() const;
     QString status() const { return m_status; }
     bool busy() const { return m_busy; }
-    Result lookup(const QString &word, const QString &lang) const;
+    Result lookup(const QString &word, const QString &lang, const QString &nativeLang = {}) const;
     Q_INVOKABLE void refresh();
-    Q_INVOKABLE QString meaning(const QString &word, const QString &lang) const;
+    Q_INVOKABLE QString meaning(const QString &word, const QString &lang, const QString &nativeLang = {}) const;
     Q_INVOKABLE bool installFromFile(const QUrl &url);
     Q_INVOKABLE void removePack(const QString &id);
     Q_INVOKABLE void setEnabled(const QString &id, bool enabled);

@@ -50,7 +50,8 @@ public:
     // Translates several lines through the add-on, one line at a time (lookahead batches).
     void translateMany(const QStringList &texts, const QString &from, const QString &to, QObject *context,
                        TranslateManyCallback callback);
-    void lookup(const QString &word, const QString &lang, QObject *context, LookupCallback callback);
+    void lookup(const QString &word, const QString &lang, const QString &nativeLang, QObject *context,
+                LookupCallback callback);
     // A translation already made and cached, or empty. Never asks a service:
     // this is what offline dictionary mode may show and save.
     QString cachedTranslation(const QString &text, const QString &from, const QString &to) const;

@@ -232,6 +232,9 @@ Popup {
                 id: body
                 width: scroller.availableWidth > 0 ? scroller.availableWidth
                        : popup.width - popup.leftPadding - popup.rightPadding
+                // Keep the natural height: a stretched body pushes the
+                // entries below the visible card for short entries.
+                height: implicitHeight
                 spacing: 8
 
                 Label {
@@ -264,6 +267,7 @@ Popup {
                         Layout.fillWidth: true
                         spacing: 2
                         Label {
+                            visible: text.length > 0
                             text: entry.modelData.pos
                             color: Theme.green
                             font.italic: true
