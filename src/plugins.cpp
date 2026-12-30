@@ -632,10 +632,12 @@ QJsonObject Plugins::validatedTheme(const QJsonValue &value, const QString &plug
     if (familyPattern.match(family).hasMatch() && safeEntryFile(file) &&
         (suffix == QStringLiteral("ttf") || suffix == QStringLiteral("otf")) && !pluginDir.isEmpty()) {
         const QFileInfo info(QDir(pluginDir).filePath(file));
-        const QString root = QFileInfo(pluginDir).canonicalFilePath();
-        const QString canonical = info.canonicalFilePath();
-        if (!root.isEmpty() && info.isFile() && info.size() >= 1024 && info.size() <= 8 * 1024 * 1024 &&
-            canonical.startsWith(root + u'/'))
+        const QString root = QDir::fromNativeSeparators(QFileInfo(pluginDir).canonicalFilePath());
+        const QString canonical = QDir::fromNativeSeparators(info.canonicalFilePath());
+        // A symlink (or a Windows .lnk shortcut, whose canonical path
+        // stays inside the folder) must never stand in for the font.
+        if (!root.isEmpty() && info.isFile() && !info.isSymLink() && info.size() >= 1024 &&
+            info.size() <= 8 * 1024 * 1024 && canonical.startsWith(root + u'/'))
             out.insert(QStringLiteral("font"), QJsonObject{{QStringLiteral("family"), family},
                                                            {QStringLiteral("file"), QDir::cleanPath(file)}});
     }
