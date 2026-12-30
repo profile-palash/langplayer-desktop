@@ -46,7 +46,7 @@ set(langplayer_qml
   qml/HoverHub.qml
   qml/LearningView.qml
   qml/SignInDialog.qml
-  qml/OpenSubtitlesDialog.qml
+  qml/SubtitleSearchDialog.qml
   qml/AsrDialog.qml
   qml/SettingsDialog.qml
   qml/HistoryDialog.qml
@@ -81,7 +81,7 @@ qt_add_qml_module(langplayer_core
     src/mkvtap.cpp src/mkvtap.h
     src/mpvitem.cpp src/mpvitem.h
     src/mpvnode.cpp src/mpvnode.h
-    src/opensubtitles.cpp src/opensubtitles.h
+    src/subtitlesearch.cpp src/subtitlesearch.h
     src/randomreader.cpp src/randomreader.h
     src/session.cpp src/session.h
     src/streamregistry.cpp src/streamregistry.h

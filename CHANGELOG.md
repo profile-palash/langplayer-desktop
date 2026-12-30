@@ -17,6 +17,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
   switching variant, updating, switching off or removing a theme applies
   straight away, with no restart; Default brings back the built-in look.
 
+### Changed
+
+- OpenSubtitles is now an add-on, not part of the main app: install it
+  in Settings → Add-ons → Subtitle search and "Find subtitles…" appears
+  in the subtitle menu, searching and downloading exactly as before.
+  An OpenSubtitles change can now be fixed by updating the add-on,
+  with no LangPlayer update. Loading a subtitle file from your
+  computer always works, with or without the add-on.
+
 ## [0.1.13] - 2026-12-30
 
 ### Fixed

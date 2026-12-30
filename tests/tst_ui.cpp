@@ -987,7 +987,8 @@ private slots:
         qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
         Plugins *plugins = Plugins::instance();
         plugins->refresh();
-        QVERIFY(!plugins->translationAvailable() && !plugins->contextAvailable() && !plugins->speechAvailable());
+        QVERIFY(!plugins->translationAvailable() && !plugins->contextAvailable() && !plugins->speechAvailable() &&
+                !plugins->subtitleSearchAvailable());
 
         QQuickItem *translateRow = m_window->findChild<QQuickItem *>(QStringLiteral("translateSwitchRow"));
         QObject *settings = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
@@ -1007,6 +1008,16 @@ private slots:
         QVERIFY(!pageIds().contains(QStringLiteral("asr")));
         QVERIFY(!pageIds().contains(QStringLiteral("backup")));
         QVERIFY(!subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
+        // No subtitle-search add-on: no Find subtitles entry, but manual
+        // Load subtitle file (core) always stays (#141).
+        QVERIFY(!subtitleMenu->property("footerLabels")
+                     .toStringList()
+                     .join(u' ')
+                     .contains(QStringLiteral("Find subtitles")));
+        QVERIFY(subtitleMenu->property("footerLabels")
+                    .toStringList()
+                    .join(u' ')
+                    .contains(QStringLiteral("Load subtitle file")));
         QVERIFY(translationMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Load")));
         for (const QVariant &option : translationMenu->property("options").toList())
             QVERIFY(option.toMap().value(QStringLiteral("key")).toString() != QStringLiteral("auto"));
@@ -1037,6 +1048,9 @@ private slots:
         writePlugin(QStringLiteral("test.context"),
                     R"({"id":"test.context","name":"Context","version":"1.0.0","apiVersion":1,)"
                     R"("type":"context","hosts":[],"entry":{"type":"python","file":"main.py"}})");
+        writePlugin(QStringLiteral("test.subsearch"),
+                    R"({"id":"test.subsearch","name":"Sub Search","version":"1.0.0","apiVersion":1,)"
+                    R"("type":"subtitle-search","hosts":[],"entry":{"type":"python","file":"main.py"}})");
         writePlugin(QStringLiteral("test.backup"),
                     R"({"id":"test.backup","name":"Backup","version":"1.0.0","apiVersion":1,)"
                     R"("type":"backup","hosts":[],"entry":{"type":"python","file":"main.py"}})");
@@ -1054,12 +1068,17 @@ private slots:
         plugins->setEnabled(QStringLiteral("test.context"), true);
         plugins->setEnabled(QStringLiteral("whisper"), true);
         plugins->setEnabled(QStringLiteral("test.backup"), true);
+        plugins->setEnabled(QStringLiteral("test.subsearch"), true);
         QTRY_VERIFY(translateRow->property("visible").toBool());
         QVERIFY(pageIds().contains(QStringLiteral("translation")));
         QVERIFY(pageIds().contains(QStringLiteral("context")));
         QVERIFY(pageIds().contains(QStringLiteral("asr")));
         QVERIFY(pageIds().contains(QStringLiteral("backup")));
         QVERIFY(subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
+        QVERIFY(subtitleMenu->property("footerLabels")
+                    .toStringList()
+                    .join(u' ')
+                    .contains(QStringLiteral("Find subtitles")));
         bool hasAuto = false;
         for (const QVariant &option : translationMenu->property("options").toList())
             hasAuto = hasAuto || option.toMap().value(QStringLiteral("key")).toString() == QStringLiteral("auto");
@@ -1076,13 +1095,19 @@ private slots:
         plugins->setEnabled(QStringLiteral("test.context"), false);
         plugins->setEnabled(QStringLiteral("whisper"), false);
         plugins->setEnabled(QStringLiteral("test.backup"), false);
+        plugins->setEnabled(QStringLiteral("test.subsearch"), false);
         QTRY_VERIFY(!translateRow->isVisible());
         QVERIFY(!pageIds().contains(QStringLiteral("translation")));
         QVERIFY(!pageIds().contains(QStringLiteral("context")));
         QVERIFY(!pageIds().contains(QStringLiteral("asr")));
         QVERIFY(!pageIds().contains(QStringLiteral("backup")));
         QVERIFY(!contextSection->property("visible").toBool());
+        QVERIFY(!subtitleMenu->property("footerLabels")
+                     .toStringList()
+                     .join(u' ')
+                     .contains(QStringLiteral("Find subtitles")));
 
+        plugins->removePlugin(QStringLiteral("test.subsearch"));
         plugins->removePlugin(QStringLiteral("test.translate"));
         plugins->removePlugin(QStringLiteral("test.context"));
         plugins->removePlugin(QStringLiteral("whisper"));

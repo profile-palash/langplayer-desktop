@@ -9,7 +9,7 @@ Dialog {
     id: dialog
 
     property Session session
-    readonly property OpenSubtitlesClient client: session ? session.openSubtitles : null
+    readonly property SubtitleSearchClient client: session ? session.subtitleSearch : null
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -18,7 +18,7 @@ Dialog {
     modal: true
     Overlay.modal: ModalDim {}
     focus: true
-    title: qsTr("OpenSubtitles")
+    title: dialog.client && dialog.client.providerName.length > 0 ? dialog.client.providerName : qsTr("Find subtitles")
     standardButtons: Dialog.Cancel
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
@@ -60,7 +60,7 @@ Dialog {
     function pick(row) {
         if (!dialog.client || dialog.client.downloading)
             return
-        dialog.client.download(row.fileId, row.name)
+        dialog.client.download(row.id, row.name)
     }
 
     contentItem: ColumnLayout {

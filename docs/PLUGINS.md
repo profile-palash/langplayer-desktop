@@ -2,13 +2,16 @@
 
 A source plugin teaches LangPlayer to open links from one website, a voice
 plugin speaks words in one or more languages, a translate plugin
-translates a word or a subtitle line, a backup plugin stores
-backups (Local, Google, or another cloud), and a theme plugin changes
-colours and font only, with no code at all. LangPlayer core stays stable; when a
-site, a voice, or a translation provider changes, only its plugin needs an
-update — users install/update the plugin without waiting for a LangPlayer
-release. This guide covers source plugins first, then voice and translate
-add-ons, dictionary packs and the speech add-on below.
+translates a word or a subtitle line, a subtitle-search plugin finds
+subtitles on one outside service (OpenSubtitles first), a backup plugin
+stores backups (Local, Google, or another cloud), and a theme plugin
+changes colours and font only, with no code at all. Each service is its
+own plugin — never combine two services into one. LangPlayer core stays
+stable; when a site, a voice, or a translation provider changes, only
+its plugin needs an update — users install/update the plugin without
+waiting for a LangPlayer release. This guide covers source plugins
+first, then voice and translate add-ons, dictionary packs and the
+speech add-on below.
 
 That is the architecture rule for all of LangPlayer (issue #96, and
 [ARCHITECTURE.md](ARCHITECTURE.md#stable-core-in-main-fast-changing-in-add-ons)):
@@ -627,6 +630,53 @@ force-refreshed token. Only ever delete your own
 `langplayer-backup-<stamp>.tar` backups, and only after the new
 backup is safely stored and listed. Password settings are masked,
 stored per add-on on this computer, and never in a backup archive.
+
+## Subtitle search add-ons
+
+Each outside subtitle service is its own add-on (manifest
+`"type": "subtitle-search"`, `"hosts": []`); never combine two
+services into one plugin. Official add-on: OpenSubtitles
+(`langplayer-plugin-opensubtitles`). Core keeps the stable parts:
+the search dialog, validating and capping results, parsing the
+downloaded subtitle text, and applying it to the player. Manual
+subtitle file load is core and always works with no add-on. The
+"Find subtitles…" entry in the subtitle menu shows only while a
+subtitle-search add-on is installed and enabled; removing or
+disabling it hides the entry and closes the dialog without
+restarting. If several are installed, core uses the first enabled
+one and titles the dialog with its name.
+
+Requests (generic `settings` ride along, see "Add-on settings"):
+
+```json
+{ "action": "setup" }
+{ "action": "search", "query": "Movie 2020", "language": "en", "settings": { } }
+{ "action": "download", "id": "12345", "name": "Movie 2020.srt", "settings": { } }
+```
+
+Search answers:
+
+```json
+{ "ok": true, "results": [
+  { "id": "12345", "name": "Movie 2020.srt", "language": "en",
+    "downloads": 1234, "trusted": true, "hearingImpaired": false,
+    "hd": true } ] }
+```
+
+`id` is opaque to core — return whatever your service needs to find
+the file again (at most 200 characters). Core shows at most 100
+results, drops rows without an id or name, and caps every field.
+Download answers `{ "ok": true, "name": "Movie 2020.srt",
+"text": "<subtitle file text>" }`; core refuses text over 4M
+characters or text that parses to no cues, and keeps only a plain
+file name. Failures are `{ "ok": false, "error": "...",
+"message": "plain words" }` — say plainly when a daily limit or a
+key is the problem. Search is killed after 45 s, download after
+90 s. The add-on is re-looked-up for every request, so an updated
+add-on is used for the next search without restarting. An API key
+belongs in the add-on's declared settings as a `password` field
+(masked, stored per add-on on this computer, never in backups) —
+never in core.
 
 ## Word-game add-ons (Practice games)
 

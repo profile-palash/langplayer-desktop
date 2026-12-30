@@ -27,7 +27,7 @@ ApplicationWindow {
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     readonly property bool playerKeys: appSession.hasMedia && !typing && !settingsDialog.opened
                                        && !historyDialog.opened
-                                       && !openSubtitlesDialog.opened && !asrDialog.opened
+                                       && !subtitleSearchDialog.opened && !asrDialog.opened
                                        && !signInDialog.opened && !learningOpen
     property bool subtitlesVisible: true
     property bool learningOpen: false
@@ -140,7 +140,7 @@ ApplicationWindow {
     function dismissStudyPopups() {
         dictionary.close()
         shortcuts.close()
-        openSubtitlesDialog.close()
+        subtitleSearchDialog.close()
     }
 
     // Logo and Ctrl+W always land on the file-input home view.
@@ -247,7 +247,7 @@ ApplicationWindow {
         onToggleFullscreenRequested: window.toggleFullscreen()
         onLoadSubtitleRequested: subtitleDialog.open()
         onLoadTranslationRequested: translationDialog.open()
-        onOpenSubtitlesRequested: openSubtitlesDialog.open()
+        onSubtitleSearchRequested: if (Plugins.subtitleSearchAvailable) subtitleSearchDialog.open()
         onGenerateSubtitlesRequested: if (Plugins.speechAvailable) asrDialog.open()
     }
 
@@ -343,8 +343,8 @@ ApplicationWindow {
         onAccepted: appSession.loadTranslationFile(selectedFile)
     }
 
-    OpenSubtitlesDialog {
-        id: openSubtitlesDialog
+    SubtitleSearchDialog {
+        id: subtitleSearchDialog
         session: appSession
     }
 
@@ -360,6 +360,8 @@ ApplicationWindow {
         function onChanged() {
             if (!Plugins.speechAvailable && asrDialog.opened)
                 asrDialog.close()
+            if (!Plugins.subtitleSearchAvailable && subtitleSearchDialog.opened)
+                subtitleSearchDialog.close()
         }
     }
 
@@ -461,7 +463,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         enabled: window.fullscreen && !dictionary.opened && !settingsDialog.opened && !historyDialog.opened && !shortcuts.opened
-                 && !openSubtitlesDialog.opened && !asrDialog.opened && !signInDialog.opened
+                 && !subtitleSearchDialog.opened && !asrDialog.opened && !signInDialog.opened
                  && !window.learningOpen
         onActivated: window.showNormal()
     }

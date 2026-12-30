@@ -88,6 +88,7 @@ class Plugins : public QObject
     // mode, colors, fontFamily}, or an empty map for the Default look
     // (no theme chosen, or the chosen one removed/switched off).
     Q_PROPERTY(QVariantMap activeTheme READ activeTheme NOTIFY changed)
+    Q_PROPERTY(bool subtitleSearchAvailable READ subtitleSearchAvailable NOTIFY changed)
 
 public:
     // A resolve may spend ~80 s across the plugin's own attempts, plus a
@@ -109,6 +110,10 @@ public:
     // One word-game round from read-only saved words; a hang is a plain
     // failure and Practice keeps Word List/Stats.
     static constexpr int kGameTimeoutMs = 15000;
+    // One subtitle search / download through a subtitle-search add-on
+    // (#141); a hang is a plain failure, playback is unaffected.
+    static constexpr int kSubtitleSearchTimeoutMs = 45000;
+    static constexpr int kSubtitleDownloadTimeoutMs = 90000;
 
     struct Plugin {
         QString id;
@@ -165,7 +170,7 @@ public:
     bool gameAvailable() const;
     bool themeAvailable() const;
     QVariantMap activeTheme() const;
-
+    bool subtitleSearchAvailable() const;
     // Enabled plugin claiming this URL's host, if any.
     const Plugin *match(const QUrl &url) const;
     // Ask a plugin to resolve a link. Callback gets the contract JSON, or an error.
@@ -220,6 +225,16 @@ public:
     // one fails plainly. Settings ride along generically.
     void runGame(const Plugin &plugin, const QJsonObject &request,
                  std::function<void(const QJsonObject &, const QString &)> done);
+    // Enabled subtitle-search add-ons, in install order (#141). Each
+    // subtitle service is its own add-on; core uses the first enabled
+    // one and names it in the dialog, never a hardcoded service.
+    QList<Plugin> subtitleSearchPlugins() const;
+    const Plugin *subtitleSearchPlugin(const QString &id) const;
+    // Run one subtitle-search contract request. Re-looked up by id, so
+    // an updated add-on is used without restarting and a
+    // removed/disabled one fails plainly. Settings ride along.
+    void runSubtitleSearch(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
+                           std::function<void(const QJsonObject &, const QString &)> done);
     void explain(const Plugin &plugin, const QJsonObject &request,
                  std::function<void(const QString &, const QString &)> done);
     // Does a voice plugin's "languages" cover lang? Base codes are compared,
