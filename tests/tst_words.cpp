@@ -1027,7 +1027,10 @@ else:
     // A downloaded voice for the language speaks first; when it fails, the
     // built-in system voice is the fallback and only a plain error (never
     // the plugin's own words) can reach the user.
-    void voicePluginSpeaksFirstAndFallsBack()
+    // Issue #161: Computer voice (the default) never calls the voice
+    // add-on; Downloaded voice chosen calls it, and its failure is a plain error
+    // pointing at Installed plugins, never the add-on's own words.
+    void voiceProviderChoice()
     {
         if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty() &&
             QStandardPaths::findExecutable(QStringLiteral("python")).isEmpty())
@@ -1063,6 +1066,12 @@ else:
             QVERIFY(!voice.toMap().value(QStringLiteral("name")).toString().isEmpty());
             QVERIFY(!voice.toMap().value(QStringLiteral("locale")).toString().isEmpty());
         }
+        AppSettings::instance()->setSpeechProvider(QStringLiteral("system"));
+        lookup.speakWord(QStringLiteral("hola"), QStringLiteral("es-MX"));
+        QTest::qWait(400);
+        QVERIFY(!QFileInfo::exists(pluginDir + QStringLiteral("/request.json")));
+
+        AppSettings::instance()->setSpeechProvider(QStringLiteral("voice"));
         lookup.speakWord(QStringLiteral("hola"), QStringLiteral("es-MX"));
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pluginDir + QStringLiteral("/request.json")), 10000);
         QTest::qWait(300);
@@ -1079,12 +1088,12 @@ else:
                       "print(json.dumps({'error':'speak','message':'secret-tool exploded'}))\n"));
         lookup.speakWord(QStringLiteral("gracias"), QStringLiteral("es"));
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pluginDir + QStringLiteral("/failed.txt")), 10000);
-        QTest::qWait(500);
-        // Fallback spoke (no error) or both failed (plain error only).
+        QTRY_VERIFY(lookup.speechError().contains(QStringLiteral("Installed plugins")));
+        // The add-on's own words never reach the user.
         QVERIFY(!lookup.speechError().contains(QStringLiteral("secret-tool")));
-        QVERIFY(lookup.speechError().isEmpty() ||
-                lookup.speechError().startsWith(QStringLiteral("Could not speak this word.")));
+        AppSettings::instance()->setSpeechProvider(QStringLiteral("system"));
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
     }
 
     void vacuumBackupReplaces()

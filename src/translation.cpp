@@ -536,21 +536,40 @@ void WordLookup::speak()
     const int serial = ++m_speechSerial;
     setSpeechError({});
 
-    // A downloaded voice for this language speaks first. It runs as a
-    // separate program and answers in its own time, so the word, language
-    // and serial are captured: a late failure for an old word must not
-    // speak over, or report an error for, the word now on screen.
+    // Who speaks is the user's choice in Settings → Dictionary →
+    // Pronunciation (#161). Computer voice means Qt text-to-speech
+    // only: the voice add-on is never called, even when installed.
+    // Voice means the voice add-on speaks; if it was removed or
+    // switched off, the computer voice speaks instead and the choice
+    // is kept for when it returns.
     Plugins *plugins = Plugins::instance();
-    if (const Plugins::Plugin *voice = plugins->voicePluginFor(speechLangBase(lang))) {
-        const Plugins::Plugin plugin = *voice;
-        plugins->speak(plugin, word, lang, [this, serial, word, lang](bool spoken, const QString &) {
-            if (serial != m_speechSerial || spoken)
-                return;
-            if (!speakWithTts(word, lang))
-                setSpeechError(tr("Could not speak this word. No voice is available for this language "
-                                  "on this computer."));
-        });
-        return;
+    if (AppSettings::instance()->speechProvider() == QStringLiteral("voice")) {
+        const Plugins::Plugin *voice = plugins->voicePluginFor(speechLangBase(lang));
+        if (!voice)
+            voice = plugins->voicePlugin();
+        if (voice) {
+            // The add-on runs as a separate program and answers in its
+            // own time, so the word and serial are captured: a late
+            // failure for an old word must not report an error for the
+            // word now on screen. A failure here is reported, not
+            // silently covered by the computer voice: the usual cause
+            // is that this language voice is not downloaded yet, and
+            // speaking must never download it on its own.
+            const Plugins::Plugin plugin = *voice;
+            plugins->speak(plugin, word, lang, [this, serial](bool spoken, const QString &message) {
+                if (serial != m_speechSerial || spoken)
+                    return;
+                if (message.contains(QStringLiteral("download"), Qt::CaseInsensitive))
+                    setSpeechError(tr("This downloaded voice is not downloaded yet. Download it in "
+                                      "Settings → Installed plugins, then try again."));
+                else
+                    setSpeechError(tr("The downloaded voice could not speak this word. Check the "
+                                      "downloaded voices in Settings → Installed plugins."));
+            });
+            return;
+        }
+        // Downloaded voice chosen but no voice add-on installed and switched on:
+        // fall through to the computer voice.
     }
     if (!speakWithTts(word, lang))
         setSpeechError(tr("Could not speak this word. No voice is available for this language "
@@ -560,7 +579,9 @@ void WordLookup::speak()
 bool WordLookup::speakWithTts(const QString &word, const QString &lang)
 {
     QTextToSpeech *tts = systemTts();
-    if (!tts)
+    // An engine that failed to load (state Error) would accept say()
+    // and stay silent; report no voice instead.
+    if (!tts || tts->state() == QTextToSpeech::Error)
         return false;
     const QLocale locale(speechLangBase(lang));
     const QList<QVoice> voices = tts->availableVoices();

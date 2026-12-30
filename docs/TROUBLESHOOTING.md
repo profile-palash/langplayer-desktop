@@ -26,6 +26,9 @@ Run LangPlayer from a terminal to see the error.
   them for Debian and Ubuntu.
 - `libmpv.so.2: cannot open shared object file`: install mpv's library (`mpv`, `libmpv2`,
   `mpv-libs`, depending on the distribution).
+- The `.deb` will not install on Ubuntu 24.04, saying a Qt package needs a newer version:
+  that is expected — Ubuntu 24.04's Qt is too old for the .deb. Download the AppImage
+  instead and run that; the .deb is for Debian 13 and other systems with Qt 6.8 or newer.
 
 ## There are no subtitles
 

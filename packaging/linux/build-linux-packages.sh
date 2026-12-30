@@ -53,18 +53,26 @@ fi
 for format in $formats; do case "$format" in
 deb)
   cp -a "$stage" "$tmp/deb"; mkdir -p "$tmp/deb/DEBIAN"; chmod 755 "$tmp/deb/DEBIAN"
+  # Every Qt library and QML module the app links or imports, each
+  # versioned >= 6.8 (#160): without the version, apt happily installs
+  # this .deb on Ubuntu 24.04 (Qt 6.4) and the app then fails to start.
+  # Debian 13 ships a new enough Qt; Ubuntu 24.04 users take the
+  # AppImage instead (README says so in plain words).
   cat > "$tmp/deb/DEBIAN/control" <<EOF
 Package: langplayer
 Version: $version
 Section: video
 Priority: optional
 Architecture: amd64
-Depends: libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6widgets6t64 | libqt6widgets6, libqt6network6t64 | libqt6network6, libqt6qml6, libqt6quick6, libqt6sql6, libqt6sql6-sqlite, libqt6texttospeech6, libqt6multimedia6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-dialogs, qml6-module-qtquick-shapes, qml6-module-qtqml-workerscript, libmpv2 | libmpv1, libsqlite3-0, libc6, libstdc++6
+Depends: libqt6core6t64 (>= 6.8) | libqt6core6 (>= 6.8), libqt6gui6t64 (>= 6.8) | libqt6gui6 (>= 6.8), libqt6widgets6t64 (>= 6.8) | libqt6widgets6 (>= 6.8), libqt6network6t64 (>= 6.8) | libqt6network6 (>= 6.8), libqt6opengl6t64 (>= 6.8) | libqt6opengl6 (>= 6.8), libqt6concurrent6t64 (>= 6.8) | libqt6concurrent6 (>= 6.8), libqt6qml6 (>= 6.8), libqt6quick6 (>= 6.8), libqt6quickcontrols2-6 (>= 6.8), libqt6sql6t64 (>= 6.8) | libqt6sql6 (>= 6.8), libqt6sql6-sqlite (>= 6.8), libqt6texttospeech6 (>= 6.8), libqt6multimedia6 (>= 6.8), qml6-module-qtqml (>= 6.8), qml6-module-qtquick (>= 6.8), qml6-module-qtquick-controls (>= 6.8), qml6-module-qtquick-templates (>= 6.8), qml6-module-qtquick-layouts (>= 6.8), qml6-module-qtquick-window (>= 6.8), qml6-module-qtquick-dialogs (>= 6.8), qml6-module-qtquick-shapes (>= 6.8), qml6-module-qtqml-workerscript (>= 6.8), libmpv2 | libmpv1, libsqlite3-0, libc6, libstdc++6
 Maintainer: Palash <https://langplayer.palashh.com.bd/>
 Homepage: https://langplayer.palashh.com.bd/
 Description: Learn languages with movies
  Watch films and series with two subtitle languages, click any word for its
  meaning and pronunciation, save words and practise them with games.
+ .
+ This package needs Qt 6.8 or newer, as in Debian 13. On Ubuntu 24.04,
+ use the AppImage instead.
 EOF
   dpkg-deb --root-owner-group --build "$tmp/deb" "$dist/langplayer_${version}_amd64.deb"
   # No `| grep -q` here or below: grep exits on first match, the listing

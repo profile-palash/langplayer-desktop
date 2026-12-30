@@ -39,10 +39,10 @@
   saved them (Today, Week, Month, All).
 - **Works offline if you want.** Download dictionary packs in Settings → Add-ons, then turn on
   **Use offline dictionary only** so word lookups never ask an online service.
-- **Hear every word.** The speaker button uses the built-in voices on your computer
-  (listed in Settings → Dictionary). More voices can be downloaded in Settings → Add-ons
-  under **Voices**; an installed voice for your study language speaks first, with a
-  built-in voice as fallback.
+- **Hear every word.** Choose who speaks a word in Settings → Dictionary →
+  Pronunciation: the built-in computer voice, or the Piper voice add-on
+  (Settings → Add-ons under **AI**) with language voices you download one
+  by one in Settings → Installed plugins.
 - **Themes, if you want them.** Install a theme add-on (Settings → Add-ons → Themes,
   for example Tokyo Night or Catppuccin) and pick it in Settings → Look. A theme changes
   colours and font only — buttons, icons and layout stay the same, and a theme cannot
@@ -71,7 +71,8 @@ Download the latest build from the [releases page](https://github.com/profile-pa
 | Windows 10 and 11 (64-bit) | `LangPlayer-<version>-windows-x64-setup.exe` | Run the installer; Start Menu shortcut is created. Portable zip also available. |
 | macOS 14.4 or newer | `LangPlayer-<version>-macos-universal.dmg` (Apple silicon and Intel) | Not notarised yet: right-click the app and choose **Open** the first time. |
 | Linux | `LangPlayer-<version>-x86_64.AppImage` | `chmod +x` it and run it. |
-| Debian / Ubuntu | `langplayer_<version>_amd64.deb` | Install with your software centre or `sudo apt install ./langplayer_*.deb`. |
+| Debian 13 | `langplayer_<version>_amd64.deb` | Install with your software centre or `sudo apt install ./langplayer_*.deb`. The .deb needs Qt 6.8 or newer, which Debian 13 has. |
+| Ubuntu 24.04 | `LangPlayer-<version>-x86_64.AppImage` | Use the AppImage, not the .deb: Ubuntu 24.04's Qt is too old for the .deb, so it will not install there. `chmod +x` the AppImage and run it. |
 | Fedora | `langplayer-<version>-1.x86_64.rpm` | `sudo dnf install ./langplayer-*.rpm`. |
 | Arch Linux | [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) | `makepkg -si` in that folder. |
 

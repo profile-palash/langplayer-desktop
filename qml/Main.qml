@@ -194,9 +194,9 @@ ApplicationWindow {
         onShortcutsRequested: shortcuts.open()
     }
 
-    // Glass main background (#150): the background itself is a bit
-    // opaque liquid-glass surface. Subtle gradient and top highlight
-    // only -- no image and no wash shapes behind the panels.
+    // Glass main background: the background itself is a bit opaque
+    // liquid-glass surface inside the app. Subtle gradient and top
+    // highlight only -- no image and no wash shapes behind the panels.
     Item {
         anchors.fill: parent
         visible: Theme.glassVariant

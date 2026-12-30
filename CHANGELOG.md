@@ -5,6 +5,56 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Choose who speaks a word in Settings → Dictionary → Pronunciation:
+  Computer voice (always there) or Piper voice (shown while the Piper
+  add-on is installed and switched on). Download or remove Piper's
+  language voices one by one in Settings → Installed plugins, where each
+  language shows its size and whether it is downloaded. Speaking a word
+  never downloads a voice on its own: if that language is not downloaded
+  yet, LangPlayer says so and points to Installed plugins. If Piper is
+  removed or switched off, the computer voice speaks and your Piper
+  choice is kept.
+- Add-ons are simpler to browse, with fewer, plainer groups in
+  Settings → Add-ons. Everything subtitle-related sits under one
+  **Subtitle** filter and heading — making subtitles from speech
+  (Whisper), finding subtitles online (OpenSubtitles and the like), and
+  any other subtitle add-on. Context AI, the AI Tutor and the Piper
+  voice sit together under **AI**. The online dictionary add-on and the
+  offline dictionary packs sit together under **Dictionary**. Podcasts
+  sit under **Video sources**. The separate Speech, Subtitle search,
+  Context AI, AI Tutor, Voices, Podcasts and offline-dictionary groups
+  are gone; the add-ons themselves work exactly as before.
+
+- Glass is a separate data-only theme add-on with a bit opaque
+  liquid-glass main background inside the app. Panels, settings and
+  dropdown lists stay clearly readable, and video and fullscreen are
+  unchanged.
+- OpenSubtitles settings (All settings → Installed plugins) now show
+  **Downloads left today** beside a **Test connection** button. The
+  counter updates after each subtitle download; if the daily limit is
+  reached, LangPlayer says so plainly with the reset time instead of
+  looking like search is broken. No OpenSubtitles key is asked from
+  you: LangPlayer's included key is always used, so that daily limit
+  is shared by LangPlayer users, and any key saved by an older version
+  is removed and ignored.
+
+### Fixed
+
+- Settings → Look could show Default in the theme picker while a theme
+  add-on (such as Tokyo Glass) was actually active. The picker now always
+  shows the theme that is really in use.
+- The Linux .deb now says it needs Qt 6.8 or newer, so it installs on
+  Debian 13 and refuses cleanly on Ubuntu 24.04, whose Qt is too old,
+  instead of installing an app that cannot start. On Ubuntu 24.04, use
+  the AppImage.
+- Glass is now its own theme add-on. If you were using the Glass variant
+  of Tokyo Night or Catppuccin and an update removed that variant,
+  LangPlayer moves you to the Glass theme when it is installed and
+  switched on, or to that theme's first variant otherwise. Dropdown
+  lists also stay clearly readable over Glass.
+
 ## [0.1.14] - 2026-12-30
 
 ### Added

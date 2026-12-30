@@ -15,6 +15,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -251,6 +252,14 @@ void themePluginsCheck(QQuickWindow *m_window, const QList<QQmlError> &m_warning
     QTRY_VERIFY(picker->property("visible").toBool());
 
     settings->setActiveThemeId(QStringLiteral("test.theme"));
+    // Issue #159: the picker must show the active theme, not Default —
+    // including after the plugin list (and so the picker's model) is
+    // replaced by a refresh, which resets ComboBox currentIndex.
+    QTRY_COMPARE(picker->property("currentIndex").toInt(), 1);
+    QTRY_COMPARE(picker->property("displayText").toString(), QStringLiteral("Test Theme"));
+    plugins->refresh();
+    QTRY_COMPARE(picker->property("currentIndex").toInt(), 1);
+    QTRY_COMPARE(picker->property("displayText").toString(), QStringLiteral("Test Theme"));
     QCOMPARE(plugins->activeTheme().value(QStringLiteral("variantId")).toString(), QStringLiteral("night"));
     QCOMPARE(plugins->activeTheme().value(QStringLiteral("mode")).toString(), QStringLiteral("dark"));
     QTRY_COMPARE(m_window->property("color").value<QColor>(), QColor(QStringLiteral("#1a1b26")));
@@ -260,10 +269,28 @@ void themePluginsCheck(QQuickWindow *m_window, const QList<QQmlError> &m_warning
         QCOMPARE(QGuiApplication::font().family(), family);
     }
 
-    // Variant switch applies at once and decides light/dark.
+    // Variant switch applies at once and decides light/dark. The
+    // variant picker shows the chosen variant across a refresh too.
     plugins->setPluginSetting(QStringLiteral("test.theme"), QStringLiteral("variant"), QStringLiteral("light"));
     QCOMPARE(plugins->activeTheme().value(QStringLiteral("mode")).toString(), QStringLiteral("light"));
     QTRY_COMPARE(m_window->property("color").value<QColor>(), QColor(QStringLiteral("#e1e2e7")));
+    const std::function<QQuickItem *(QQuickItem *)> findVariantPicker =
+        [&findVariantPicker](QQuickItem *root) -> QQuickItem * {
+        if (!root)
+            return nullptr;
+        if (root->objectName() == QStringLiteral("themeVariantPicker"))
+            return root;
+        for (QQuickItem *child : root->childItems())
+            if (QQuickItem *found = findVariantPicker(child))
+                return found;
+        return nullptr;
+    };
+    QQuickItem *variantPicker = nullptr;
+    QTRY_VERIFY((variantPicker = findVariantPicker(m_window->contentItem())) != nullptr);
+    QTRY_COMPARE(variantPicker->property("currentIndex").toInt(), 1);
+    plugins->refresh();
+    QTRY_COMPARE(variantPicker->property("currentIndex").toInt(), 1);
+    QTRY_COMPARE(picker->property("displayText").toString(), QStringLiteral("Test Theme"));
 
     // An updated theme (new colours on disk + refresh) applies too.
     plugins->setPluginSetting(QStringLiteral("test.theme"), QStringLiteral("variant"), QStringLiteral("night"));
@@ -1119,6 +1146,560 @@ private slots:
     }
 
     void themePlugins() { themePluginsCheck(m_window, m_warnings); }
+
+    // Issue #165: only a sane remaining-downloads counter is kept for
+    // Settings; a missing or hostile quota object shows nothing.
+    void subtitleQuotaValidation()
+    {
+        const QVariantMap quota = Plugins::validatedSubtitleQuota(
+            QJsonDocument::fromJson(
+                R"JSON({"quota":{"remaining":17,"used":3,"resetTimeUtc":"2026-12-31T23:59:59.999Z"}})JSON")
+                .object(),
+            QStringLiteral("org.langplayer.subtitles.opensubtitles"));
+        QCOMPARE(quota.value(QStringLiteral("remaining")).toLongLong(), 17LL);
+        QCOMPARE(quota.value(QStringLiteral("used")).toLongLong(), 3LL);
+        QVERIFY(quota.value(QStringLiteral("known")).toBool());
+        QVERIFY(Plugins::validatedSubtitleQuota(QJsonObject{}, QStringLiteral("x")).isEmpty());
+        const QVariantMap clamped = Plugins::validatedSubtitleQuota(
+            QJsonDocument::fromJson(R"JSON({"quota":{"remaining":-5,"used":99999999}})JSON").object(),
+            QStringLiteral("x"));
+        QCOMPARE(clamped.value(QStringLiteral("remaining")).toLongLong(), 0LL);
+        QCOMPARE(clamped.value(QStringLiteral("used")).toLongLong(), 1000000LL);
+    }
+
+    // OpenSubtitles asks for no key: an own key stored by an older
+    // version is deleted on refresh and never sent again, while the
+    // add-on itself stays installed with no settings fields (its
+    // downloads-left counter and Test connection live in Installed
+    // plugins without a key field).
+    void openSubtitlesStoredKeyRemoved()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const QString id = QStringLiteral("org.langplayer.subtitles.opensubtitles");
+        const QString pluginDir = dir.filePath(id);
+        QVERIFY(QDir().mkpath(pluginDir));
+        QFile entry(pluginDir + QStringLiteral("/main.py"));
+        QVERIFY(entry.open(QIODevice::WriteOnly));
+        entry.write("print('{\"ok\": true}')\n");
+        entry.close();
+        QFile manifest(pluginDir + QStringLiteral("/plugin.json"));
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        const QJsonObject manifestObject{
+            {QStringLiteral("id"), id},
+            {QStringLiteral("name"), QStringLiteral("OpenSubtitles")},
+            {QStringLiteral("version"), QStringLiteral("1.1.0")},
+            {QStringLiteral("apiVersion"), 1},
+            {QStringLiteral("type"), QStringLiteral("subtitle-search")},
+            {QStringLiteral("hosts"), QJsonArray{}},
+            {QStringLiteral("permissions"), QJsonArray{QStringLiteral("network")}},
+            {QStringLiteral("settings"), QJsonArray{}},
+            {QStringLiteral("entry"), QJsonObject{{QStringLiteral("type"), QStringLiteral("python")},
+                                                  {QStringLiteral("file"), QStringLiteral("main.py")}}}};
+        const QByteArray json = QJsonDocument(manifestObject).toJson();
+        QCOMPARE(manifest.write(json), json.size());
+        manifest.close();
+
+        QSettings stored;
+        stored.setValue(QStringLiteral("pluginSettings/%1/apiKey").arg(id), QStringLiteral("old-own-key"));
+        stored.sync();
+        Plugins *plugins = Plugins::instance();
+        plugins->refresh();
+        QVERIFY(!QSettings().contains(QStringLiteral("pluginSettings/%1/apiKey").arg(id)));
+        bool found = false;
+        for (const QVariant &item : plugins->plugins()) {
+            const QVariantMap plugin = item.toMap();
+            if (plugin.value(QStringLiteral("id")).toString() != id)
+                continue;
+            found = true;
+            QVERIFY(plugin.value(QStringLiteral("settings")).toList().isEmpty());
+            QVERIFY(!plugin.value(QStringLiteral("settingValues")).toMap().contains(QStringLiteral("apiKey")));
+        }
+        QVERIFY(found);
+        plugins->removePlugin(id);
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
+    }
+
+    // Issue #162: Tokyo Night / Catppuccin lost their Glass variant;
+    // Glass is its own theme. A stored variant=glass on one of those
+    // themes moves to the Glass theme when it is installed and enabled,
+    // otherwise resets to the first variant of the theme. Dropdown popups
+    // stay near-opaque over Glass.
+    void glassVariantMigration()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins *plugins = Plugins::instance();
+        AppSettings *settings = AppSettings::instance();
+        const auto writeTheme = [&](const QString &id, const QString &name, const QByteArray &variants,
+                                    const QByteArray &options, const QString &fallback) {
+            const QString themeDir = dir.filePath(id);
+            QVERIFY(QDir().mkpath(themeDir));
+            QFile manifest(themeDir + QStringLiteral("/plugin.json"));
+            QVERIFY(manifest.open(QIODevice::WriteOnly));
+            const QJsonObject manifestObject{
+                {QStringLiteral("id"), id},
+                {QStringLiteral("name"), name},
+                {QStringLiteral("version"), QStringLiteral("2.0.0")},
+                {QStringLiteral("apiVersion"), 1},
+                {QStringLiteral("type"), QStringLiteral("theme")},
+                {QStringLiteral("hosts"), QJsonArray{}},
+                {QStringLiteral("permissions"), QJsonArray{}},
+                {QStringLiteral("settings"),
+                 QJsonArray{QJsonObject{{QStringLiteral("key"), QStringLiteral("variant")},
+                                        {QStringLiteral("label"), QStringLiteral("Variant")},
+                                        {QStringLiteral("type"), QStringLiteral("choice")},
+                                        {QStringLiteral("default"), fallback},
+                                        {QStringLiteral("options"), QJsonDocument::fromJson(options).array()}}}},
+                {QStringLiteral("theme"),
+                 QJsonObject{{QStringLiteral("variants"), QJsonDocument::fromJson(variants).array()}}}};
+            const QByteArray json = QJsonDocument(manifestObject).toJson();
+            QCOMPARE(manifest.write(json), json.size());
+        };
+        const QByteArray dark =
+            R"({"bg":"#1a1b26","panel":"#24283b","text":"#c0caf5","muted":"#9aa5ce","accent":"#7aa2f7"})";
+        const QByteArray light =
+            R"({"bg":"#e1e2e7","panel":"#eceef4","text":"#3760bf","muted":"#6172b0","accent":"#2e7de9"})";
+        writeTheme(QStringLiteral("org.langplayer.theme.tokyo"), QStringLiteral("Tokyo Night"),
+                   QByteArray(R"([{"id":"night","label":"Night","mode":"dark","colors":)") + dark +
+                       R"(},{"id":"storm","label":"Storm","mode":"dark","colors":)" + dark + "}]",
+                   R"([{"value":"night","label":"Night"},{"value":"storm","label":"Storm"}])", QStringLiteral("night"));
+        writeTheme(QStringLiteral("org.langplayer.theme.catppuccin"), QStringLiteral("Catppuccin"),
+                   QByteArray(R"([{"id":"mocha","label":"Mocha","mode":"dark","colors":)") + dark +
+                       R"(},{"id":"latte","label":"Latte","mode":"light","colors":)" + light + "}]",
+                   R"([{"value":"mocha","label":"Mocha"},{"value":"latte","label":"Latte"}])", QStringLiteral("mocha"));
+        writeTheme(QStringLiteral("org.langplayer.theme.glass"), QStringLiteral("Glass"),
+                   R"([{"id":"glass","label":"Glass","mode":"dark","glass":true,"colors":)"
+                   R"({"bg":"#14151f","panel":"#66242a3f","panel2":"#59292e42","text":"#e8ecff",)"
+                   R"("muted":"#b8c2e8","accent":"#8ab4ff"}}])",
+                   R"([{"value":"glass","label":"Glass"}])", QStringLiteral("glass"));
+        plugins->refresh();
+        plugins->setEnabled(QStringLiteral("org.langplayer.theme.tokyo"), true);
+        plugins->setEnabled(QStringLiteral("org.langplayer.theme.catppuccin"), true);
+        plugins->setEnabled(QStringLiteral("org.langplayer.theme.glass"), true);
+
+        // Tokyo + stored glass variant, Glass theme present: move to it,
+        // and reset the Tokyo variant so it never migrates twice.
+        QSettings stored;
+        stored.setValue(QStringLiteral("pluginSettings/org.langplayer.theme.tokyo/variant"), QStringLiteral("glass"));
+        stored.sync();
+        settings->setActiveThemeId(QStringLiteral("org.langplayer.theme.tokyo"));
+        plugins->refresh();
+        QCOMPARE(settings->activeThemeId(), QStringLiteral("org.langplayer.theme.glass"));
+        QCOMPARE(plugins->activeTheme().value(QStringLiteral("id")).toString(),
+                 QStringLiteral("org.langplayer.theme.glass"));
+        QVERIFY(plugins->activeTheme().value(QStringLiteral("glass")).toBool());
+        QCOMPARE(QSettings().value(QStringLiteral("pluginSettings/org.langplayer.theme.tokyo/variant")).toString(),
+                 QStringLiteral("night"));
+
+        // Dropdown popup is near-opaque over Glass (#162).
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("appearance"))));
+        QList<QQuickItem *> pickers;
+        collectItems(m_window->contentItem(), QStringLiteral("themeAddonPicker"), pickers);
+        QVERIFY(!pickers.isEmpty());
+        QObject *popup = pickers.first()->property("popup").value<QObject *>();
+        QVERIFY(popup);
+        QQuickItem *popupBg = qvariant_cast<QQuickItem *>(popup->property("background"));
+        QVERIFY(popupBg);
+        QVERIFY(popupBg->property("color").value<QColor>().alphaF() >= 0.96);
+        QTRY_COMPARE(pickers.first()->property("displayText").toString(), QStringLiteral("Glass"));
+        QObject *settingsDialog = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
+        QVERIFY(settingsDialog);
+        QVERIFY(QMetaObject::invokeMethod(settingsDialog, "close"));
+        QTest::qWait(300);
+
+        // Glass theme switched off: variant resets to the first variant,
+        // the active theme itself stays.
+        plugins->setEnabled(QStringLiteral("org.langplayer.theme.glass"), false);
+        stored.setValue(QStringLiteral("pluginSettings/org.langplayer.theme.catppuccin/variant"),
+                        QStringLiteral("glass"));
+        stored.sync();
+        settings->setActiveThemeId(QStringLiteral("org.langplayer.theme.catppuccin"));
+        plugins->refresh();
+        QCOMPARE(settings->activeThemeId(), QStringLiteral("org.langplayer.theme.catppuccin"));
+        QCOMPARE(QSettings().value(QStringLiteral("pluginSettings/org.langplayer.theme.catppuccin/variant")).toString(),
+                 QStringLiteral("mocha"));
+        QCOMPARE(plugins->activeTheme().value(QStringLiteral("variantId")).toString(), QStringLiteral("mocha"));
+
+        // A still-valid variant is left alone.
+        plugins->setPluginSetting(QStringLiteral("org.langplayer.theme.tokyo"), QStringLiteral("variant"),
+                                  QStringLiteral("storm"));
+        settings->setActiveThemeId(QStringLiteral("org.langplayer.theme.tokyo"));
+        plugins->refresh();
+        QCOMPARE(settings->activeThemeId(), QStringLiteral("org.langplayer.theme.tokyo"));
+        QCOMPARE(plugins->activeTheme().value(QStringLiteral("variantId")).toString(), QStringLiteral("storm"));
+
+        settings->setActiveThemeId(QString());
+        plugins->removePlugin(QStringLiteral("org.langplayer.theme.tokyo"));
+        plugins->removePlugin(QStringLiteral("org.langplayer.theme.catppuccin"));
+        plugins->removePlugin(QStringLiteral("org.langplayer.theme.glass"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    // Issue #161: Computer voice / Piper choice, per-language voice
+    // download/remove, speak never auto-downloads, Piper removed falls
+    // back to the computer voice.
+    void voiceProviderAndLanguages()
+    {
+        // Status-answer validation: bad codes and duplicates dropped.
+        const QVariantList validated = Plugins::validatedVoiceLanguages(
+            {{QStringLiteral("ok"), true},
+             {QStringLiteral("languages"),
+              QJsonArray{QJsonObject{{QStringLiteral("code"), QStringLiteral("en")},
+                                     {QStringLiteral("name"), QStringLiteral("English")},
+                                     {QStringLiteral("sizeBytes"), 62914560},
+                                     {QStringLiteral("downloaded"), false}},
+                         QJsonObject{{QStringLiteral("code"), QStringLiteral("bad code!")},
+                                     {QStringLiteral("name"), QStringLiteral("Bad")}},
+                         QJsonObject{{QStringLiteral("code"), QStringLiteral("EN")},
+                                     {QStringLiteral("name"), QStringLiteral("Duplicate")}}}}},
+            QStringLiteral("test.voice"), QStringLiteral("Piper Voices"));
+        QCOMPARE(validated.size(), 1);
+        QCOMPARE(validated.first().toMap().value(QStringLiteral("sizeBytes")).toLongLong(), qint64(62914560));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins *plugins = Plugins::instance();
+        AppSettings *settings = AppSettings::instance();
+        settings->setSpeechProvider(QStringLiteral("system"));
+        const QString pluginDir = dir.filePath(QStringLiteral("test.voice"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        const auto write = [](const QString &path, const QByteArray &bytes) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(write(pluginDir + QStringLiteral("/plugin.json"),
+                      R"({"id":"test.voice","name":"Piper Voices","version":"1.0.0","apiVersion":1,)"
+                      R"("type":"voice","hosts":[],"languages":["en","es"],)"
+                      R"("entry":{"type":"python","file":"main.py"}})"));
+        QVERIFY(write(pluginDir + QStringLiteral("/main.py"),
+                      "import json, os, sys\n"
+                      "req = json.loads(sys.stdin.read() or '{}')\n"
+                      "action = req.get('action')\n"
+                      "open('requests.log', 'a').write(action + ':' + (req.get('lang') or '') + '\\n')\n"
+                      "state = json.load(open('state.json')) if os.path.exists('state.json') else {}\n"
+                      "langs = [{'code': 'en', 'name': 'English', 'sizeBytes': 62914560,\n"
+                      "          'downloaded': bool(state.get('en'))},\n"
+                      "         {'code': 'es', 'name': 'Spanish', 'sizeBytes': 52428800,\n"
+                      "          'downloaded': bool(state.get('es'))}]\n"
+                      "if action == 'status':\n"
+                      "    print(json.dumps({'ok': True, 'languages': langs}))\n"
+                      "elif action in ('download', 'remove'):\n"
+                      "    state[req['lang']] = action == 'download'\n"
+                      "    json.dump(state, open('state.json', 'w'))\n"
+                      "    print(json.dumps({'ok': True}))\n"
+                      "elif action == 'speak':\n"
+                      "    if state.get(req.get('lang')):\n"
+                      "        print(json.dumps({'ok': True}))\n"
+                      "    else:\n"
+                      "        print(json.dumps({'error': 'speak',\n"
+                      "                          'message': 'The voice is not downloaded yet.'}))\n"
+                      "else:\n"
+                      "    print(json.dumps({'ok': True}))\n"));
+        QVERIFY(write(pluginDir + QStringLiteral("/state.json"), R"({"es": true})"));
+        plugins->refresh();
+        plugins->setEnabled(QStringLiteral("test.voice"), true);
+        QVERIFY(plugins->voiceAvailable());
+
+        const auto requests = [&] {
+            QFile log(pluginDir + QStringLiteral("/requests.log"));
+            return log.open(QIODevice::ReadOnly) ? QString::fromUtf8(log.readAll()) : QString();
+        };
+        const auto downloaded = [&](const QString &code) {
+            for (const QVariant &row : plugins->voiceLanguages())
+                if (row.toMap().value(QStringLiteral("code")).toString() == code)
+                    return row.toMap().value(QStringLiteral("downloaded")).toBool();
+            return false;
+        };
+
+        // Status: both languages with sizes, only Spanish downloaded.
+        plugins->refreshVoiceLanguages();
+        QTRY_VERIFY(!plugins->voiceBusy() && plugins->voiceLanguages().size() == 2);
+        QVERIFY(!downloaded(QStringLiteral("en")));
+        QVERIFY(downloaded(QStringLiteral("es")));
+        QVERIFY(requests().contains(QStringLiteral("status:")));
+
+        // An unlisted language is never asked for.
+        plugins->downloadVoice(QStringLiteral("fr"));
+        QVERIFY(!plugins->voiceBusy());
+        QVERIFY(!requests().contains(QStringLiteral("download:fr")));
+
+        // Download then remove English; the list refreshes each time.
+        plugins->downloadVoice(QStringLiteral("en"));
+        QTRY_VERIFY(!plugins->voiceBusy() && downloaded(QStringLiteral("en")));
+        QVERIFY(plugins->voiceStatus().contains(QStringLiteral("ready")));
+        plugins->removeVoice(QStringLiteral("en"));
+        QTRY_VERIFY(!plugins->voiceBusy() && !downloaded(QStringLiteral("en")));
+        QVERIFY(requests().contains(QStringLiteral("download:en")));
+        QVERIFY(requests().contains(QStringLiteral("remove:en")));
+
+        // Chooser: Computer voice and Piper voice while installed.
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("dictionary"))));
+        QList<QQuickItem *> choosers;
+        collectItems(m_window->contentItem(), QStringLiteral("speechProviderPicker"), choosers);
+        QVERIFY(!choosers.isEmpty());
+        QQuickItem *chooser = choosers.first();
+        QTRY_COMPARE(chooser->property("count").toInt(), 2);
+        QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Computer voice"));
+        settings->setSpeechProvider(QStringLiteral("voice"));
+        QTRY_COMPARE(chooser->property("currentIndex").toInt(), 1);
+        QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Piper voice"));
+        plugins->refresh();
+        QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Piper voice"));
+        QObject *settingsDialog = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
+        QVERIFY(settingsDialog);
+        // The voice add-on appears under Installed plugins for its rows.
+        QStringList pageIds;
+        for (const QVariant &page : settingsDialog->property("pages").toList())
+            pageIds << page.toMap().value(QStringLiteral("id")).toString();
+        QVERIFY(pageIds.contains(QStringLiteral("installed")));
+        QVERIFY(QMetaObject::invokeMethod(settingsDialog, "close"));
+        QTest::qWait(300);
+
+        WordLookup *lookup = m_session->lookup();
+        // Computer voice chosen: the Piper add-on is never called.
+        settings->setSpeechProvider(QStringLiteral("system"));
+        lookup->speakWord(QStringLiteral("hola"), QStringLiteral("es"));
+        QTest::qWait(400);
+        QVERIFY(!requests().contains(QStringLiteral("speak:")));
+        // Piper chosen and downloaded: the add-on speaks.
+        settings->setSpeechProvider(QStringLiteral("voice"));
+        lookup->speakWord(QStringLiteral("hola"), QStringLiteral("es"));
+        QTRY_VERIFY(requests().contains(QStringLiteral("speak:es")));
+        QTRY_VERIFY(lookup->speechError().isEmpty());
+        // Piper chosen, English not downloaded: plain error pointing at
+        // Installed plugins, and no download is started by speaking.
+        const int downloadsBefore = requests().count(QStringLiteral("download:"));
+        lookup->speakWord(QStringLiteral("hello"), QStringLiteral("en"));
+        QTRY_VERIFY(lookup->speechError().contains(QStringLiteral("Installed plugins")));
+        QVERIFY(lookup->speechError().contains(QStringLiteral("not downloaded")));
+        QCOMPARE(requests().count(QStringLiteral("download:")), downloadsBefore);
+        QVERIFY(!downloaded(QStringLiteral("en")));
+        // Piper switched off: computer voice fallback, choice kept, and
+        // the chooser offers Computer voice only.
+        plugins->setEnabled(QStringLiteral("test.voice"), false);
+        QVERIFY(!plugins->voiceAvailable());
+        QCOMPARE(settings->speechProvider(), QStringLiteral("voice"));
+        const int speaksBefore = requests().count(QStringLiteral("speak:"));
+        lookup->speakWord(QStringLiteral("hola"), QStringLiteral("es"));
+        QTest::qWait(400);
+        QCOMPARE(requests().count(QStringLiteral("speak:")), speaksBefore);
+        QVERIFY(!lookup->speechError().contains(QStringLiteral("Installed plugins")));
+        // Disabling the add-on removes the Installed plugins section, so
+        // Settings recreates its sections: find the chooser again
+        // instead of trusting the earlier item pointer.
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("dictionary"))));
+        choosers.clear();
+        collectItems(m_window->contentItem(), QStringLiteral("speechProviderPicker"), choosers);
+        QVERIFY(!choosers.isEmpty());
+        chooser = choosers.first();
+        QTRY_COMPARE(chooser->property("count").toInt(), 1);
+        QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Computer voice"));
+        QVERIFY(QMetaObject::invokeMethod(settingsDialog, "close"));
+        QTest::qWait(300);
+
+        settings->setSpeechProvider(QStringLiteral("system"));
+        plugins->removePlugin(QStringLiteral("test.voice"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    // Add-ons browsing groups merge related types under one plain
+    // filter chip and heading; internal types stay separate. Subtitle:
+    // speech (Make subtitles from speech), subtitle-search
+    // (OpenSubtitles/example) and any other subtitle-related type. AI:
+    // Context AI, AI Tutor and the Piper voice. Dictionary: the online
+    // dictionary add-on and offline dictionary packs. Video sources:
+    // video sources and podcasts.
+    void addonFilterGroups()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins *plugins = Plugins::instance();
+        const auto writePlugin = [&](const QString &id, const QString &name, const QString &type) {
+            const QString pluginDir = dir.filePath(id);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QFile manifest(pluginDir + QStringLiteral("/plugin.json"));
+            QVERIFY(manifest.open(QIODevice::WriteOnly));
+            const QByteArray json =
+                QJsonDocument(
+                    QJsonObject{
+                        {QStringLiteral("id"), id},
+                        {QStringLiteral("name"), name},
+                        {QStringLiteral("version"), QStringLiteral("1.0.0")},
+                        {QStringLiteral("apiVersion"), 1},
+                        {QStringLiteral("type"), type},
+                        {QStringLiteral("hosts"), QJsonArray{}},
+                        {QStringLiteral("entry"), QJsonObject{{QStringLiteral("type"), QStringLiteral("python")},
+                                                              {QStringLiteral("file"), QStringLiteral("main.py")}}},
+                    })
+                    .toJson();
+            QCOMPARE(manifest.write(json), json.size());
+            QFile entry(pluginDir + QStringLiteral("/main.py"));
+            QVERIFY(entry.open(QIODevice::WriteOnly));
+            entry.write("import json; print(json.dumps({'ok': True}))\n");
+        };
+        writePlugin(QStringLiteral("test.whisper"), QStringLiteral("Make subtitles from speech"),
+                    QStringLiteral("speech"));
+        writePlugin(QStringLiteral("test.opensubtitles"), QStringLiteral("OpenSubtitles"),
+                    QStringLiteral("subtitle-search"));
+        writePlugin(QStringLiteral("test.context"), QStringLiteral("Context AI"), QStringLiteral("context"));
+        writePlugin(QStringLiteral("test.tutor"), QStringLiteral("AI Tutor"), QStringLiteral("ai-tutor"));
+        writePlugin(QStringLiteral("test.piper"), QStringLiteral("Piper Voices"), QStringLiteral("voice"));
+        writePlugin(QStringLiteral("test.dictionary"), QStringLiteral("Online Dictionary"),
+                    QStringLiteral("dictionary"));
+        writePlugin(QStringLiteral("test.podcast"), QStringLiteral("Podcasts"), QStringLiteral("podcast"));
+        plugins->refresh();
+        for (const QString &id :
+             {QStringLiteral("test.whisper"), QStringLiteral("test.opensubtitles"), QStringLiteral("test.context"),
+              QStringLiteral("test.tutor"), QStringLiteral("test.piper"), QStringLiteral("test.dictionary"),
+              QStringLiteral("test.podcast")})
+            plugins->setEnabled(id, true);
+
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("plugins"))));
+        QList<QQuickItem *> pages;
+        collectItems(m_window->contentItem(), QStringLiteral("addonsPage"), pages);
+        QVERIFY(!pages.isEmpty());
+        QQuickItem *addonsPage = pages.first();
+        const auto groupOf = [&](const QVariantMap &entry) -> QString {
+            QVariant group;
+            if (!QMetaObject::invokeMethod(addonsPage, "groupOf", Q_RETURN_ARG(QVariant, group),
+                                           Q_ARG(QVariant, QVariant(entry))))
+                return QStringLiteral("<groupOf call failed>");
+            return group.toString();
+        };
+        QCOMPARE(groupOf({{QStringLiteral("kind"), QStringLiteral("speech")},
+                          {QStringLiteral("name"), QStringLiteral("Make subtitles from speech")}}),
+                 QStringLiteral("Subtitle"));
+        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("speech")}}), QStringLiteral("Subtitle"));
+        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("subtitle-search")},
+                          {QStringLiteral("name"), QStringLiteral("OpenSubtitles")}}),
+                 QStringLiteral("Subtitle"));
+        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("subtitle-provider")}}), QStringLiteral("Subtitle"));
+        QCOMPARE(groupOf({{QStringLiteral("kind"), QStringLiteral("subtitle-source")}}), QStringLiteral("Subtitle"));
+        // Other kinds keep their own group even when their words mention
+        // subtitles; the merge is by subtitle-related type, not text.
+        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("translate")},
+                          {QStringLiteral("name"), QStringLiteral("Translator")},
+                          {QStringLiteral("help"), QStringLiteral("Translate subtitles")}}),
+                 QStringLiteral("Translation"));
+        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("voice")},
+                          {QStringLiteral("name"), QStringLiteral("Piper Voices")}}),
+                 QStringLiteral("AI"));
+        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("context")},
+                          {QStringLiteral("name"), QStringLiteral("Context AI")}}),
+                 QStringLiteral("AI"));
+        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("ai-tutor")},
+                          {QStringLiteral("name"), QStringLiteral("AI Tutor")}}),
+                 QStringLiteral("AI"));
+        QCOMPARE(groupOf({{QStringLiteral("kind"), QStringLiteral("dictionary")},
+                          {QStringLiteral("name"), QStringLiteral("English dictionary pack")}}),
+                 QStringLiteral("Dictionary"));
+        QCOMPARE(groupOf({{QStringLiteral("kind"), QStringLiteral("plugin")},
+                          {QStringLiteral("type"), QStringLiteral("dictionary")},
+                          {QStringLiteral("name"), QStringLiteral("Online Dictionary")}}),
+                 QStringLiteral("Dictionary"));
+        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("podcast")},
+                          {QStringLiteral("name"), QStringLiteral("Podcasts")}}),
+                 QStringLiteral("Video sources"));
+
+        // One chip per merged group, none of the old separate names,
+        // in group order.
+        const QStringList filters = addonsPage->property("typeFilters").toStringList();
+        QCOMPARE(filters.count(QStringLiteral("Subtitle")), 1);
+        QCOMPARE(filters.count(QStringLiteral("AI")), 1);
+        QCOMPARE(filters.count(QStringLiteral("Dictionary")), 1);
+        QCOMPARE(filters.count(QStringLiteral("Video sources")), 1);
+        for (const QString &old : {QStringLiteral("Speech"), QStringLiteral("Subtitle search"),
+                                   QStringLiteral("Context AI"), QStringLiteral("AI Tutor"), QStringLiteral("Voices"),
+                                   QStringLiteral("Podcasts"), QStringLiteral("Dictionaries (offline)")})
+            QVERIFY2(!filters.contains(old), qPrintable(old));
+        QVERIFY(filters.indexOf(QStringLiteral("Video sources")) < filters.indexOf(QStringLiteral("Subtitle")));
+        QVERIFY(filters.indexOf(QStringLiteral("Subtitle")) < filters.indexOf(QStringLiteral("Dictionary")));
+        QVERIFY(filters.indexOf(QStringLiteral("Dictionary")) < filters.indexOf(QStringLiteral("AI")));
+        QList<QQuickItem *> chips;
+        collectItems(m_window->contentItem(), QStringLiteral("addonTypeFilter_Subtitle"), chips);
+        QVERIFY(!chips.isEmpty());
+        QList<QQuickItem *> speechChips;
+        collectItems(m_window->contentItem(), QStringLiteral("addonTypeFilter_Speech"), speechChips);
+        QVERIFY(speechChips.isEmpty());
+
+        // The Subtitle filter keeps both installed add-ons together.
+        QVERIFY(addonsPage->setProperty("typeFilter", QStringLiteral("Subtitle")));
+        QStringList otherIds;
+        for (const QVariant &row : addonsPage->property("otherPlugins").toList())
+            otherIds << row.toMap().value(QStringLiteral("id")).toString();
+        QVERIFY(otherIds.contains(QStringLiteral("test.whisper")));
+        QVERIFY(otherIds.contains(QStringLiteral("test.opensubtitles")));
+        const auto otherIdsFor = [&](const QString &filter) {
+            addonsPage->setProperty("typeFilter", filter);
+            QStringList ids;
+            for (const QVariant &row : addonsPage->property("otherPlugins").toList())
+                ids << row.toMap().value(QStringLiteral("id")).toString();
+            return ids;
+        };
+        const QStringList aiIds = otherIdsFor(QStringLiteral("AI"));
+        QVERIFY(aiIds.contains(QStringLiteral("test.context")));
+        QVERIFY(aiIds.contains(QStringLiteral("test.tutor")));
+        QVERIFY(aiIds.contains(QStringLiteral("test.piper")));
+        QVERIFY(otherIdsFor(QStringLiteral("Dictionary")).contains(QStringLiteral("test.dictionary")));
+        QVERIFY(otherIdsFor(QStringLiteral("Video sources")).contains(QStringLiteral("test.podcast")));
+        // Registry groups, when loaded, use the same merged headings.
+        for (const QVariant &group : addonsPage->property("groups").toList()) {
+            const QString title = group.toMap().value(QStringLiteral("title")).toString();
+            QVERIFY(title != QStringLiteral("Speech") && title != QStringLiteral("Subtitle search") &&
+                    title != QStringLiteral("Context AI") && title != QStringLiteral("AI Tutor") &&
+                    title != QStringLiteral("Voices") && title != QStringLiteral("Podcasts") &&
+                    title != QStringLiteral("Dictionaries (offline)"));
+        }
+
+        // Searching "subtitle" matches the speech add-on too.
+        QVERIFY(addonsPage->setProperty("typeFilter", QString()));
+        QVERIFY(addonsPage->setProperty("query", QStringLiteral("subtitle")));
+        QVariant matched;
+        QVERIFY(QMetaObject::invokeMethod(
+            addonsPage, "matches", Q_RETURN_ARG(QVariant, matched),
+            Q_ARG(QVariant, QVariant(QVariantMap{{QStringLiteral("name"), QStringLiteral("Make subtitles from speech")},
+                                                 {QStringLiteral("type"), QStringLiteral("speech")}}))));
+        QVERIFY(matched.toBool());
+        // Searching a merged group name finds its members too.
+        const auto matchesQuery = [&](const QString &query, const QVariantMap &entry) {
+            addonsPage->setProperty("query", query);
+            QVariant result;
+            if (!QMetaObject::invokeMethod(addonsPage, "matches", Q_RETURN_ARG(QVariant, result),
+                                           Q_ARG(QVariant, QVariant(entry))))
+                return false;
+            return result.toBool();
+        };
+        QVERIFY(matchesQuery(QStringLiteral("dictionary"), {{QStringLiteral("kind"), QStringLiteral("dictionary")},
+                                                            {QStringLiteral("name"), QStringLiteral("English pack")}}));
+        QVERIFY(matchesQuery(QStringLiteral("ai"), {{QStringLiteral("type"), QStringLiteral("voice")},
+                                                    {QStringLiteral("name"), QStringLiteral("Piper Voices")}}));
+        QVERIFY(matchesQuery(QStringLiteral("video"), {{QStringLiteral("type"), QStringLiteral("podcast")},
+                                                       {QStringLiteral("name"), QStringLiteral("Podcasts")}}));
+        QVERIFY(addonsPage->setProperty("query", QString()));
+        QObject *settingsDialog = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
+        QVERIFY(settingsDialog);
+        QVERIFY(QMetaObject::invokeMethod(settingsDialog, "close"));
+        QTest::qWait(300);
+
+        for (const QString &id :
+             {QStringLiteral("test.whisper"), QStringLiteral("test.opensubtitles"), QStringLiteral("test.context"),
+              QStringLiteral("test.tutor"), QStringLiteral("test.piper"), QStringLiteral("test.dictionary"),
+              QStringLiteral("test.podcast")})
+            plugins->removePlugin(id);
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
 
     void pluginBatchContracts()
     {
