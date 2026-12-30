@@ -15,6 +15,10 @@ QtObject {
     readonly property bool themed: !!(activeTheme && activeTheme.id)
     readonly property var themeColors: themed ? activeTheme.colors : ({})
     readonly property string fontFamily: themed ? (activeTheme.fontFamily || "") : ""
+    // A glass variant (#150) makes its surfaces translucent over a soft
+    // tinted backdrop core draws from the theme colours. Still colours
+    // only: no layout, shape, or icon change.
+    readonly property bool glassVariant: themed && activeTheme.glass === true
 
     // "light", "dark", or "system" (follows the desktop's colour scheme).
     // A chosen theme's variant wins over this until Default is chosen again.

@@ -32,7 +32,7 @@ Dialog {
     padding: 0
     clip: true
     Overlay.modal: ModalDim {}
-    background: Rectangle { color: Theme.bg; radius: 12 }
+    background: Rectangle { color: Theme.glassVariant ? Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.82) : Theme.bg; radius: 12 }
 
     // No autofocus on search: H must stay free to close the popup again.
     onOpened: query = ""

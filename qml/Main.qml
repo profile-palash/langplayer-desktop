@@ -194,6 +194,41 @@ ApplicationWindow {
         onShortcutsRequested: shortcuts.open()
     }
 
+    // Glass theme backdrop (#150): soft accent/cyan/translation washes
+    // behind everything, so translucent glass surfaces have something
+    // to refract. Colours come from the theme; layout is untouched and
+    // the player picture covers this in Cinema/fullscreen.
+    Item {
+        anchors.fill: parent
+        visible: Theme.glassVariant
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.bg }
+                GradientStop { position: 1.0; color: Theme.panel2 }
+            }
+        }
+        Rectangle {
+            width: parent.width * 0.75; height: width; radius: width / 2
+            x: -width * 0.25; y: -height * 0.45
+            color: Theme.accent; opacity: 0.20
+        }
+        Rectangle {
+            width: parent.width * 0.65; height: width; radius: width / 2
+            x: parent.width - width * 0.55; y: parent.height - height * 0.55
+            color: Theme.cyan; opacity: 0.16
+        }
+        Rectangle {
+            width: parent.width * 0.45; height: width; radius: width / 2
+            x: parent.width * 0.55; y: -height * 0.55
+            color: Theme.translation; opacity: 0.10
+        }
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.bg; opacity: 0.35
+        }
+    }
+
     HomeView {
         id: homeView
         anchors.fill: parent

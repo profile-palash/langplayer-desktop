@@ -266,7 +266,8 @@ made by LangPlayer; community add-ons come from other people.
 
 With a theme installed, **Settings → Look** gains a **Theme add-on** choice (Default is
 the built-in look) and a **Variant** choice when the theme has more than one, for example
-Tokyo Night's Night, Storm and Light. A theme changes colours and font only: buttons,
+Tokyo Night's Night, Storm, Light and Glass. Glass is quite transparent
+liquid-glass colour, kept clearly readable. A theme changes colours and font only: buttons,
 icons and layout stay the same. While a theme is chosen it decides light or dark;
 choose Default to use Light, Dark or System again. Switching a theme off or removing it
 brings the Default look back straight away.

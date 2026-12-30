@@ -66,7 +66,7 @@ Dialog {
     padding: 0
     clip: true
     Overlay.modal: ModalDim {}
-    background: Rectangle { color: Theme.bg; radius: 12; border.color: Theme.border }
+    background: Rectangle { color: Theme.glassVariant ? Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.82) : Theme.bg; radius: 12; border.color: Theme.border }
 
     // Core pages always show. Add-on feature pages show only while
     // that add-on is installed and enabled (#133); search and the left

@@ -789,6 +789,13 @@ switching it re-applies immediately:
 }
 ```
 
+A variant may declare `"glass": true` for a liquid-glass look: its
+surfaces (`panel`, `panel2`, `raised`, `activeRow`, `border`) may then be
+translucent `#AARRGGBB` (alpha at least 35%), and core draws a soft
+backdrop tinted with the theme's accent/cyan/translation colours behind
+the window so the transparency reads as glass. Still colours only — no
+layout, shape, or icon change, and the existing icons are only tinted.
+
 Colour tokens (any subset; missing tokens keep the built-in colour for
 that mode): `bg`, `panel`, `panel2`, `raised`, `border`, `cyan`, `green`,
 `accent`, `amber`, `red`, `text`, `muted`, `activeRow`, `overlayText`,
@@ -796,10 +803,15 @@ that mode): `bg`, `panel`, `panel2`, `raised`, `border`, `cyan`, `green`,
 `glassStrong`, `cinemaPill`, `translation`, `translationOverlay`,
 `tooltipBg`, `tooltipText`. Values are plain hex: `#RRGGBB`, or
 `#AARRGGBB` for the translucent tokens (`cueSegment`, `hoverWash`,
-`glass`, `glassStrong`, `cinemaPill`). Unknown tokens are dropped.
+`glass`, `glassStrong`, `cinemaPill`, and glass-variant surfaces).
+Unknown tokens are dropped.
 
 Readability is checked, not trusted. Main `text` must reach 4.5:1
-contrast against `bg` (and `panel` when set) or the variant is refused;
+contrast against `bg` and every surface (`panel`, `panel2`, `activeRow`,
+composited over `bg` and, for glass, over the accent-tinted backdrop
+wash) or the variant is refused; the `cinemaPill` must keep `text` at
+4:1 composited over both a white frame and a black one, or it falls
+back to the built-in readable pill;
 `muted` needs 3.5:1, `accent`/`translation`/`cueActive` 3:1, and
 `cyan`/`green`/`amber`/`red` 2.5:1 against both. Subtitle overlay
 colours are checked against black (they sit on the dark video gradient):

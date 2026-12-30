@@ -201,6 +201,36 @@ double relativeLuminance(const QString &hex)
     return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
 }
 
+// Alpha-composite a #AARRGGBB colour over an opaque background, so a
+// glass variant's translucent surfaces can be contrast-checked as the
+// reader actually sees them, not as their raw tint.
+QString compositeOver(const QString &front, const QString &back)
+{
+    auto channels = [](const QString &hex, int *alpha) {
+        QString digits = hex.mid(1);
+        *alpha = 255;
+        if (digits.size() == 8) {
+            *alpha = digits.left(2).toInt(nullptr, 16);
+            digits = digits.mid(2);
+        }
+        return QList<int>{digits.mid(0, 2).toInt(nullptr, 16), digits.mid(2, 2).toInt(nullptr, 16),
+                          digits.mid(4, 2).toInt(nullptr, 16)};
+    };
+    int alpha = 255, backAlpha = 255;
+    const QList<int> f = channels(front, &alpha);
+    const QList<int> b = channels(back, &backAlpha);
+    QString out = QStringLiteral("#");
+    for (int i = 0; i < 3; ++i)
+        out += QStringLiteral("%1").arg(qRound(f[i] * alpha / 255.0 + b[i] * (255 - alpha) / 255.0), 2, 16,
+                                         QLatin1Char('0'));
+    return out;
+}
+
+int alphaOf(const QString &hex)
+{
+    return hex.size() == 9 ? hex.mid(1, 2).toInt(nullptr, 16) : 255;
+}
+
 // A theme package is data only. Anything that could run, render markup,
 // or replace an icon is refused, so installing a theme can never add
 // code or pictures to LangPlayer (#150).
@@ -490,16 +520,23 @@ QJsonObject Plugins::validatedTheme(const QJsonValue &value, const QString &plug
         if (!variantId.match(id).hasMatch() || seenIds.contains(id) ||
             (mode != QStringLiteral("dark") && mode != QStringLiteral("light")))
             continue;
+        const bool glass = variant.value(QStringLiteral("glass")).toBool(false);
         const QJsonObject rawColors = variant.value(QStringLiteral("colors")).toObject();
         QJsonObject colors;
         for (const QString &token : themeColorTokens()) {
             const QString color = rawColors.value(token).toString().trimmed().toLower();
-            // Text and solid surfaces must be opaque; translucent glass,
-            // washes, and the cinema pill may carry an alpha channel.
+            // Text must be opaque. Translucent glass, washes, and the
+            // cinema pill may carry alpha; a glass variant may also make
+            // its surfaces translucent, but never so clear that text sits
+            // on whatever happens to be behind the window: alpha stays
+            // between 35% and 85% and contrast is checked composited.
+            const bool surface = token == QStringLiteral("panel") || token == QStringLiteral("panel2") ||
+                                 token == QStringLiteral("raised") || token == QStringLiteral("activeRow") ||
+                                 token == QStringLiteral("border");
             const bool opaqueOnly = token != QStringLiteral("cueSegment") && token != QStringLiteral("hoverWash") &&
                                     token != QStringLiteral("glass") && token != QStringLiteral("glassStrong") &&
-                                    token != QStringLiteral("cinemaPill");
-            if (isHexColor(color, opaqueOnly))
+                                    token != QStringLiteral("cinemaPill") && !(glass && surface);
+            if (isHexColor(color, opaqueOnly) && (!glass || !surface || alphaOf(color) >= 0x59))
                 colors.insert(token, color);
         }
         const QString bg = colors.value(QStringLiteral("bg")).toString();
@@ -513,8 +550,22 @@ QJsonObject Plugins::validatedTheme(const QJsonValue &value, const QString &plug
         if (mode == QStringLiteral("light") && contrastRatio(bg, QStringLiteral("#000000")) < 3.0)
             continue;
         QStringList backgrounds{bg};
-        if (colors.contains(QStringLiteral("panel")))
-            backgrounds << colors.value(QStringLiteral("panel")).toString();
+        for (const QString &surface :
+             {QStringLiteral("panel"), QStringLiteral("panel2"), QStringLiteral("activeRow")}) {
+            if (!colors.contains(surface))
+                continue;
+            const QString value = colors.value(surface).toString();
+            backgrounds << compositeOver(value, bg);
+            if (glass && colors.contains(QStringLiteral("accent"))) {
+                // The glass backdrop tints the background with the accent
+                // colour; text must stay readable over that brightest
+                // wash too, not only over the plain background.
+                QString tint = colors.value(QStringLiteral("accent")).toString();
+                if (tint.size() == 7)
+                    tint = QStringLiteral("#38") + tint.mid(1);
+                backgrounds << compositeOver(value, compositeOver(tint, bg));
+            }
+        }
         const auto readable = [&backgrounds](const QString &color, double least) {
             return std::all_of(backgrounds.cbegin(), backgrounds.cend(),
                                [&color, least](const QString &back) { return contrastRatio(color, back) >= least; });
@@ -524,6 +575,15 @@ QJsonObject Plugins::validatedTheme(const QJsonValue &value, const QString &plug
         for (auto it = minimum.cbegin(); it != minimum.cend(); ++it) {
             if (colors.contains(it.key()) && !readable(colors.value(it.key()).toString(), it.value()))
                 colors.remove(it.key());
+        }
+        // The cinema pill floats over the picture itself: its text must
+        // stay readable composited over a white frame and a black one,
+        // or the pill falls back to the built-in readable one.
+        if (colors.contains(QStringLiteral("cinemaPill"))) {
+            const QString pill = colors.value(QStringLiteral("cinemaPill")).toString();
+            if (contrastRatio(text, compositeOver(pill, QStringLiteral("#ffffff"))) < 4.0 ||
+                contrastRatio(text, compositeOver(pill, QStringLiteral("#000000"))) < 4.0)
+                colors.remove(QStringLiteral("cinemaPill"));
         }
         // Subtitle overlay colours are read over video, on a dark
         // gradient in every theme, so they are checked against black.
@@ -550,10 +610,13 @@ QJsonObject Plugins::validatedTheme(const QJsonValue &value, const QString &plug
         if (label.isEmpty())
             label = id;
         seenIds << id;
-        variants << QJsonObject{{QStringLiteral("id"), id},
-                                {QStringLiteral("label"), label},
-                                {QStringLiteral("mode"), mode},
-                                {QStringLiteral("colors"), colors}};
+        QJsonObject kept{{QStringLiteral("id"), id},
+                         {QStringLiteral("label"), label},
+                         {QStringLiteral("mode"), mode},
+                         {QStringLiteral("colors"), colors}};
+        if (glass)
+            kept.insert(QStringLiteral("glass"), true);
+        variants << kept;
     }
     if (variants.isEmpty())
         return {};
@@ -606,6 +669,7 @@ QVariantMap Plugins::activeTheme() const
                 {QStringLiteral("variantId"), variant.value(QStringLiteral("id")).toString()},
                 {QStringLiteral("variantLabel"), variant.value(QStringLiteral("label")).toString()},
                 {QStringLiteral("mode"), variant.value(QStringLiteral("mode")).toString()},
+                {QStringLiteral("glass"), variant.value(QStringLiteral("glass")).toBool(false)},
                 {QStringLiteral("colors"), variant.value(QStringLiteral("colors")).toObject().toVariantMap()},
                 {QStringLiteral("fontFamily"), fontFamily}};
     }

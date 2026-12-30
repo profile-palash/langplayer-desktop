@@ -74,6 +74,48 @@ void themePluginsCheck(QQuickWindow *m_window, const QList<QQmlError> &m_warning
                                 QString())
             .isEmpty());
 
+    // --- Glass variant: translucent surfaces, readable composited ---
+    const QJsonObject glassTheme = Plugins::validatedTheme(
+        QJsonDocument::fromJson(
+            R"JSON({"variants":[{"id":"glass","label":"Glass","mode":"dark","glass":true,"colors":{)JSON"
+            R"JSON("bg":"#14151f","panel":"#66242a3f","panel2":"#59292e42","activeRow":"#802f3a5c",)JSON"
+            R"JSON("text":"#e8ecff","muted":"#b8c2e8","accent":"#8ab4ff","cinemaPill":"#b3242a3f"}}]})JSON")
+            .object(),
+        QString());
+    QVERIFY(!glassTheme.isEmpty());
+    const QJsonObject glassVariant = glassTheme.value(QStringLiteral("variants")).toArray().first().toObject();
+    QVERIFY(glassVariant.value(QStringLiteral("glass")).toBool());
+    QCOMPARE(glassVariant.value(QStringLiteral("colors"))
+                 .toObject()
+                 .value(QStringLiteral("panel"))
+                 .toString(),
+             QStringLiteral("#66242a3f"));
+    // A surface clearer than 35% alpha, an alpha surface without the
+    // glass flag, and a cinema pill unreadable over a white frame are
+    // each dropped on their own; the variant itself survives.
+    const QJsonObject tooClear = Plugins::validatedTheme(
+        QJsonDocument::fromJson(
+            R"JSON({"variants":[{"id":"glass","mode":"dark","glass":true,"colors":{)JSON"
+            R"JSON("bg":"#14151f","panel":"#24242a3f","text":"#e8ecff","cinemaPill":"#66242a3f"}}]})JSON")
+            .object(),
+        QString());
+    const QJsonObject tooClearColors =
+        tooClear.value(QStringLiteral("variants")).toArray().first().toObject().value(QStringLiteral("colors")).toObject();
+    QVERIFY(!tooClearColors.contains(QStringLiteral("panel")));
+    QVERIFY(!tooClearColors.contains(QStringLiteral("cinemaPill")));
+    const QJsonObject alphaNoGlass = Plugins::validatedTheme(
+        QJsonDocument::fromJson(R"JSON({"variants":[{"id":"night","mode":"dark","colors":)JSON"
+                                R"JSON({"bg":"#14151f","panel":"#66242a3f","text":"#e8ecff"}}]})JSON")
+            .object(),
+        QString());
+    QVERIFY(!alphaNoGlass.value(QStringLiteral("variants"))
+                 .toArray()
+                 .first()
+                 .toObject()
+                 .value(QStringLiteral("colors"))
+                 .toObject()
+                 .contains(QStringLiteral("panel")));
+
     // --- Font path safety: traversal and symlink escape dropped ---
     QTemporaryDir fontDir;
     QVERIFY(fontDir.isValid());
