@@ -12,8 +12,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   buttons, icons and layout stay the same, and a theme cannot run code.
   Tokyo Night (Night, Storm, Light and a translucent Glass) and
   Catppuccin (Mocha, Macchiato, Frappe, Latte and Glass) are the first
-  themes, each its own add-on. Glass is quite transparent liquid-glass
-  colour, kept clearly readable over bright and dark video. Choosing,
+  themes, each its own add-on. Glass is liquid-glass with a bit more
+  opaque background colour, kept clearly readable over bright and dark video. Choosing,
   switching variant, updating, switching off or removing a theme applies
   straight away, with no restart; Default brings back the built-in look.
 

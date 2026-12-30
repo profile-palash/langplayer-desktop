@@ -15,9 +15,10 @@ QtObject {
     readonly property bool themed: !!(activeTheme && activeTheme.id)
     readonly property var themeColors: themed ? activeTheme.colors : ({})
     readonly property string fontFamily: themed ? (activeTheme.fontFamily || "") : ""
-    // A glass variant (#150) makes its surfaces translucent over a soft
-    // tinted backdrop core draws from the theme colours. Still colours
-    // only: no layout, shape, or icon change.
+    // A glass variant (#150) makes its surfaces translucent over a
+    // liquid-glass main background: a bit opaque, tinted, with a subtle
+    // gradient and highlight only. No image, wash shapes, layout, shape,
+    // or icon change.
     readonly property bool glassVariant: themed && activeTheme.glass === true
 
     // "light", "dark", or "system" (follows the desktop's colour scheme).
@@ -29,6 +30,12 @@ QtObject {
 
     function token(name, fallback) {
         return themeColors[name] !== undefined ? themeColors[name] : fallback
+    }
+
+    function mix(a, b, amount, alpha) {
+        return Qt.rgba(a.r + (b.r - a.r) * amount,
+                       a.g + (b.g - a.g) * amount,
+                       a.b + (b.b - a.b) * amount, alpha)
     }
 
     // Clean monochrome glass: one grey scale, strong text contrast in both
@@ -75,6 +82,12 @@ QtObject {
     // Hover dictionary: inverse of the background so it always stands out.
     readonly property color tooltipBg: token("tooltipBg", dark ? "#f5f5f5" : "#1c1c1c")
     readonly property color tooltipText: token("tooltipText", dark ? "#111111" : "#ffffff")
+    // Main glass background: mostly opaque so text stays clear, with
+    // just enough tint/gradient/highlight to feel like liquid glass.
+    readonly property color glassBgTop: mix(bg, accent, 0.10, 0.94)
+    readonly property color glassBgMid: mix(bg, panel2, 0.35, 0.96)
+    readonly property color glassBgBottom: mix(bg, cyan, 0.06, 0.98)
+    readonly property color glassHighlight: Qt.rgba(1, 1, 1, dark ? 0.07 : 0.16)
     readonly property int radius: 12
     // Numbers and timecodes keep the system mono font in every theme, so
     // they stay aligned; the theme font carries the rest of the text.

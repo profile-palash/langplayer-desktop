@@ -791,10 +791,10 @@ switching it re-applies immediately:
 
 A variant may declare `"glass": true` for a liquid-glass look: its
 surfaces (`panel`, `panel2`, `raised`, `activeRow`, `border`) may then be
-translucent `#AARRGGBB` (alpha at least 35%), and core draws a soft
-backdrop tinted with the theme's accent/cyan/translation colours behind
-the window so the transparency reads as glass. Still colours only — no
-layout, shape, or icon change, and the existing icons are only tinted.
+translucent `#AARRGGBB` (alpha at least 35%), and core makes the main
+background itself a bit opaque liquid glass: a subtle tinted gradient
+and highlight from the theme colours, with no image or wash shapes.
+Still colours only — no layout, shape, or icon change, and the existing icons are only tinted.
 
 Colour tokens (any subset; missing tokens keep the built-in colour for
 that mode): `bg`, `panel`, `panel2`, `raised`, `border`, `cyan`, `green`,
