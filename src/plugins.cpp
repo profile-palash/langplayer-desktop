@@ -222,7 +222,7 @@ QString compositeOver(const QString &front, const QString &back)
     QString out = QStringLiteral("#");
     for (int i = 0; i < 3; ++i)
         out += QStringLiteral("%1").arg(qRound(f[i] * alpha / 255.0 + b[i] * (255 - alpha) / 255.0), 2, 16,
-                                         QLatin1Char('0'));
+                                        QLatin1Char('0'));
     return out;
 }
 

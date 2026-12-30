@@ -85,10 +85,7 @@ void themePluginsCheck(QQuickWindow *m_window, const QList<QQmlError> &m_warning
     QVERIFY(!glassTheme.isEmpty());
     const QJsonObject glassVariant = glassTheme.value(QStringLiteral("variants")).toArray().first().toObject();
     QVERIFY(glassVariant.value(QStringLiteral("glass")).toBool());
-    QCOMPARE(glassVariant.value(QStringLiteral("colors"))
-                 .toObject()
-                 .value(QStringLiteral("panel"))
-                 .toString(),
+    QCOMPARE(glassVariant.value(QStringLiteral("colors")).toObject().value(QStringLiteral("panel")).toString(),
              QStringLiteral("#66242a3f"));
     // A surface clearer than 35% alpha, an alpha surface without the
     // glass flag, and a cinema pill unreadable over a white frame are
@@ -99,8 +96,12 @@ void themePluginsCheck(QQuickWindow *m_window, const QList<QQmlError> &m_warning
             R"JSON("bg":"#14151f","panel":"#24242a3f","text":"#e8ecff","cinemaPill":"#66242a3f"}}]})JSON")
             .object(),
         QString());
-    const QJsonObject tooClearColors =
-        tooClear.value(QStringLiteral("variants")).toArray().first().toObject().value(QStringLiteral("colors")).toObject();
+    const QJsonObject tooClearColors = tooClear.value(QStringLiteral("variants"))
+                                           .toArray()
+                                           .first()
+                                           .toObject()
+                                           .value(QStringLiteral("colors"))
+                                           .toObject();
     QVERIFY(!tooClearColors.contains(QStringLiteral("panel")));
     QVERIFY(!tooClearColors.contains(QStringLiteral("cinemaPill")));
     const QJsonObject alphaNoGlass = Plugins::validatedTheme(
