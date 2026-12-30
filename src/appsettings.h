@@ -29,8 +29,8 @@ class AppSettings : public QObject
     // Speak a word with Qt text-to-speech when it is clicked.
     Q_PROPERTY(bool autoPlayWordAudio READ autoPlayWordAudio WRITE setAutoPlayWordAudio NOTIFY autoPlayWordAudioChanged)
     // Who speaks a word (#161): "system" (the computer voice, Qt
-    // text-to-speech, always available as a choice) or "piper" (the
-    // downloaded Piper voice add-on, only offered while that add-on is
+    // text-to-speech, always available as a choice) or "voice" (the
+    // downloaded voice add-on, only offered while that add-on is
     // installed and switched on; if it is removed or switched off the
     // computer voice speaks instead, and this choice is kept).
     Q_PROPERTY(QString speechProvider READ speechProvider WRITE setSpeechProvider NOTIFY speechProviderChanged)

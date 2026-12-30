@@ -680,7 +680,7 @@ Dialog {
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
             readonly property var choices: [{ key: "system", label: qsTr("Computer voice") }]
-                .concat(Plugins.voiceAvailable ? [{ key: "piper", label: qsTr("Piper voice") }] : [])
+                .concat(Plugins.voiceAvailable ? [{ key: "voice", label: qsTr("Piper voice") }] : [])
             model: choices
             textRole: "label"
             valueRole: "key"
@@ -706,9 +706,9 @@ Dialog {
             }
         }
         Hint {
-            text: Settings.speechProvider === "piper" && Plugins.voiceAvailable
+            text: Settings.speechProvider === "voice" && Plugins.voiceAvailable
                   ? qsTr("Words are spoken by the Piper voice you downloaded for your study language. Download or remove language voices in Installed plugins.")
-                  : Settings.speechProvider === "piper"
+                  : Settings.speechProvider === "voice"
                   ? qsTr("The Piper voice add-on is not installed or is switched off, so the computer voice speaks for now. Your Piper choice is kept.")
                   : Plugins.voiceAvailable
                   ? qsTr("Words are spoken by a voice on this computer. Choose Piper voice above to use the downloaded voice instead.")
@@ -716,7 +716,7 @@ Dialog {
         }
         Hint {
             visible: (!host.session || host.session.lookup.systemVoices.length === 0)
-                     && (Settings.speechProvider !== "piper" || !Plugins.voiceAvailable)
+                     && (Settings.speechProvider !== "voice" || !Plugins.voiceAvailable)
             text: qsTr("No built-in voices were found on this computer.")
         }
         Repeater {

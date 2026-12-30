@@ -61,6 +61,10 @@ bool WindowBlur::setBlurBehind(QWindow *window, bool enabled, const QColor &tint
     WindowCompositionAttributeData data{WCA_ACCENT_POLICY, &policy, sizeof(policy)};
     return setAttribute(reinterpret_cast<HWND>(id), &data) != FALSE;
 #elif defined(Q_OS_MACOS)
+    // Offscreen/minimal test platforms hand back a placeholder winId
+    // (1), not an NSWindow; never cast that to Objective-C objects.
+    if (QGuiApplication::platformName() != QStringLiteral("cocoa"))
+        return false;
     // NSVisualEffectView with behind-window blending is the system
     // vibrancy/blur. Reached through the Objective-C runtime so this
     // file stays plain C++ in the shared core library.

@@ -1447,7 +1447,7 @@ private slots:
         QQuickItem *chooser = choosers.first();
         QTRY_COMPARE(chooser->property("count").toInt(), 2);
         QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Computer voice"));
-        settings->setSpeechProvider(QStringLiteral("piper"));
+        settings->setSpeechProvider(QStringLiteral("voice"));
         QTRY_COMPARE(chooser->property("currentIndex").toInt(), 1);
         QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Piper voice"));
         plugins->refresh();
@@ -1469,7 +1469,7 @@ private slots:
         QTest::qWait(400);
         QVERIFY(!requests().contains(QStringLiteral("speak:")));
         // Piper chosen and downloaded: the add-on speaks.
-        settings->setSpeechProvider(QStringLiteral("piper"));
+        settings->setSpeechProvider(QStringLiteral("voice"));
         lookup->speakWord(QStringLiteral("hola"), QStringLiteral("es"));
         QTRY_VERIFY(requests().contains(QStringLiteral("speak:es")));
         QTRY_VERIFY(lookup->speechError().isEmpty());
@@ -1485,7 +1485,7 @@ private slots:
         // the chooser offers Computer voice only.
         plugins->setEnabled(QStringLiteral("test.voice"), false);
         QVERIFY(!plugins->voiceAvailable());
-        QCOMPARE(settings->speechProvider(), QStringLiteral("piper"));
+        QCOMPARE(settings->speechProvider(), QStringLiteral("voice"));
         const int speaksBefore = requests().count(QStringLiteral("speak:"));
         lookup->speakWord(QStringLiteral("hola"), QStringLiteral("es"));
         QTest::qWait(400);

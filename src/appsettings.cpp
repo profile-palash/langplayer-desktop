@@ -70,7 +70,7 @@ void AppSettings::migrate()
 
     // Drop the old speech-source settings (including any API keys stored
     // for them) so they are ignored and do not linger. The current
-    // computer-voice/Piper choice (#161) lives under dictionary/, not
+    // computer-voice/downloaded-voice choice (#161) lives under dictionary/, not
     // speech/, so this never touches it.
     m_settings.remove(QStringLiteral("speech"));
 
@@ -190,13 +190,13 @@ void AppSettings::setAutoPlayWordAudio(bool v) { store("dictionary/autoPlayAudio
 QString AppSettings::speechProvider() const
 {
     // Anything unknown (an old or hand-edited value) means the computer voice.
-    return m_settings.value("dictionary/speechProvider", "system").toString() == QStringLiteral("piper")
-               ? QStringLiteral("piper")
+    return m_settings.value("dictionary/speechProvider", "system").toString() == QStringLiteral("voice")
+               ? QStringLiteral("voice")
                : QStringLiteral("system");
 }
 void AppSettings::setSpeechProvider(const QString &v)
 {
-    store("dictionary/speechProvider", v == QStringLiteral("piper") ? QStringLiteral("piper")
+    store("dictionary/speechProvider", v == QStringLiteral("voice") ? QStringLiteral("voice")
                                                                      : QStringLiteral("system"),
           &AppSettings::speechProviderChanged);
 }

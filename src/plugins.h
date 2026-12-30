@@ -18,7 +18,7 @@ class QQmlEngine;
 // link from one site into playable streams, subtitles, a title and quality
 // choices. Voice plugins (manifest "type": "voice", "hosts": [], optional
 // "languages": ["en", ...]) speak one word. A voice add-on with
-// downloadable per-language voices (Piper, issue #161) also answers
+// downloadable per-language voices (issue #161) also answers
 // {"action":"status"} with {"ok":true,"languages":[{code, name,
 // sizeBytes, downloaded}]}, and {"action":"download"|"remove","lang":code}
 // to fetch or delete one language voice when the user asks in
@@ -255,7 +255,7 @@ public:
     // The enabled voice add-on Settings manages voices for (the first
     // one, install order), or nullptr. Speaking prefers a language
     // match (voicePluginFor) and falls back to this one, so a chosen
-    // Piper voice that is not downloaded yet answers its plain error
+    // Downloaded voice that is not downloaded yet answers its plain error
     // instead of silently using another voice (#161).
     const Plugin *voicePlugin() const;
     // Ask the voice add-on which language voices it offers and which

@@ -538,12 +538,12 @@ void WordLookup::speak()
 
     // Who speaks is the user's choice in Settings → Dictionary →
     // Pronunciation (#161). Computer voice means Qt text-to-speech
-    // only: the Piper add-on is never called, even when installed.
-    // Piper means the voice add-on speaks; if it was removed or
+    // only: the voice add-on is never called, even when installed.
+    // Voice means the voice add-on speaks; if it was removed or
     // switched off, the computer voice speaks instead and the choice
     // is kept for when it returns.
     Plugins *plugins = Plugins::instance();
-    if (AppSettings::instance()->speechProvider() == QStringLiteral("piper")) {
+    if (AppSettings::instance()->speechProvider() == QStringLiteral("voice")) {
         const Plugins::Plugin *voice = plugins->voicePluginFor(speechLangBase(lang));
         if (!voice)
             voice = plugins->voicePlugin();
@@ -560,15 +560,15 @@ void WordLookup::speak()
                 if (serial != m_speechSerial || spoken)
                     return;
                 if (message.contains(QStringLiteral("download"), Qt::CaseInsensitive))
-                    setSpeechError(tr("This Piper voice is not downloaded yet. Download it in "
+                    setSpeechError(tr("This downloaded voice is not downloaded yet. Download it in "
                                       "Settings → Installed plugins, then try again."));
                 else
-                    setSpeechError(tr("The Piper voice could not speak this word. Check the "
+                    setSpeechError(tr("The downloaded voice could not speak this word. Check the "
                                       "downloaded voices in Settings → Installed plugins."));
             });
             return;
         }
-        // Piper chosen but no voice add-on installed and switched on:
+        // Downloaded voice chosen but no voice add-on installed and switched on:
         // fall through to the computer voice.
     }
     if (!speakWithTts(word, lang))
