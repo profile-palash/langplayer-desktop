@@ -54,6 +54,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Checking for updates is safer: LangPlayer now only trusts the
+  latest-version information when it carries LangPlayer's own digital
+  signature, so changed or fake update information is ignored with a
+  plain "could not check" message instead of offering a download.
 - Subtitle translation is faster: when the translation add-on supports
   it, LangPlayer sends the current line and the next lines together
   (up to 10) in one request instead of asking line by line, so the
