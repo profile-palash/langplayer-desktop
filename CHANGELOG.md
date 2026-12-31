@@ -7,6 +7,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Subtitle translation is faster: when the translation add-on supports
+  it, LangPlayer sends the current line and the next lines together
+  (up to 10) in one request instead of asking line by line, so the
+  transcript fills in sooner. Older translation add-ons keep working
+  exactly as before, and if a combined request ever fails, LangPlayer
+  quietly asks line by line instead.
+
 - Choose who speaks a word in Settings → Dictionary → Pronunciation:
   Computer voice (always there) or Piper voice (shown while the Piper
   add-on is installed and switched on). Download or remove Piper's

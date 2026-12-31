@@ -131,6 +131,10 @@ public:
     // online provider, each with its own timeout); a hang is a plain
     // failure message, there is no built-in provider behind it.
     static constexpr int kTranslateTimeoutMs = 30000;
+    // One batch of up to 10 lines through a batch-capable translate
+    // add-on (issue #167): one provider call, so it gets a little
+    // longer than one line before core falls back to one-by-one.
+    static constexpr int kTranslateBatchTimeoutMs = 45000;
     static constexpr int kContextTimeoutMs = 60000;
     // Backup add-on storing/retrieving one archive (Drive upload allows
     // 120 s today); a hang is a plain failure, core data stays safe.
@@ -177,6 +181,11 @@ public:
         // (Local backup); cloud add-ons leave it off.
         QString auth;
         bool fileExport = false;
+        // Translate add-ons (#167): manifest "batchTranslate": true means
+        // the add-on answers {"action":"translateMany","texts":[...]}
+        // with the same count/order. Absent/false keeps the old
+        // one-line-at-a-time contract.
+        bool batchTranslate = false;
         // Word-game add-ons (#135): manifest "game" metadata. Kind picks
         // the standard core Practice screen (match/recall/choices/input/
         // statistics); tab is the Practice tab label. No plugin UI.
@@ -283,6 +292,15 @@ public:
     // choice is passed: the add-on owns its provider/service choice.
     void translate(const Plugin &plugin, const QString &text, const QString &source, const QString &target,
                    std::function<void(const QString &, const QString &)> done);
+    // Batch form (#167), only for add-ons declaring "batchTranslate":
+    // {"action":"translateMany","texts":[...],"source":...,"target":...}
+    // answered by {"ok":true,"texts":[...]} with exactly the same
+    // count/order, every entry non-empty and capped. Any other answer
+    // is an error and the caller falls back to one line at a time.
+    void translateMany(const Plugin &plugin, const QStringList &texts, const QString &source, const QString &target,
+                       std::function<void(const QStringList &, const QString &)> done);
+    // Batch-answer validation, public for tests.
+    static QStringList validatedBatchTranslations(const QJsonObject &answer, qsizetype expectedCount);
     const Plugin *contextPlugin() const;
     // Enabled backup add-ons, in install order (#134).
     QList<Plugin> backupPlugins() const;

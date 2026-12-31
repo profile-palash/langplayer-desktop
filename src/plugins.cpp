@@ -1089,6 +1089,8 @@ void Plugins::refresh()
         plugin.settingsSchema = validatedSettingsSchema(json.value(QStringLiteral("settings")));
         plugin.auth = json.value(QStringLiteral("auth")).toString().left(40);
         plugin.fileExport = json.value(QStringLiteral("fileExport")).toBool();
+        plugin.batchTranslate =
+            plugin.type == QStringLiteral("translate") && json.value(QStringLiteral("batchTranslate")).toBool();
         const QJsonObject game = json.value(QStringLiteral("game")).toObject();
         plugin.gameKind = game.value(QStringLiteral("kind")).toString().trimmed().left(40);
         plugin.gameTab = game.value(QStringLiteral("tab")).toString().trimmed().left(40);
@@ -1173,6 +1175,7 @@ QVariantList Plugins::plugins() const
             {QStringLiteral("settingValues"), pluginSettings(p).toVariantMap()},
             {QStringLiteral("auth"), p.auth},
             {QStringLiteral("fileExport"), p.fileExport},
+            {QStringLiteral("batchTranslate"), p.batchTranslate},
             {QStringLiteral("gameKind"), p.gameKind},
             {QStringLiteral("gameTab"), p.gameTab},
             {QStringLiteral("gameDescription"), p.gameDescription},
@@ -1459,6 +1462,48 @@ void Plugins::translate(const Plugin &plugin, const QString &text, const QString
         else
             done({}, error.isEmpty() ? Plugins::tr("The translation add-on could not translate that.") : error);
     });
+}
+
+QStringList Plugins::validatedBatchTranslations(const QJsonObject &answer, qsizetype expectedCount)
+{
+    if (!answer.value(QStringLiteral("ok")).toBool() || expectedCount <= 0 || expectedCount > 10)
+        return {};
+    const QJsonArray texts = answer.value(QStringLiteral("texts")).toArray();
+    if (texts.size() != expectedCount)
+        return {};
+    QStringList out;
+    out.reserve(texts.size());
+    for (const QJsonValue &value : texts) {
+        const QString text = value.toString().trimmed();
+        // A missing, empty or runaway entry breaks count/order trust:
+        // reject the whole batch so core can fall back one by one.
+        if (text.isEmpty() || text.size() > 4000)
+            return {};
+        out << text;
+    }
+    return out;
+}
+
+void Plugins::translateMany(const Plugin &plugin, const QStringList &texts, const QString &source,
+                            const QString &target, std::function<void(const QStringList &, const QString &)> done)
+{
+    QJsonArray array;
+    for (const QString &text : texts)
+        array.append(text);
+    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("translateMany")},
+                              {QStringLiteral("texts"), array},
+                              {QStringLiteral("source"), source},
+                              {QStringLiteral("target"), target}};
+    runPlugin(plugin, request, kTranslateBatchTimeoutMs,
+              [done, count = texts.size()](const QJsonObject &json, const QString &error) {
+                  const QStringList translated =
+                      error.isEmpty() ? validatedBatchTranslations(json, count) : QStringList{};
+                  if (!translated.isEmpty())
+                      done(translated, {});
+                  else
+                      done({}, error.isEmpty() ? Plugins::tr("The translation add-on could not translate that batch.")
+                                               : error);
+              });
 }
 
 const Plugins::Plugin *Plugins::contextPlugin() const

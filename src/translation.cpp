@@ -125,7 +125,8 @@ void TranslationService::translateMany(const QStringList &texts, const QString &
         return;
     }
 
-    constexpr int limit = 10; // Session sends batches of 10; keep the limit aligned.
+    constexpr int limit = 10;           // Session sends batches of 10; keep the limit aligned.
+    constexpr int maxBatchChars = 8000; // One provider call must stay a sane size.
     int offset = 0;
     int jobsLeft = 0;
     auto shared = std::make_shared<QStringList>(results);
@@ -139,7 +140,13 @@ void TranslationService::translateMany(const QStringList &texts, const QString &
     };
 
     while (offset < missing.size()) {
-        const int n = qMin(limit, missing.size() - offset);
+        int n = 0;
+        int chars = 0;
+        while (offset + n < missing.size() && n < limit &&
+               (n == 0 || chars + missing[offset + n].size() <= maxBatchChars)) {
+            chars += missing[offset + n].size();
+            ++n;
+        }
         QStringList chunk = missing.mid(offset, n);
         QList<int> chunkAt = missingAt.mid(offset, n);
         offset += n;
@@ -205,6 +212,44 @@ void TranslationService::dispatch(Job job)
 
 void TranslationService::dispatchViaAddon(Job job, const QString &addonId)
 {
+    const Plugins::Plugin *found = Plugins::instance()->translatePluginFor(job.from, job.to);
+    if (!found || found->id != addonId) {
+        completeJob(std::move(job), QStringList(job.texts.size(), QString()),
+                    tr("Install a translation add-on in Settings → Add-ons to translate new lines."));
+        return;
+    }
+    // One line, or an older add-on with no batch support: the original
+    // one-line-at-a-time contract, unchanged.
+    if (job.texts.size() <= 1 || !found->batchTranslate) {
+        dispatchViaAddonSequential(std::move(job), addonId);
+        return;
+    }
+    const Plugins::Plugin plugin = *found;
+    const QStringList texts = job.texts;
+    const QString from = job.from;
+    const QString to = job.to;
+    // The active line is first in the batch, and one provider call for
+    // ten lines answers about as fast as one call for the active line
+    // alone, so batching does not delay what is on screen.
+    Plugins::instance()->translateMany(
+        plugin, texts, from, to,
+        [this, job = std::move(job), addonId](const QStringList &translated, const QString &error) mutable {
+            if (!error.isEmpty() || translated.size() != job.texts.size()) {
+                // Mismatch, provider failure or an add-on that claimed
+                // batch support but cannot do it: same lines, one by
+                // one, exactly as before batching existed.
+                dispatchViaAddonSequential(std::move(job), addonId);
+                return;
+            }
+            for (qsizetype i = 0; i < translated.size(); ++i)
+                finishTranslation(cacheKey(QStringLiteral("addon:") + addonId, job.from, job.to, job.texts[i]),
+                                  translated[i]);
+            completeJob(std::move(job), translated, QString());
+        });
+}
+
+void TranslationService::dispatchViaAddonSequential(Job job, const QString &addonId)
+{
     struct State {
         Job job;
         QStringList results;
@@ -213,8 +258,9 @@ void TranslationService::dispatchViaAddon(Job job, const QString &addonId)
     auto state = std::make_shared<State>();
     state->results = QStringList(job.texts.size());
     state->job = std::move(job);
-    // One line at a time: the contract is a single word or line per run,
-    // and lookahead batches must not spawn a process per line at once.
+    // One line at a time: the old contract is a single word or line per
+    // run, and lookahead batches must not spawn a process per line at
+    // once. Batch-capable add-ons take the one-run path above instead.
     auto step = std::make_shared<std::function<void()>>();
     *step = [this, state, step, addonId]() {
         if (state->at >= state->job.texts.size()) {

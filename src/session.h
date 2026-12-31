@@ -283,7 +283,9 @@ private:
     void refreshCues();
     void updateActive(int index);
     void translateActive();
-    // Batch of 10 cues per API call; next batch only after playhead advances 8 cues.
+    // Lookahead batch of up to 10 cues in one add-on run when the
+    // add-on supports batch translation (#167); next batch only after
+    // the playhead advances 8 cues.
     void requestNextTranslationBatch();
     void startScan(const QString &location, bool isUrl);
     void stopScan();
