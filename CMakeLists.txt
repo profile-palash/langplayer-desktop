@@ -164,7 +164,9 @@ set(LANGPLAYER_PRO_PUBLIC_KEY_HEX "" CACHE STRING
 set(LANGPLAYER_PLUGIN_PUBLIC_KEY_HEX "" CACHE STRING
   "Dev/sandbox only: Ed25519 public key(s), 64 hex chars each, comma-separated, for signed add-on packages")
 # Known throwaway keys that must never ship: the tst_pro fixture, the
-# 2026-12-31 local sandbox pair, the RFC 8032 test key, and all-zero.
+# 2026-12-31 local sandbox pair, the RFC 8032 test key, all-zero, and
+# the 2026-12-31 captured-answer server keys (tests/fixtures/
+# account-answers/, whose licence/plugin keys are in manifest.json).
 # Keep in sync with DENIED_KEYS in tools/release_preflight.py.
 set(_lp_denied_keys
   "9bab975aab32d27b1bce51f0f8cfbb0df090f93ca296dbe3b880cff69d78629d"

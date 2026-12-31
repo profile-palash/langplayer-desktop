@@ -126,15 +126,31 @@ private:
 #endif
     }
 
+    // The saved answers were captured at 2026-12-31T22:35:39Z; their
+    // Pro passes and paid periods end in January/February 2027.
+    // Freezing the test clock an hour after capture keeps replaying
+    // them proving the same states after those dates pass, instead
+    // of the suite starting to fail on a calendar date.
+    static constexpr qint64 kCapturedNow = 1798756539 + 3600;
+
     static QJsonObject loadCapturedAnswer(const QString &name)
     {
         const QString path = QDir(capturedAnswersDir()).filePath(name + QStringLiteral(".json"));
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly)) {
-            qWarning("missing captured server answer: %s", qPrintable(path));
+            QTest::qFail(qPrintable(QStringLiteral("missing captured server answer: %1").arg(path)), __FILE__,
+                         __LINE__);
             return {};
         }
-        return QJsonDocument::fromJson(file.readAll()).object();
+        QJsonParseError parseError;
+        const QJsonObject record = QJsonDocument::fromJson(file.readAll(), &parseError).object();
+        if (parseError.error != QJsonParseError::NoError || record.isEmpty()) {
+            QTest::qFail(qPrintable(QStringLiteral("bad captured server answer %1: %2")
+                                        .arg(path, parseError.errorString())),
+                         __FILE__, __LINE__);
+            return {};
+        }
+        return record;
     }
 
 private slots:
@@ -152,6 +168,7 @@ private slots:
             qputenv("LANGPLAYER_PRO_PUBLIC_KEY_HEX", licenceKey);
         ProService::instance()->clearForTesting();
     }
+    void init() { ProService::instance()->setNowForTesting(kCapturedNow); }
     void cleanup() { ProService::instance()->clearForTesting(); }
 
     void onboardingGateFreeProGuideAndExistingUser()
@@ -507,6 +524,22 @@ private slots:
         QCOMPARE(pro->devicesMax(), 3);
         QCOMPARE(pro->deviceRemovalsUsed(), 0);
         QVERIFY(!pro->deviceRemovalLimitReached());
+        // Same real answer with the removal cap reached (the captured
+        // account had used none): plain note, Remove disabled in UI.
+        QJsonObject capped = loadCapturedAnswer(QStringLiteral("paused-here"));
+        QJsonObject cappedBody = capped.value(QStringLiteral("body")).toObject();
+        cappedBody[QStringLiteral("device_removals")] =
+            QJsonObject{{QStringLiteral("device_removals_used_30d"), 3},
+                        {QStringLiteral("device_removals_max_30d"), 3},
+                        {QStringLiteral("device_removal_next_allowed_at"), QStringLiteral("2027-01-30T00:00:00Z")}};
+        capped[QStringLiteral("body")] = cappedBody;
+        fake.queueCaptured(capped);
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->deviceLimitReached());
+        QCOMPARE(pro->deviceRemovalsUsed(), 3);
+        QVERIFY(pro->deviceRemovalLimitReached());
+        QVERIFY(pro->deviceRemovalNote().contains(QStringLiteral("contact support")));
         // Server refusal is plain and keeps the pending session.
         fake.queue(429,
                    {{QStringLiteral("error"), QStringLiteral("device_removal_limit")},
@@ -837,8 +870,9 @@ private slots:
         QVERIFY(pro->signedIn() && !pro->isActive());
         QVERIFY(!pro->subscriptionActive());
 
-        const QString future = QDateTime::currentDateTimeUtc().addDays(180).toString(Qt::ISODate);
-        const QString past = QDateTime::currentDateTimeUtc().addDays(-1).toString(Qt::ISODate);
+        const QDateTime captured = QDateTime::fromSecsSinceEpoch(kCapturedNow, Qt::UTC);
+        const QString future = captured.addDays(180).toString(Qt::ISODate);
+        const QString past = captured.addDays(-1).toString(Qt::ISODate);
         auto summary = [&future](const QString &status, bool has = true) {
             return QJsonObject{{QStringLiteral("has_subscription"), has},
                                {QStringLiteral("status"), status},
@@ -956,7 +990,8 @@ private slots:
         FakeAccountServer fake;
         QVERIFY(fake.listen());
         ProService *pro = ProService::instance();
-        const QString future = QDateTime::currentDateTimeUtc().addDays(180).toString(Qt::ISODate);
+        const QString future =
+            QDateTime::fromSecsSinceEpoch(kCapturedNow, Qt::UTC).addDays(180).toString(Qt::ISODate);
         const QJsonObject activeSub{{QStringLiteral("has_subscription"), true},
                                     {QStringLiteral("status"), QStringLiteral("active")},
                                     {QStringLiteral("plan"), QStringLiteral("yearly")},

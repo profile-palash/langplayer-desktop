@@ -373,6 +373,8 @@ ProService *ProService::create(QQmlEngine *, QJSEngine *)
 
 qint64 ProService::effectiveNow() const
 {
+    if (m_nowForTesting > 0)
+        return m_nowForTesting;
     const qint64 now = QDateTime::currentSecsSinceEpoch();
     if (now > m_lastSeen) {
         m_lastSeen = now;
@@ -1577,8 +1579,16 @@ void ProService::setPluginKeysForTesting(const QList<QByteArray> &keys)
     m_pluginKeysForTesting = keys;
 }
 
+void ProService::setNowForTesting(qint64 unixSeconds)
+{
+    m_nowForTesting = unixSeconds;
+    m_wasActive = isActive();
+    emit changed();
+}
+
 void ProService::clearForTesting()
 {
+    m_nowForTesting = 0;
     m_serverUrl = productionServerUrl();
     m_serverUrlForTesting = false;
     m_pluginKeysForTesting.clear();
