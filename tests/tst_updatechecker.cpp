@@ -78,12 +78,16 @@ void TestUpdateChecker::ed25519RejectsTampering()
 
 void TestUpdateChecker::signatureInactiveUntilKeyConfigured()
 {
-    // No public key is built in yet (#189): verification must say so
+    // With no public key built in (#189), verification must say so
     // honestly instead of pretending, and verifyMetadata must refuse.
-#ifndef LANGPLAYER_UPDATE_PUBLIC_KEY_HEX
-    QVERIFY(!UpdateSignature::required());
-    QVERIFY(UpdateSignature::publicKey().isEmpty());
+    // With Palash's key built in, it is required and a bogus signature
+    // still refuses. The define is private to the core target, so this
+    // branches on the runtime state instead of the preprocessor.
+    if (UpdateSignature::required()) {
+        QCOMPARE(UpdateSignature::publicKey().size(), 32);
+    } else {
+        QVERIFY(UpdateSignature::publicKey().isEmpty());
+    }
     QVERIFY(!UpdateSignature::verifyMetadata(QByteArrayLiteral("{}"), QByteArrayLiteral("AAAA")));
-#endif
 }
 #include "tst_updatechecker.moc"

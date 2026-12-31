@@ -119,12 +119,14 @@ elseif(APPLE)
 elseif(UNIX)
   target_link_libraries(langplayer_core PUBLIC Qt6::DBus) # Secret Service
 endif()
-# Signed update metadata (#189): the Ed25519 public key, once Palash has
-# generated the pair and chosen where the private key lives
-# (docs/update-signing.md). Empty = verification inactive, as before.
-set(LANGPLAYER_UPDATE_PUBLIC_KEY_HEX "" CACHE STRING "Ed25519 public key (64 hex chars) for signed update metadata")
+# Signed update metadata (#189): Palash's Ed25519 public key. The
+# private key lives only in the LANGPLAYER_UPDATE_SIGNING_KEY Actions
+# secret and Palash's backup (docs/update-signing.md).
+set(LANGPLAYER_UPDATE_PUBLIC_KEY_HEX "1da970bfac1013707475da13ac3fcfbceefea674399945fdcc20a05666585cc6" CACHE STRING "Ed25519 public key (64 hex chars) for signed update metadata")
 if(NOT LANGPLAYER_UPDATE_PUBLIC_KEY_HEX STREQUAL "")
-  if(NOT LANGPLAYER_UPDATE_PUBLIC_KEY_HEX MATCHES "^[0-9a-fA-F]{64}$")
+  string(LENGTH "${LANGPLAYER_UPDATE_PUBLIC_KEY_HEX}" _update_key_length)
+  if(NOT _update_key_length EQUAL 64
+     OR NOT LANGPLAYER_UPDATE_PUBLIC_KEY_HEX MATCHES "^[0-9a-fA-F]+$")
     message(FATAL_ERROR "LANGPLAYER_UPDATE_PUBLIC_KEY_HEX must be 64 hex characters")
   endif()
   target_compile_definitions(langplayer_core PRIVATE

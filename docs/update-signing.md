@@ -5,7 +5,7 @@ website over HTTPS. HTTPS proves the file came from the website
 server; it does not prove the file is the one the release process
 published. A detached signature closes that gap.
 
-## Design (implemented, not yet activated)
+## Design (implemented and activated 2026-12-31)
 
 - The release process publishes `latest-release.json.sig` next to
   `latest-release.json`: one line of base64, an Ed25519 signature
@@ -20,9 +20,9 @@ published. A detached signature closes that gap.
   A missing, malformed or wrong signature shows the same plain
   "Could not check for updates" message as a network failure and
   never prompts an update.
-- Until a public key is built in, verification is **inactive** and
-  the check behaves as before (HTTPS only). Nothing pretends to
-  verify. The build prints which state it is in.
+- The public key is built in (CMakeLists.txt), so verification is
+  **active** in builds from this change on. Older builds keep the
+  previous HTTPS-only check. The build prints which state it is in.
 - This key is only for update metadata. Keep it separate from any
   future Pro licence or add-on signing keys.
 
@@ -32,7 +32,8 @@ Palash chose on 2026-12-31: **private key in a GitHub Actions secret,
 with a backup**. The workflow side is ready:
 
 - `tools/sign_update_metadata.sh` signs with the
-  `LANGPLAYER_UPDATE_SIGNING_KEY` secret (Ed25519 private key, PEM),
+  `LANGPLAYER_UPDATE_SIGNING_KEY` secret (Ed25519 private key, PEM or
+  unencrypted OpenSSH format),
   verifies its own signature, and refuses to publish once a public key
   is embedded but the secret is missing or does not match it.
 - The release workflow signs `latest-release.json` whenever it updates
@@ -40,24 +41,13 @@ with a backup**. The workflow side is ready:
 - The manual **Sign update metadata** workflow signs the homepage's
   current file without a desktop release.
 
-Activation is deliberately **not** done yet, because the backup must
-exist first and a private key must never travel through chat, the
-repository, logs or memory. Exact remaining steps, in order:
-
-1. Palash generates the pair on his own computer (below) and saves the
-   private key in his password manager or another encrypted backup he
-   controls. That saved copy is the backup.
-2. Palash adds the same private key (whole PEM file contents) as the
-   repository Actions secret `LANGPLAYER_UPDATE_SIGNING_KEY` in
-   `profile-palash/langplayer-desktop` (Settings → Secrets and
-   variables → Actions). GitHub never shows it again after saving.
-3. Palash sends Muse only the 64-hex **public** key. That is safe to
-   share; it is embedded in the app.
-4. Muse runs the **Sign update metadata** workflow, verifies the live
-   `latest-release.json.sig` against the public key, then embeds the
-   public key in `CMakeLists.txt` in a normal PR. From the first
-   release built with it, a missing or wrong signature fails the
-   update check plainly and never prompts an update.
+Activation was completed on 2026-12-31: Palash generated the pair,
+saved the private key in his backup, added it as the repository
+Actions secret, and shared only the public key. The **Sign update
+metadata** workflow publishes the live `latest-release.json.sig`,
+verified against the public key, before the first release built with
+the embedded public key. The private key must never travel through chat, the
+repository, logs or memory.
 
 If the private key is lost, a new pair must be generated and shipped
 in an app update before signed metadata can be trusted again; old
