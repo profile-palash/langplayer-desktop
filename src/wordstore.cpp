@@ -2,6 +2,7 @@
 
 #include "apppaths.h"
 #include "appsettings.h"
+#include "database.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -135,17 +136,15 @@ bool WordStore::openDatabase()
     if (m_db.isOpen())
         return true;
     const QString path = AppPaths::wordsDatabasePath();
-    QDir().mkpath(QFileInfo(path).absolutePath());
     const QString conn = QStringLiteral("langplayer-words-%1").arg(QUuid::createUuid().toString(QUuid::Id128));
-    m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
-    m_db.setDatabaseName(path);
-    if (!m_db.open()) {
+    // Shared setup with the history connection (#186): WAL,
+    // synchronous=NORMAL, busy_timeout, foreign_keys.
+    m_db = Database::open(path, conn);
+    if (!m_db.isOpen()) {
         m_error = m_db.lastError().text();
         emit errorChanged();
         return false;
     }
-    QSqlQuery pragma(m_db);
-    pragma.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
     if (!ensureSchema())
         return false;
     m_error.clear();
@@ -261,6 +260,17 @@ bool WordStore::ensureSchema()
                                "ON saved_words(context_key)"))) {
         m_error = q.lastError().text();
         return false;
+    }
+    // Practice filters by language + saved time and sorts newest first;
+    // Stats reads attempts in time order (#177).
+    for (const char *index : {"CREATE INDEX IF NOT EXISTS saved_words_saved_at ON saved_words(saved_at DESC, id DESC)",
+                              "CREATE INDEX IF NOT EXISTS saved_words_language_saved "
+                              "ON saved_words(language, saved_at DESC, id DESC)",
+                              "CREATE INDEX IF NOT EXISTS match_attempts_at ON match_attempts(at, id)"}) {
+        if (!q.exec(QString::fromLatin1(index))) {
+            m_error = q.lastError().text();
+            return false;
+        }
     }
     q.exec(QStringLiteral("INSERT INTO schema_meta(key, value) VALUES('version', '2') "
                           "ON CONFLICT(key) DO UPDATE SET value = excluded.value"));
@@ -392,7 +402,7 @@ qint64 WordStore::save(const QString &word, const QStringList &cues, const QStri
         emit errorChanged();
         return -1;
     }
-    emit wordsChanged();
+    emitWordsChanged();
     if (existing >= 0)
         return existing;
     const QVariant inserted = q.lastInsertId();
@@ -443,7 +453,7 @@ bool WordStore::updateDetails(qint64 id, const QString &dictDefinition, const QS
         emit errorChanged();
         return false;
     }
-    emit wordsChanged();
+    emitWordsChanged();
     return true;
 }
 
@@ -503,7 +513,7 @@ bool WordStore::recordResult(qint64 id, bool correct)
         log.addBindValue(correct ? 1 : 0);
         log.exec();
     }
-    emit wordsChanged();
+    emitWordsChanged();
     return true;
 }
 
@@ -546,26 +556,257 @@ WordStore::Row WordStore::rowFromQuery(QSqlQuery &query) const
     return row;
 }
 
-QList<WordStore::Row> WordStore::rowsInRange(const QString &rangeKey) const
+void WordStore::emitWordsChanged()
+{
+    if (m_batchDepth > 0) {
+        m_batchPending = true;
+        return;
+    }
+    emit wordsChanged();
+}
+
+void WordStore::beginBatch()
+{
+    ++m_batchDepth;
+}
+
+void WordStore::endBatch()
+{
+    if (m_batchDepth > 0)
+        --m_batchDepth;
+    if (m_batchDepth == 0 && m_batchPending) {
+        m_batchPending = false;
+        emit wordsChanged();
+    }
+}
+
+// Callers must call the condition builders in placeholder order, in
+// separate statements: each appends its bound values to binds.
+QString WordStore::rangeCondition(const QString &rangeKey, QVariantList *binds) const
+{
+    if (rangeKey == u"all" || rangeKey.isEmpty())
+        return QStringLiteral("1");
+    const QDateTime now = QDateTime::currentDateTime();
+    const QString start = rangeStartIso(rangeKey, now);
+    if (start.isEmpty())
+        return QStringLiteral("0"); // unknown range key matches nothing
+    binds->append(start);
+    if (rangeKey == u"day") {
+        binds->append(now.date().addDays(1).startOfDay(now.timeZone()).toUTC().toString(Qt::ISODateWithMs));
+        return QStringLiteral("saved_at >= ? AND saved_at < ?");
+    }
+    return QStringLiteral("saved_at >= ?");
+}
+
+QString WordStore::languageCondition(const QString &languageFilter, QVariantList *binds) const
+{
+    const QString filter = languageFilter.trimmed();
+    if (filter.isEmpty() || filter == u"all")
+        return QStringLiteral("1");
+    binds->append(filter);
+    return QStringLiteral("(language = '' OR lower(language) = lower(?))");
+}
+
+QString WordStore::libraryCondition(const QString &rangeKey, const QString &languageFilter, const QString &query,
+                                    const QString &status, QVariantList *binds) const
+{
+    QStringList parts{rangeCondition(rangeKey, binds), languageCondition(languageFilter, binds)};
+    if (status == u"weak")
+        parts << QStringLiteral("wrong_count > 0");
+    else if (!status.isEmpty() && status != u"all") {
+        parts << QStringLiteral("status = ?");
+        binds->append(status);
+    }
+    const QString needle = query.trimmed();
+    if (!needle.isEmpty()) {
+        QString pattern = needle;
+        pattern.replace(QLatin1Char('\\'), QStringLiteral("\\\\"))
+            .replace(QLatin1Char('%'), QStringLiteral("\\%"))
+            .replace(QLatin1Char('_'), QStringLiteral("\\_"));
+        pattern = QLatin1Char('%') + pattern + QLatin1Char('%');
+        parts << QStringLiteral("(lower(word) LIKE lower(?) ESCAPE '\\' OR lower(word_norm) LIKE lower(?) "
+                                "ESCAPE '\\' OR lower(dict_definition) LIKE lower(?) ESCAPE '\\' OR "
+                                "lower(ai_context_definition) LIKE lower(?) ESCAPE '\\' OR "
+                                "lower(cues) LIKE lower(?) ESCAPE '\\')");
+        for (int i = 0; i < 5; ++i)
+            binds->append(pattern);
+    }
+    return parts.join(QStringLiteral(" AND "));
+}
+
+QString WordStore::libraryOrder(const QString &status, const QString &sort)
+{
+    if (status == u"weak")
+        return QStringLiteral("wrong_count DESC, CAST(correct_count AS REAL) / MAX(1, correct_count + wrong_count) "
+                              "ASC, lower(word) ASC, saved_at DESC, id DESC");
+    if (sort == u"word")
+        return QStringLiteral("lower(word) ASC, saved_at DESC, id DESC");
+    return QStringLiteral("saved_at DESC, id DESC");
+}
+
+namespace {
+const QString kRowColumns = QStringLiteral(
+    "id, word, word_norm, cues, dict_definition, ai_context_definition, saved_at, correct_count, wrong_count, "
+    "consecutive_correct, status, translation, ipa, language, source");
+void bindAll(QSqlQuery &query, const QVariantList &binds)
+{
+    for (const QVariant &value : binds)
+        query.addBindValue(value);
+}
+} // namespace
+
+QList<WordStore::Row> WordStore::rowsInRange(const QString &rangeKey, const QString &languageFilter, int limit) const
 {
     QList<Row> rows;
     if (!m_db.isOpen())
         return rows;
+    QVariantList binds;
+    QString where = rangeCondition(rangeKey, &binds);
+    where += QStringLiteral(" AND ") + languageCondition(languageFilter, &binds);
     QSqlQuery q(m_db);
     // saved_at only has millisecond resolution, so words saved in the same millisecond tie.
     // Break ties by id (insertion order) so the newest word is always first; without it SQLite
     // may return tied rows in any order.
-    q.exec(QStringLiteral("SELECT id, word, word_norm, cues, dict_definition, ai_context_definition, saved_at, "
-                          "correct_count, wrong_count, consecutive_correct, status, translation, ipa, language, "
-                          "source "
-                          "FROM saved_words ORDER BY saved_at DESC, id DESC"));
-    const QDateTime now = QDateTime::currentDateTime();
-    while (q.next()) {
-        Row row = rowFromQuery(q);
-        if (inRange(row.savedAt, rangeKey, now))
-            rows.append(row);
-    }
+    q.prepare(QStringLiteral("SELECT %1 FROM saved_words WHERE %2 ORDER BY saved_at DESC, id DESC%3")
+                  .arg(kRowColumns, where, limit >= 0 ? QStringLiteral(" LIMIT ?") : QString()));
+    bindAll(q, binds);
+    if (limit >= 0)
+        q.addBindValue(limit);
+    if (!q.exec())
+        return rows;
+    while (q.next())
+        rows.append(rowFromQuery(q));
     return rows;
+}
+
+WordStore::PracticeCounts WordStore::practiceCounts(const QString &rangeKey, const QString &languageFilter) const
+{
+    PracticeCounts counts;
+    if (!m_db.isOpen())
+        return counts;
+    QVariantList binds;
+    QString where = rangeCondition(rangeKey, &binds);
+    where += QStringLiteral(" AND ") + languageCondition(languageFilter, &binds);
+    QSqlQuery q(m_db);
+    q.prepare(
+        QStringLiteral("SELECT COUNT(*), "
+                       "COALESCE(SUM(status = 'learning'), 0), COALESCE(SUM(status = 'mastered'), 0), "
+                       "COALESCE(SUM(trim(ai_context_definition) != '' OR trim(dict_definition) != ''), 0), "
+                       "COUNT(DISTINCT CASE WHEN trim(ai_context_definition) != '' THEN trim(ai_context_definition) "
+                       "WHEN trim(dict_definition) != '' THEN trim(dict_definition) END) "
+                       "FROM saved_words WHERE %1")
+            .arg(where));
+    bindAll(q, binds);
+    if (q.exec() && q.next()) {
+        counts.total = q.value(0).toInt();
+        counts.countLearning = q.value(1).toInt();
+        counts.countMastered = q.value(2).toInt();
+        counts.countNew = counts.total - counts.countLearning - counts.countMastered;
+        counts.withMeaning = q.value(3).toInt();
+        counts.distinctMeanings = q.value(4).toInt();
+    }
+    QVariantList allBinds;
+    QSqlQuery all(m_db);
+    all.prepare(
+        QStringLiteral("SELECT COUNT(*) FROM saved_words WHERE %1").arg(languageCondition(languageFilter, &allBinds)));
+    bindAll(all, allBinds);
+    if (all.exec() && all.next())
+        counts.allSaved = all.value(0).toInt();
+    return counts;
+}
+
+QList<WordStore::Row> WordStore::libraryRows(const QString &rangeKey, const QString &languageFilter,
+                                             const QString &query, const QString &status, const QString &sort,
+                                             int offset, int limit, int *total) const
+{
+    QList<Row> rows;
+    if (total)
+        *total = 0;
+    if (!m_db.isOpen() || limit <= 0)
+        return rows;
+    QVariantList binds;
+    const QString where = libraryCondition(rangeKey, languageFilter, query, status, &binds);
+    if (total) {
+        QSqlQuery count(m_db);
+        count.prepare(QStringLiteral("SELECT COUNT(*) FROM saved_words WHERE %1").arg(where));
+        bindAll(count, binds);
+        if (count.exec() && count.next())
+            *total = count.value(0).toInt();
+    }
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT %1 FROM saved_words WHERE %2 ORDER BY %3 LIMIT ? OFFSET ?")
+                  .arg(kRowColumns, where, libraryOrder(status, sort)));
+    bindAll(q, binds);
+    q.addBindValue(limit);
+    q.addBindValue(qMax(0, offset));
+    if (!q.exec())
+        return rows;
+    while (q.next())
+        rows.append(rowFromQuery(q));
+    return rows;
+}
+
+QList<qint64> WordStore::libraryIds(const QString &rangeKey, const QString &languageFilter, const QString &query,
+                                    const QString &status, const QString &sort) const
+{
+    QList<qint64> ids;
+    if (!m_db.isOpen())
+        return ids;
+    QVariantList binds;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT id FROM saved_words WHERE %1 ORDER BY %2")
+                  .arg(libraryCondition(rangeKey, languageFilter, query, status, &binds), libraryOrder(status, sort)));
+    bindAll(q, binds);
+    if (q.exec())
+        while (q.next())
+            ids.append(q.value(0).toLongLong());
+    return ids;
+}
+
+QList<qint64> WordStore::allIds(const QString &languageFilter) const
+{
+    QList<qint64> ids;
+    if (!m_db.isOpen())
+        return ids;
+    QVariantList binds;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT id FROM saved_words WHERE %1 ORDER BY saved_at DESC, id DESC")
+                  .arg(languageCondition(languageFilter, &binds)));
+    bindAll(q, binds);
+    if (q.exec())
+        while (q.next())
+            ids.append(q.value(0).toLongLong());
+    return ids;
+}
+
+bool WordStore::rowById(qint64 id, Row *row) const
+{
+    if (!m_db.isOpen() || !row)
+        return false;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT %1 FROM saved_words WHERE id = ?").arg(kRowColumns));
+    q.addBindValue(id);
+    if (!q.exec() || !q.next())
+        return false;
+    *row = rowFromQuery(q);
+    return true;
+}
+
+QStringList WordStore::savedTimes(const QString &rangeKey, const QString &languageFilter) const
+{
+    QStringList times;
+    if (!m_db.isOpen())
+        return times;
+    QVariantList binds;
+    QString where = rangeCondition(rangeKey, &binds);
+    where += QStringLiteral(" AND ") + languageCondition(languageFilter, &binds);
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT saved_at FROM saved_words WHERE %1 ORDER BY saved_at ASC, id ASC").arg(where));
+    bindAll(q, binds);
+    if (q.exec())
+        while (q.next())
+            times.append(q.value(0).toString());
+    return times;
 }
 
 QList<WordStore::Row> WordStore::matchRows(const QString &languageFilter, const QString &meaningSource,
@@ -681,7 +922,13 @@ QVariantMap WordStore::counts() const
 
 int WordStore::countInRange(const QString &rangeKey) const
 {
-    return int(rowsInRange(rangeKey).size());
+    if (!m_db.isOpen())
+        return 0;
+    QVariantList binds;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT COUNT(*) FROM saved_words WHERE %1").arg(rangeCondition(rangeKey, &binds)));
+    bindAll(q, binds);
+    return q.exec() && q.next() ? q.value(0).toInt() : 0;
 }
 
 int WordStore::deleteWords(const QList<qint64> &ids)
@@ -725,7 +972,7 @@ int WordStore::deleteWords(const QList<qint64> &ids)
         return -1;
     }
     if (deleted > 0)
-        emit wordsChanged();
+        emitWordsChanged();
     return deleted;
 }
 
@@ -774,7 +1021,7 @@ bool WordStore::replaceDatabase(const QString &snapshotPath, QString *error)
             *error = m_error;
         return false;
     }
-    emit wordsChanged();
+    emitWordsChanged();
     return true;
 }
 
@@ -923,7 +1170,7 @@ bool WordStore::mergeDatabase(const QString &otherPath, int *added, QString *err
     detach();
     if (added)
         *added = inserted;
-    emit wordsChanged();
+    emitWordsChanged();
     return true;
 }
 

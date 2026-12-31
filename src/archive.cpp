@@ -1,5 +1,6 @@
 #include "archive.h"
 
+#include <QBuffer>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -132,113 +133,102 @@ QList<File> readTarFile(const QString &path, QString *error)
 }
 
 namespace {
+
 quint16 le16(const QByteArray &b, qsizetype at)
 {
     return quint16(quint8(b[at])) | quint16(quint16(quint8(b[at + 1])) << 8);
 }
+
 quint32 le32(const QByteArray &b, qsizetype at)
 {
     return quint32(le16(b, at)) | (quint32(le16(b, at + 2)) << 16);
 }
-} // namespace
-QMap<QString, QByteArray> readZip(const QByteArray &zip, QString *error)
-{
-    QMap<QString, QByteArray> files;
-    qint64 totalPlain = 0;
-    qsizetype at = 0;
-    while (at + 30 <= zip.size() && le32(zip, at) == 0x04034b50) {
-        const quint16 method = le16(zip, at + 8);
-        const quint32 csize = le32(zip, at + 18);
-        const quint32 psize = le32(zip, at + 22);
-        const quint16 nlen = le16(zip, at + 26);
-        const quint16 elen = le16(zip, at + 28);
-        const qsizetype nameAt = at + 30;
-        const qsizetype dataAt = nameAt + nlen + elen;
-        totalPlain += psize;
-        if (dataAt + csize > zip.size() || psize > 512 * 1024 * 1024 || totalPlain > 512 * 1024 * 1024 ||
-            files.size() > 10000) {
-            if (error)
-                *error = QStringLiteral("Package is damaged.");
-            return {};
-        }
-        const QString name = QString::fromUtf8(zip.mid(nameAt, nlen));
-        const QByteArray data = zip.mid(dataAt, csize);
-        at = dataAt + csize;
-        if (name.isEmpty() || name.endsWith(u'/'))
-            continue;
-        const QString clean = QDir::cleanPath(name);
-        if (clean.startsWith(u'/') || clean == ".." || clean.startsWith(QStringLiteral("../"))) {
-            if (error)
-                *error = QStringLiteral("Package contains an unsafe path.");
-            return {};
-        }
-        if (method == 0)
-            files.insert(clean, data);
-        else if (method == 8) {
-            QByteArray plain(psize, Qt::Uninitialized);
-            z_stream st{};
-            st.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(data.constData()));
-            st.avail_in = uInt(data.size());
-            st.next_out = reinterpret_cast<Bytef *>(plain.data());
-            st.avail_out = uInt(plain.size());
-            if (inflateInit2(&st, -MAX_WBITS) != Z_OK || inflate(&st, Z_FINISH) != Z_STREAM_END ||
-                st.total_out != psize) {
-                inflateEnd(&st);
-                if (error)
-                    *error = QStringLiteral("Package is damaged.");
-                return {};
-            }
-            inflateEnd(&st);
-            files.insert(clean, plain);
-        } else {
-            if (error)
-                *error = QStringLiteral("Package uses an unsupported compression.");
-            return {};
-        }
-    }
-    if (files.isEmpty() && error)
-        *error = QStringLiteral("That file is not a package.");
-    return files;
-}
 
-bool checksumOk(const QByteArray &bytes, const QString &expectedSha256, bool required)
+constexpr qint64 kMaxPlainBytes = 512 * 1024 * 1024;
+constexpr qsizetype kMaxZipEntries = 10000;
+constexpr qint64 kMaxEntryReadBytes = 16 * 1024 * 1024;
+constexpr qint64 kChunkBytes = 64 * 1024;
+
+// Stream one entry's plain contents to out, chunk by chunk, verifying
+// the plain size. Returns false with a plain error on any damage.
+bool extractEntry(QFile &zip, const ZipEntry &entry, QIODevice &out, QString *error)
 {
-    const QString expected = expectedSha256.trimmed();
-    if (expected.isEmpty())
-        return !required;
-    static const QRegularExpression hex(QStringLiteral("^[0-9a-fA-F]{64}$"));
-    if (!hex.match(expected).hasMatch())
+    const auto damaged = [&] {
+        if (error)
+            *error = QStringLiteral("Package is damaged.");
         return false;
-    const QString sha = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
-    return sha.compare(expected, Qt::CaseInsensitive) == 0;
+    };
+    if (!zip.seek(entry.dataOffset))
+        return damaged();
+    qint64 written = 0;
+    if (entry.method == 0) {
+        qint64 left = entry.compressedSize;
+        while (left > 0) {
+            const QByteArray chunk = zip.read(qMin(kChunkBytes, left));
+            if (chunk.isEmpty() || out.write(chunk) != chunk.size())
+                return damaged();
+            left -= chunk.size();
+            written += chunk.size();
+        }
+    } else if (entry.method == 8) {
+        z_stream stream{};
+        if (inflateInit2(&stream, -MAX_WBITS) != Z_OK)
+            return damaged();
+        qint64 left = entry.compressedSize;
+        QByteArray in;
+        QByteArray plain(kChunkBytes, Qt::Uninitialized);
+        int result = Z_OK;
+        while (result == Z_OK) {
+            if (stream.avail_in == 0 && left > 0) {
+                in = zip.read(qMin(kChunkBytes, left));
+                if (in.isEmpty()) {
+                    inflateEnd(&stream);
+                    return damaged();
+                }
+                left -= in.size();
+                stream.next_in = reinterpret_cast<Bytef *>(in.data());
+                stream.avail_in = uInt(in.size());
+            }
+            stream.next_out = reinterpret_cast<Bytef *>(plain.data());
+            stream.avail_out = uInt(plain.size());
+            result = inflate(&stream, Z_NO_FLUSH);
+            const qint64 produced = plain.size() - stream.avail_out;
+            if (produced > 0) {
+                written += produced;
+                if (written > entry.plainSize || out.write(plain.constData(), produced) != produced) {
+                    inflateEnd(&stream);
+                    return damaged();
+                }
+            }
+            if (result == Z_OK && stream.avail_in == 0 && left == 0) {
+                // Ran out of compressed data before the stream ended.
+                inflateEnd(&stream);
+                return damaged();
+            }
+        }
+        inflateEnd(&stream);
+        if (result != Z_STREAM_END)
+            return damaged();
+    } else {
+        if (error)
+            *error = QStringLiteral("Package uses an unsupported compression.");
+        return false;
+    }
+    if (written != entry.plainSize)
+        return damaged();
+    return true;
 }
 
-bool stageAndSwap(const QMap<QString, QByteArray> &files, const QString &prefix, const QString &dest,
-                  const QString &entryFile, QString *error)
+// Swap a fully written staging folder into place, keeping the previous
+// install until the new one is ready (#170).
+bool swapStagingIntoPlace(const QString &staging, const QString &dest, QString *error)
 {
-    const QString staging = dest + QStringLiteral(".staging-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto fail = [&](const QString &message) {
         QDir(staging).removeRecursively();
         if (error)
             *error = message;
         return false;
     };
-    for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
-        if (!it.key().startsWith(prefix))
-            continue;
-        const QString relative = it.key().mid(prefix.size());
-        if (relative.isEmpty() || relative.endsWith(u'/'))
-            continue;
-        const QString path = QDir(staging).filePath(relative);
-        if (!QDir().mkpath(QFileInfo(path).absolutePath()))
-            return fail(QStringLiteral("Could not write the package files."));
-        QFile file(path);
-        if (!file.open(QIODevice::WriteOnly) || file.write(it.value()) != it.value().size())
-            return fail(QStringLiteral("Could not write the package files."));
-        if (relative == entryFile)
-            file.setPermissions(file.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeGroup |
-                                QFileDevice::ExeOther);
-    }
     QDir().mkpath(QFileInfo(dest).absolutePath());
     const QString backup = dest + QStringLiteral(".old-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
     const bool hadDest = QFileInfo::exists(dest);
@@ -252,6 +242,171 @@ bool stageAndSwap(const QMap<QString, QByteArray> &files, const QString &prefix,
     if (hadDest)
         QDir(backup).removeRecursively();
     return true;
+}
+
+} // namespace
+
+bool listZipEntries(const QString &path, QList<ZipEntry> *entries, QString *error)
+{
+    entries->clear();
+    QFile zip(path);
+    if (!zip.open(QIODevice::ReadOnly)) {
+        if (error)
+            *error = QStringLiteral("That file is not a package.");
+        return false;
+    }
+    const qint64 fileSize = zip.size();
+    qint64 totalPlain = 0;
+    qint64 at = 0;
+    while (at + 30 <= fileSize) {
+        if (!zip.seek(at))
+            break;
+        const QByteArray header = zip.read(30);
+        if (header.size() != 30 || le32(header, 0) != 0x04034b50)
+            break; // central directory / end of local entries
+        ZipEntry entry;
+        entry.method = le16(header, 8);
+        entry.compressedSize = le32(header, 18);
+        entry.plainSize = le32(header, 22);
+        const quint16 nameLen = le16(header, 26);
+        const quint16 extraLen = le16(header, 28);
+        const qint64 nameAt = at + 30;
+        entry.dataOffset = nameAt + nameLen + extraLen;
+        totalPlain += entry.plainSize;
+        if (entry.dataOffset + entry.compressedSize > fileSize || entry.plainSize > kMaxPlainBytes ||
+            totalPlain > kMaxPlainBytes || entries->size() > kMaxZipEntries ||
+            (entry.method == 0 && entry.compressedSize != entry.plainSize)) {
+            if (error)
+                *error = QStringLiteral("Package is damaged.");
+            return false;
+        }
+        if (!zip.seek(nameAt)) {
+            if (error)
+                *error = QStringLiteral("Package is damaged.");
+            return false;
+        }
+        const QString name = QString::fromUtf8(zip.read(nameLen));
+        at = entry.dataOffset + entry.compressedSize;
+        if (name.isEmpty() || name.endsWith(u'/'))
+            continue;
+        const QString clean = QDir::cleanPath(name);
+        if (clean.startsWith(u'/') || clean == ".." || clean.startsWith(QStringLiteral("../"))) {
+            if (error)
+                *error = QStringLiteral("Package contains an unsafe path.");
+            return false;
+        }
+        entry.name = clean;
+        // A repeated name keeps its last entry, as the old in-memory
+        // reader's map did.
+        for (qsizetype i = 0; i < entries->size(); ++i) {
+            if (entries->at(i).name == clean) {
+                entries->removeAt(i);
+                break;
+            }
+        }
+        entries->append(entry);
+    }
+    if (entries->isEmpty()) {
+        if (error)
+            *error = QStringLiteral("That file is not a package.");
+        return false;
+    }
+    return true;
+}
+
+QByteArray readZipEntry(const QString &path, const ZipEntry &entry, QString *error)
+{
+    if (entry.plainSize > kMaxEntryReadBytes) {
+        if (error)
+            *error = QStringLiteral("Package is damaged.");
+        return {};
+    }
+    QFile zip(path);
+    if (!zip.open(QIODevice::ReadOnly)) {
+        if (error)
+            *error = QStringLiteral("That file is not a package.");
+        return {};
+    }
+    QByteArray plain;
+    plain.reserve(entry.plainSize);
+    QBuffer buffer(&plain);
+    buffer.open(QIODevice::WriteOnly);
+    if (!extractEntry(zip, entry, buffer, error))
+        return {};
+    return plain;
+}
+
+bool stageAndSwapZip(const QString &zipPath, const QList<ZipEntry> &entries, const QString &prefix, const QString &dest,
+                     const QString &entryFile, QString *error)
+{
+    QFile zip(zipPath);
+    if (!zip.open(QIODevice::ReadOnly)) {
+        if (error)
+            *error = QStringLiteral("That file is not a package.");
+        return false;
+    }
+    const QString staging = dest + QStringLiteral(".staging-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto fail = [&](const QString &message) {
+        QDir(staging).removeRecursively();
+        if (error)
+            *error = message;
+        return false;
+    };
+    for (const ZipEntry &entry : entries) {
+        if (!entry.name.startsWith(prefix))
+            continue;
+        const QString relative = entry.name.mid(prefix.size());
+        if (relative.isEmpty() || relative.endsWith(u'/'))
+            continue;
+        const QString path = QDir(staging).filePath(relative);
+        if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+            return fail(QStringLiteral("Could not write the package files."));
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly))
+            return fail(QStringLiteral("Could not write the package files."));
+        QString extractError;
+        if (!extractEntry(zip, entry, file, &extractError))
+            return fail(extractError.isEmpty() ? QStringLiteral("Could not write the package files.") : extractError);
+        file.close();
+        if (relative == entryFile)
+            file.setPermissions(file.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeGroup |
+                                QFileDevice::ExeOther);
+    }
+    return swapStagingIntoPlace(staging, dest, error);
+}
+
+bool checksumMatches(const QString &sha256Hex, const QString &expectedSha256, bool required)
+{
+    const QString expected = expectedSha256.trimmed();
+    if (expected.isEmpty())
+        return !required;
+    static const QRegularExpression hex(QStringLiteral("^[0-9a-fA-F]{64}$"));
+    if (!hex.match(expected).hasMatch())
+        return false;
+    return sha256Hex.compare(expected, Qt::CaseInsensitive) == 0;
+}
+
+bool checksumOk(const QByteArray &bytes, const QString &expectedSha256, bool required)
+{
+    const QString sha = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    return checksumMatches(sha, expectedSha256, required);
+}
+
+QString sha256OfFile(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    while (!file.atEnd()) {
+        const QByteArray chunk = file.read(kChunkBytes);
+        if (chunk.isEmpty())
+            break;
+        hash.addData(chunk);
+    }
+    if (file.error() != QFileDevice::NoError)
+        return {};
+    return QString::fromLatin1(hash.result().toHex());
 }
 
 } // namespace Archive

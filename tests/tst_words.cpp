@@ -7,6 +7,7 @@
 #include "googleauth.h"
 #include "learning.h"
 #include "plugins.h"
+#include "secretstore.h"
 #include "session.h"
 #include "translation.h"
 #include "wordstore.h"
@@ -17,7 +18,10 @@
 #include <QDir>
 #include <QFile>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QSet>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -158,6 +162,141 @@ else:
     }
 
     void cleanup() { removeGamePlugins(); }
+
+    // #186: the word-list connection and the watch-history connection
+    // share one database file and one setup (WAL), and the tables the
+    // Practice/History queries scan carry indexes. init() opened only
+    // the word store on a fresh file, so WAL here proves the word
+    // connection sets it too (before #186 only history did).
+    void databaseSetupAndIndexes()
+    {
+        auto probe = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("tst-words-probe"));
+        probe.setDatabaseName(AppPaths::wordsDatabasePath());
+        QVERIFY(probe.open());
+        QSqlQuery pragma(probe);
+        QVERIFY(pragma.exec(QStringLiteral("PRAGMA journal_mode")));
+        QVERIFY(pragma.next());
+        QCOMPARE(pragma.value(0).toString().toLower(), QStringLiteral("wal"));
+        pragma.finish(); // release the read snapshot before history writes
+        auto indexNames = [&probe] {
+            QStringList names;
+            QSqlQuery q(probe);
+            if (q.exec(QStringLiteral("SELECT name FROM sqlite_master WHERE type='index'")))
+                while (q.next())
+                    names << q.value(0).toString();
+            q.finish();
+            return names;
+        };
+        QVERIFY(indexNames().contains(QStringLiteral("saved_words_saved_at")));
+        QVERIFY(indexNames().contains(QStringLiteral("saved_words_language_saved")));
+        QVERIFY(indexNames().contains(QStringLiteral("match_attempts_at")));
+        // History table + its index appear once history is used, on the
+        // same file, without disturbing the word tables.
+        AppSettings::instance()->addRecent(QStringLiteral("https://example.com/movie.mp4"));
+        QVERIFY(indexNames().contains(QStringLiteral("watch_history_played_at")));
+        probe.close();
+        QSqlDatabase::removeDatabase(QStringLiteral("tst-words-probe"));
+    }
+
+    // #188: secrets migrate from the plain settings file into the
+    // keychain, the plain copy is removed, and without a keychain the
+    // plain fallback is used and reported as such. A fake keychain
+    // stands in for the OS one; the real backends are Credential
+    // Manager / Keychain / Secret Service.
+    void secretStoreMigrationAndFallback()
+    {
+        struct FakeKeychain : SecretStore::Keychain {
+            bool isAvailable = true;
+            QHash<QString, QString> values;
+            bool available() override { return isAvailable; }
+            bool read(const QString &key, QString *value) override
+            {
+                if (!values.contains(key))
+                    return false;
+                *value = values.value(key);
+                return true;
+            }
+            bool write(const QString &key, const QString &value) override
+            {
+                if (!isAvailable)
+                    return false;
+                values.insert(key, value);
+                return true;
+            }
+            bool remove(const QString &key) override
+            {
+                values.remove(key);
+                return true;
+            }
+        };
+        auto fake = std::make_unique<FakeKeychain>();
+        FakeKeychain *fakePtr = fake.get();
+        SecretStore *store = SecretStore::instance();
+        store->setKeychainForTesting(std::move(fake));
+
+        QSettings settings;
+        const QString plainKey = QStringLiteral("pluginSettings/test.addon/apiKey");
+        settings.setValue(plainKey, QStringLiteral("old-plain-key"));
+        settings.sync();
+        QCOMPARE(store->read(QStringLiteral("plugin/test.addon/apiKey"), plainKey), QStringLiteral("old-plain-key"));
+        QCOMPARE(fakePtr->values.value(QStringLiteral("plugin/test.addon/apiKey")), QStringLiteral("old-plain-key"));
+        QVERIFY(!settings.contains(plainKey)); // plain copy migrated away
+        QCOMPARE(store->backend(), SecretStore::Backend::Keychain);
+        QVERIFY(store->statusText().contains(QStringLiteral("keychain")));
+
+        store->write(QStringLiteral("plugin/test.addon/apiKey"), plainKey, QStringLiteral("new-key"));
+        QCOMPARE(fakePtr->values.value(QStringLiteral("plugin/test.addon/apiKey")), QStringLiteral("new-key"));
+        QVERIFY(!settings.contains(plainKey));
+        // Secrets never travel in a backup, keychain or not.
+        QVERIFY(!AppSettings::instance()->exportJson().contains(plainKey));
+
+        // No keychain: plain fallback, clearly reported, still works.
+        auto unavailable = std::make_unique<FakeKeychain>();
+        unavailable->isAvailable = false;
+        store->setKeychainForTesting(std::move(unavailable));
+        store->write(QStringLiteral("google/refreshToken"), QStringLiteral("google/refreshToken"),
+                     QStringLiteral("token-123"));
+        QCOMPARE(settings.value(QStringLiteral("google/refreshToken")).toString(), QStringLiteral("token-123"));
+        QCOMPARE(store->backend(), SecretStore::Backend::PlainFallback);
+        QVERIFY(store->statusText().contains(QStringLiteral("No keychain")));
+        QCOMPARE(AppSettings::instance()->googleRefreshToken(), QStringLiteral("token-123"));
+        QVERIFY(!AppSettings::instance()->exportJson().contains(QStringLiteral("google/refreshToken")));
+        AppSettings::instance()->setGoogleRefreshToken({});
+        QVERIFY(!settings.contains(QStringLiteral("google/refreshToken")));
+
+        // Restore the native backend choice for other tests.
+        store->setKeychainForTesting(nullptr);
+        qputenv("LANGPLAYER_SECRET_STORE", "plain");
+    }
+
+    // #180: cached translations stay provider-agnostic (a line made by
+    // a removed add-on still counts) through the suffix index, and a
+    // miss stays a miss. Eviction order is covered by the bench/proof;
+    // this pins the behaviour the index must preserve.
+    void translationCacheIndexBehaviour()
+    {
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        QDir().mkpath(dir);
+        QFile file(dir + QStringLiteral("/translations.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QJsonDocument(
+                       QJsonArray{
+                           QJsonArray{QStringLiteral("addon:old|en|bn|Hello|world"), QStringLiteral("old translation")},
+                           QJsonArray{QStringLiteral("addon:new|en|bn|Hello|world"), QStringLiteral("new translation")},
+                           QJsonArray{QStringLiteral("addon:new|en|bn|Empty"), QString()},
+                       })
+                       .toJson(QJsonDocument::Compact));
+        file.close();
+        TranslationService service;
+        QCOMPARE(service.cachedTranslation(QStringLiteral("Hello|world"), QStringLiteral("en"), QStringLiteral("bn")),
+                 QStringLiteral("old translation")); // oldest first, any provider
+        QCOMPARE(service.cachedTranslation(QStringLiteral("Empty"), QStringLiteral("en"), QStringLiteral("bn")),
+                 QString());
+        QCOMPARE(service.cachedTranslation(QStringLiteral("Missing"), QStringLiteral("en"), QStringLiteral("bn")),
+                 QString());
+        QCOMPARE(service.cachedTranslation(QStringLiteral("Hello|world"), QStringLiteral("en"), QStringLiteral("de")),
+                 QString());
+    }
 
     void saveUpdatesSameContext()
     {
@@ -1175,6 +1314,62 @@ else:
         AppSettings::instance()->setSpeechProvider(QStringLiteral("system"));
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
         Plugins::instance()->refresh();
+    }
+
+    // Issue #177: Word List pages/filters/counts in SQL and a batch of
+    // answers reloads once, with 250 words (pages of 100).
+    void practiceLibraryPagingCountsAndBatch()
+    {
+        WordStore *store = WordStore::instance();
+        QList<qint64> ids;
+        for (int i = 0; i < 250; ++i) {
+            const QString word = QStringLiteral("page%1").arg(i, 3, 10, QLatin1Char('0'));
+            const QStringList cues{QString(), QString(), QStringLiteral("the %1 cue").arg(word), QString(), QString()};
+            const qint64 id = store->save(word, cues, QStringLiteral("meaning %1").arg(i), {});
+            QVERIFY(id >= 0);
+            ids << id;
+        }
+        LearningGame game;
+        game.setRange(QStringLiteral("all"));
+        QCOMPARE(game.totalSaved(), 250);
+        QCOMPARE(game.allSavedCount(), 250);
+        QCOMPARE(game.countNew(), 250);
+        QCOMPARE(game.library().size(), 100); // first page only
+        QCOMPARE(game.libraryTotal(QString(), QStringLiteral("all")), 250);
+        QCOMPARE(game.libraryPage(QString(), QStringLiteral("all"), QStringLiteral("saved"), 100, 100).size(), 100);
+        QCOMPARE(game.libraryPage(QString(), QStringLiteral("all"), QStringLiteral("saved"), 200, 100).size(), 50);
+        // Newest first, and word sort/search/status run in SQL.
+        QCOMPARE(game.library().first().toMap().value(QStringLiteral("word")).toString(), QStringLiteral("page249"));
+        QCOMPARE(game.libraryPage(QString(), QStringLiteral("all"), QStringLiteral("word"), 0, 1)
+                     .first()
+                     .toMap()
+                     .value(QStringLiteral("word"))
+                     .toString(),
+                 QStringLiteral("page000"));
+        QCOMPARE(game.libraryTotal(QStringLiteral("page24"), QStringLiteral("all")), 10);
+        QCOMPARE(game.libraryIds(QStringLiteral("page24"), QStringLiteral("all"), QStringLiteral("saved")).size(), 10);
+        QCOMPARE(game.savedTimes().size(), 250);
+
+        // Four answers in one batch: one wordsChanged, counts follow.
+        QSignalSpy changed(store, &WordStore::wordsChanged);
+        store->beginBatch();
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(store->recordResult(ids.at(i), i < 3));
+        QCOMPARE(changed.count(), 0);
+        store->endBatch();
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(game.countLearning(), 3);
+        QCOMPARE(game.countNew(), 247);
+        QCOMPARE(game.libraryTotal(QString(), QStringLiteral("learning")), 3);
+        QCOMPARE(game.libraryTotal(QString(), QStringLiteral("weak")), 1);
+        QCOMPARE(game.libraryPage(QString(), QStringLiteral("weak"), QStringLiteral("saved"), 0, 10)
+                     .first()
+                     .toMap()
+                     .value(QStringLiteral("word"))
+                     .toString(),
+                 QStringLiteral("page003"));
+        QCOMPARE(game.libraryRow(ids.at(7)).value(QStringLiteral("word")).toString(), QStringLiteral("page007"));
+        QVERIFY(game.libraryRow(999999).isEmpty());
     }
 
     void vacuumBackupReplaces()

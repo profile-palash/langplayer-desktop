@@ -20,6 +20,10 @@ Item {
     property string listStatus: "all"
     property string listSort: "saved"
     property var shownRows: []
+    // Word List paging (#177): shownRows is the pages loaded so far,
+    // shownTotal every row matching the search/status filter in SQL.
+    property int shownTotal: 0
+    readonly property int listPageSize: 100
     property bool dragging: false
     property var dragId: -1
     property string dragText: ""
@@ -130,55 +134,25 @@ Item {
     }
 
     function refreshRows() {
-        const library = game.library || []
-        const source = []
-        for (let i = 0; i < library.length; ++i)
-            source.push(library[i])
-        if (view.listStatus === "weak") {
-            source.sort((a, b) => {
-                const byWrong = (b.wrongCount || 0) - (a.wrongCount || 0)
-                if (byWrong !== 0)
-                    return byWrong
-                const byAccuracy = (a.accuracy || 0) - (b.accuracy || 0)
-                if (byAccuracy !== 0)
-                    return byAccuracy
-                return String(a.word || "").localeCompare(String(b.word || ""))
-            })
-        } else if (view.listSort === "word") {
-            source.sort((a, b) => String(a.word || "").localeCompare(String(b.word || "")))
-        }
-        const query = view.listQuery.trim().toLowerCase()
-        const filtered = []
-        for (let i = 0; i < source.length; ++i) {
-            const row = source[i]
-            if (view.listStatus === "weak" && !(row.wrongCount > 0)) continue
-            if (view.listStatus !== "all" && view.listStatus !== "weak" && row.status !== view.listStatus)
-                continue
-            if (query.length > 0) {
-                const cues = row.cues || []
-                let blob = (row.word || "") + "\n" + (row.wordNorm || "") + "\n"
-                        + (row.dictDefinition || "") + "\n" + (row.aiContextDefinition || "") + "\n"
-                        + (row.snippet || "")
-                for (let c = 0; c < cues.length; ++c)
-                    blob += "\n" + (cues[c] || "")
-                if (!blob.toLowerCase().includes(query))
-                    continue
-            }
-            filtered.push(row)
-        }
-        view.shownRows = filtered
+        view.shownTotal = game.libraryTotal(view.listQuery, view.listStatus)
+        view.shownRows = game.libraryPage(view.listQuery, view.listStatus, view.listSort, 0, view.listPageSize)
+    }
+    function loadMoreRows() {
+        if (view.shownRows.length >= view.shownTotal)
+            return
+        const more = game.libraryPage(view.listQuery, view.listStatus, view.listSort,
+                                      view.shownRows.length, view.listPageSize)
+        if (more.length > 0)
+            view.shownRows = view.shownRows.concat(more)
     }
 
     function syncDetail() {
         if (view.page !== "detail" || !view.detailRow)
             return
-        const id = view.detailRow.id
-        const rows = game.library || []
-        for (let i = 0; i < rows.length; ++i) {
-            if (rows[i].id === id) {
-                view.detailRow = rows[i]
-                return
-            }
+        const row = game.libraryRow(view.detailRow.id)
+        if (row && row.id !== undefined) {
+            view.detailRow = row
+            return
         }
         // The word was deleted or fell out of the Saved/language filter.
         view.detailRow = null
@@ -211,12 +185,10 @@ Item {
 
     function openDeleteDialog() {
         view.refreshRows()
-        const filtered = []
-        for (let i = 0; i < view.shownRows.length; ++i)
-            filtered.push(view.shownRows[i].id)
-        view.deleteFilteredIds = filtered
+        // Every filtered word, not only the pages scrolled into view.
+        view.deleteFilteredIds = game.libraryIds(view.listQuery, view.listStatus, view.listSort)
         view.deleteAllIds = game.allWordIds()
-        view.deleteChoice = filtered.length > 0 ? "filtered" : "all"
+        view.deleteChoice = view.deleteFilteredIds.length > 0 ? "filtered" : "all"
         view.deleteError = ""
         deleteDialog.open()
     }
@@ -1797,6 +1769,8 @@ Item {
                 }
 
                 ListView {
+                    id: wordList
+                    objectName: "wordList"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     visible: view.shownRows.length > 0
@@ -1804,6 +1778,10 @@ Item {
                     spacing: 6
                     model: view.shownRows
                     boundsBehavior: Flickable.StopAtBounds
+                    // Next page loads as the end approaches (#177).
+                    onAtYEndChanged: if (atYEnd) view.loadMoreRows()
+                    onContentYChanged: if (contentHeight > 0 && contentY + height > contentHeight - height)
+                                           view.loadMoreRows()
                     delegate: Rectangle {
                         id: row
                         required property var modelData
@@ -2160,7 +2138,7 @@ Item {
                                 Layout.fillHeight: true
                                 antialiasing: true
                                 readonly property string period: game.range
-                                readonly property var library: game.library
+                                readonly property var library: game.savedTimes
                                 readonly property var history: game.attemptHistory
                                 readonly property bool darkTheme: Theme.dark
                                 onLibraryChanged: requestPaint()
@@ -2188,8 +2166,8 @@ Item {
                                         start = now - 30 * 86400000
                                     }
                                     const saved = []
-                                    for (const row of library || []) {
-                                        const t = parseTime(row.savedAt || "")
+                                    for (const iso of library || []) {
+                                        const t = parseTime(iso || "")
                                         if (t >= 0)
                                             saved.push(t)
                                     }

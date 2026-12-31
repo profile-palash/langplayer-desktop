@@ -35,9 +35,22 @@ Item {
         }
     }
 
+    // The playhead crosses this 30 s strip slowly (about 3 px per
+    // 100 ms at full width), but positionChanged can fire far more
+    // often than that. Cap position-driven repaints at one per 50 ms
+    // with a trailing paint, so the strip never lags behind (#180);
+    // active-cue and theme changes below still paint at once.
+    Timer {
+        id: paintThrottle
+        interval: 50
+        onTriggered: canvas.requestPaint()
+    }
     Connections {
         target: strip.player
-        function onPositionChanged() { canvas.requestPaint() }
+        function onPositionChanged() {
+            if (!paintThrottle.running)
+                paintThrottle.start()
+        }
     }
     Connections {
         target: Theme

@@ -79,6 +79,10 @@ class Plugins : public QObject
     Q_PROPERTY(QVariantList registry READ registry NOTIFY changed)
     Q_PROPERTY(bool registryLoaded READ registryLoaded NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    // Where add-on keys are kept, in plain words (#188): the OS
+    // keychain when available, otherwise the settings file, said
+    // plainly so the fallback is never mistaken for secure storage.
+    Q_PROPERTY(QString secretStorageText READ secretStorageText NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     // Installed-only feature UI (issue #133): core QML binds feature
     // surfaces to these, so they appear/disappear on install, enable,
@@ -208,6 +212,7 @@ public:
     QVariantList registry() const;
     bool registryLoaded() const { return m_registryLoaded; }
     QString status() const { return m_status; }
+    QString secretStorageText() const;
     bool busy() const { return m_busy; }
     bool translationAvailable() const;
     bool contextAvailable() const;
@@ -355,8 +360,9 @@ public:
     Q_INVOKABLE void refreshRegistry();
     Q_INVOKABLE void installFromRegistry(const QString &key);
     // Generic per-add-on settings: stored values with schema defaults
-    // applied. Password values are stored on this computer only, shown
-    // masked, and never included in backup exports.
+    // applied. Password values go to the OS keychain when available
+    // (plain settings-file fallback otherwise, #188), are shown
+    // masked, and are never included in backup exports.
     QJsonObject pluginSettings(const Plugin &plugin) const;
     Q_INVOKABLE void setPluginSetting(const QString &id, const QString &key, const QVariant &value);
     // Schema validation, public for tests: drops unsafe/unknown fields.
@@ -421,8 +427,12 @@ private:
     QString m_resolvedThemeFontFamily;
     QString m_defaultFontFamily;
     bool m_defaultFontCaptured = false;
-    bool installPackage(const QByteArray &zipBytes, const QString &expectedSha256, QString *error,
-                        bool requireChecksum = false);
+    // Install a package file already on disk (downloaded streamed to a
+    // partial file, or chosen by the user), extracting it streamed so
+    // neither the zip nor its contents are held whole in memory
+    // (#185). downloadedSha256 is the hash computed while downloading.
+    bool installPackageFile(const QString &path, const QString &downloadedSha256, const QString &expectedSha256,
+                            QString *error, bool requireChecksum = false);
     // Run one JSON request against a plugin. Callback gets the answer JSON,
     // or an error; the process is killed after timeoutMs.
     void runPlugin(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
@@ -435,7 +445,7 @@ private:
     // callers share the one download. Callback gets the interpreter
     // path, or an empty path plus a plain error.
     void ensurePython(bool announce, std::function<void(const QString &, const QString &)> done);
-    bool installDownloadedPython(const QByteArray &zipBytes, QString *error);
+    bool installDownloadedPython(const QString &path, const QString &downloadedSha256, QString *error);
     QList<std::function<void(const QString &, const QString &)>> m_pythonWaiters;
     bool m_pythonDownloading = false;
     // {"action":"setup"} after install/update. Plain status only: whatever

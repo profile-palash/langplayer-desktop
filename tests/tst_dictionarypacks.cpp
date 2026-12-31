@@ -92,6 +92,18 @@ void TestDictionaryPacks::installLookupRemove()
     QCOMPARE(packs.packs().size(), 1);
     auto r = packs.lookup("¡Hola!", "es");
     QVERIFY(r.found());
+    // Issue #176: the pack connection stays open between lookups and
+    // closes when the pack goes away, so its folder can be deleted.
+    const auto packConnections = [] {
+        QStringList names;
+        for (const QString &name : QSqlDatabase::connectionNames())
+            if (name.startsWith(QStringLiteral("dictpack-es-test")))
+                names << name;
+        return names;
+    };
+    QCOMPARE(packConnections().size(), 1);
+    QVERIFY(packs.lookup("hola", "es").found());
+    QCOMPARE(packConnections().size(), 1);
     QCOMPARE(r.entries.first().definitions.first(), QString("hello"));
     QCOMPARE(r.phonetic, QString("ˈola"));
     QVERIFY(!packs.lookup("hola", "fr").found());
@@ -104,6 +116,8 @@ void TestDictionaryPacks::installLookupRemove()
     QVERIFY(packs.lookup("hola", "es").found());
     packs.removePack("es-test");
     QCOMPARE(packs.packs().size(), 0);
+    QCOMPARE(packConnections().size(), 0);
+    QVERIFY(!QDir(tmp.path() + "/es-test").exists());
 }
 
 static bool installFixturePack(DictionaryPacks &packs, const QString &dir, const QString &id, const QString &language,

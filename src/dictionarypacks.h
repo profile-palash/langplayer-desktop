@@ -1,5 +1,7 @@
 #pragma once
+#include <QHash>
 #include <QObject>
+#include <QSqlDatabase>
 #include <QStringList>
 #include <QtQml/qqmlregistration.h>
 #include <QUrl>
@@ -50,8 +52,21 @@ signals:
 
 private:
     void setStatus(const QString &text, bool busy = false);
-    bool installPackage(const QByteArray &zip, const QString &sha, QString *error, const QString &updateUrl = {},
-                        bool requireChecksum = false);
+    // Hover lookups run on every word change (#176): keep each pack's
+    // read-only connection open instead of opening the file per lookup.
+    // Connections close when the pack is removed, replaced or disabled,
+    // so its folder can always be deleted/replaced (Windows file locks).
+    QSqlDatabase connectionFor(const Pack &pack) const;
+    void closeConnection(const QString &id) const;
+    void closeStaleConnections() const;
+    mutable QHash<QString, QSqlDatabase> m_connections;
+    // Install a package file already on disk (downloaded streamed to a
+    // partial file, or chosen by the user). downloadedSha256 is the
+    // hash computed while downloading; empty means hash the file here
+    // when a checksum is expected. The package is extracted streamed,
+    // never held whole in memory (#185).
+    bool installPackageFile(const QString &path, const QString &downloadedSha256, const QString &expectedSha256,
+                            QString *error, const QString &updateUrl = {}, bool requireChecksum = false);
     QList<Pack> m_packs;
     QString m_status;
     bool m_busy = false;

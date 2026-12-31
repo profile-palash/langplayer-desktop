@@ -267,6 +267,7 @@ jobs:
       - name: Update latest-release data on the homepage
         env:
           GH_TOKEN: ${{ secrets.HOMEPAGE_RELEASE_TOKEN }}
+          LANGPLAYER_UPDATE_SIGNING_KEY: ${{ secrets.LANGPLAYER_UPDATE_SIGNING_KEY }}
           TAG: ${{ github.ref_name }}
           TARGET_REPO: profile-palash/LangPlayer
         run: |
@@ -283,13 +284,24 @@ jobs:
           git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${TARGET_REPO}.git" homepage
           mkdir -p homepage/assets/data
           cp latest-release.json homepage/assets/data/latest-release.json
+          # Signed update metadata (#189): writes latest-release.json.sig
+          # when the signing secret exists; fails the release once a public
+          # key is embedded in the app and the secret is missing/wrong.
+          bash tools/sign_update_metadata.sh \
+            homepage/assets/data/latest-release.json \
+            homepage/assets/data/latest-release.json.sig
           cd homepage
-          if git diff --quiet && git ls-files --error-unmatch assets/data/latest-release.json >/dev/null 2>&1; then
+          if git diff --quiet && git ls-files --error-unmatch assets/data/latest-release.json >/dev/null 2>&1 \
+             && { [ ! -f assets/data/latest-release.json.sig ] \
+                  || git ls-files --error-unmatch assets/data/latest-release.json.sig >/dev/null 2>&1; }; then
             echo "Homepage download data already matches $latest"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add assets/data/latest-release.json
+          if [ -f assets/data/latest-release.json.sig ]; then
+            git add assets/data/latest-release.json.sig
+          fi
           git commit -m "Point homepage downloads at $latest"
           git push origin HEAD:main

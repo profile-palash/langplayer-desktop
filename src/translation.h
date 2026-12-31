@@ -10,6 +10,7 @@
 #include <QVariantList>
 
 #include <functional>
+#include <memory>
 
 // Sentence translation and dictionary lookups, with an on-disk cache so a
 // repeated line never costs a second request. Translation itself is
@@ -45,13 +46,20 @@ public:
     ~TranslationService() override;
 
     // The callback runs on this object's thread, unless context is destroyed first.
+    // priority=true is for a word the user just clicked (#175): it jumps
+    // ahead of queued lookahead lines, and a sequential lookahead batch
+    // pauses between lines to let it through, then resumes.
     void translate(const QString &text, const QString &from, const QString &to, QObject *context,
-                   TranslateCallback callback);
+                   TranslateCallback callback, bool priority = false);
     // Translates several lines through the add-on (lookahead batches of
     // up to 10): one batch run when the add-on declares batch support,
     // otherwise one line at a time. Results stay parallel to the input.
+    // progress (optional) runs as each line arrives with the results so
+    // far (empty slot = not yet), so the transcript/active line update
+    // per line instead of waiting for the whole batch (#175). The final
+    // callback still runs once with the complete results and any error.
     void translateMany(const QStringList &texts, const QString &from, const QString &to, QObject *context,
-                       TranslateManyCallback callback);
+                       TranslateManyCallback callback, TranslateManyCallback progress = {}, bool priority = false);
     void lookup(const QString &word, const QString &lang, const QString &nativeLang, QObject *context,
                 LookupCallback callback);
     // A translation already made and cached, or empty. Never asks a service:
@@ -59,36 +67,56 @@ public:
     QString cachedTranslation(const QString &text, const QString &from, const QString &to) const;
 
 private:
+    // One queued translation job. Shared so a sequential batch can pause
+    // between lines for a priority word and resume with its partial
+    // results and callbacks intact.
     struct Job {
         QStringList texts;
+        QStringList results; // parallel to texts, filled as lines arrive
         QString from;
         QString to;
         QPointer<QObject> context;
         TranslateManyCallback callback;
+        TranslateManyCallback progress;
+        bool priority = false;
+        qsizetype next = 0; // next line a sequential add-on still owes
     };
+    using JobPtr = std::shared_ptr<Job>;
 
     void finishTranslation(const QString &key, const QString &result);
     void loadCache();
     void saveCache();
+    // Index maintenance for m_cacheBySuffix (#180).
+    void indexCacheEntry(const QString &key);
+    void unindexCacheEntry(const QString &key);
 
     QString cacheKey(const QString &provider, const QString &from, const QString &to, const QString &text) const;
-    void enqueue(Job job);
+    void enqueue(JobPtr job);
     void pump();
-    void dispatch(Job job);
+    void dispatch(JobPtr job);
     // One job through the installed translate add-on. A batch-capable
     // add-on gets all lines in one run (#167); an older add-on, or a
     // batch answer that fails validation, falls back to one line at a
     // time. Any final failure completes the job with one plain
     // message; there is no built-in provider to fall back to.
-    void dispatchViaAddon(Job job, const QString &addonId);
-    void dispatchViaAddonSequential(Job job, const QString &addonId);
-    void completeJob(Job job, const QStringList &results, const QString &error);
+    void dispatchViaAddon(JobPtr job, const QString &addonId);
+    void dispatchViaAddonSequential(JobPtr job, const QString &addonId);
+    void completeJob(JobPtr job, const QString &error);
+    void reportProgress(const JobPtr &job);
+    // True when a priority word is waiting and this lookahead job should
+    // pause (it is re-queued ahead of other lookahead, behind priority).
+    bool yieldToPriority(const JobPtr &job);
 
     QHash<QString, QString> m_cache;
-    QStringList m_cacheOrder;
+    QStringList m_cacheOrder; // insertion order, for eviction
+    // "|from|to|text" -> cache keys with that suffix, oldest first.
+    // cachedTranslation() is provider-agnostic (a line translated by
+    // any add-on, even a removed one, still counts), which used to
+    // mean scanning all 4,000 entries per lookup (#180).
+    QHash<QString, QStringList> m_cacheBySuffix;
     QTimer m_saveTimer;
-    QList<Job> m_queue;
-    bool m_busy = false;
+    QList<JobPtr> m_queue;
+    JobPtr m_active;
 };
 
 // What the dictionary popup shows: a word, its translation and its definitions.

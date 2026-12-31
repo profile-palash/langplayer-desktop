@@ -19,6 +19,10 @@ Text {
 
     // Only the word glyphs count, not the spaces between words or the empty parts of the
     // subtitle block: the pointer must be over one of the word links.
+    // The word/link/languages the shown hover meaning belongs to. Mouse
+    // movement inside one word must not look it up again (#176); moving
+    // to another word, line or language does.
+    property string hoverKey: ""
     function updateTextHover() {
         const link = hover.hovered ? root.linkAt(hover.point.position.x, hover.point.position.y) : ""
         const on = link.length > 0
@@ -26,7 +30,11 @@ Text {
         // and pauses, together. Hovering out hides the meaning and resumes,
         // unless the dictionary popup is open (HoverPause handles that).
         // Clicking is separate and unchanged: it opens the dictionary.
-        hoverMeaning = on && session ? DictionaryPacks.meaning(session.wordAt(source, parseInt(link)), Settings.studyLang, Settings.nativeLang) : ""
+        const key = on && session ? link + "|" + source + "|" + Settings.studyLang + "|" + Settings.nativeLang : ""
+        if (key !== hoverKey) {
+            hoverKey = key
+            hoverMeaning = on && session ? DictionaryPacks.meaning(session.wordAt(source, parseInt(link)), Settings.studyLang, Settings.nativeLang) : ""
+        }
         if (on !== overText) {
             overText = on
             textHoverChanged(on)
@@ -64,6 +72,7 @@ Text {
 
     onSourceChanged: {
         hoveredWord = -1
+        hoverKey = ""
         hoverMeaning = ""
         if (overText) {
             overText = false

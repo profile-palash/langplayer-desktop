@@ -87,7 +87,37 @@ public:
     // Every recorded match answer: {at (UTC ISO), correct}.
     QVariantList attemptHistory() const;
 
-    QList<Row> rowsInRange(const QString &rangeKey) const; // day, week, month, all
+    // Saved words in a range (day, week, month, all), newest first.
+    // Range and language filter run in SQL (#177); languageFilter "all"
+    // or empty means every language, and words saved before the language
+    // column existed (empty language) always match, as before.
+    QList<Row> rowsInRange(const QString &rangeKey, const QString &languageFilter = {}, int limit = -1) const;
+    // Practice counts in SQL aggregates, no rows loaded (#177).
+    struct PracticeCounts {
+        int total = 0;
+        int countNew = 0;
+        int countLearning = 0;
+        int countMastered = 0;
+        int allSaved = 0;    // selected language, any saved time
+        int withMeaning = 0; // mixed meaning source, in range
+        int distinctMeanings = 0;
+    };
+    PracticeCounts practiceCounts(const QString &rangeKey, const QString &languageFilter) const;
+    // One page of the Word List, filtered/sorted in SQL (#177). status:
+    // all, new, learning, mastered, weak. sort: saved, word (weak sorts
+    // weakest first). query searches word, definitions and cues.
+    QList<Row> libraryRows(const QString &rangeKey, const QString &languageFilter, const QString &query,
+                           const QString &status, const QString &sort, int offset, int limit,
+                           int *total = nullptr) const;
+    QList<qint64> libraryIds(const QString &rangeKey, const QString &languageFilter, const QString &query,
+                             const QString &status, const QString &sort) const;
+    QList<qint64> allIds(const QString &languageFilter) const;
+    bool rowById(qint64 id, Row *row) const;
+    QStringList savedTimes(const QString &rangeKey, const QString &languageFilter) const;
+    // Coalesce wordsChanged during a batch of answers (#177): listeners
+    // reload once at endBatch instead of once per answer.
+    void beginBatch();
+    void endBatch();
     // Match-game words picked by one SQL query from the saved words: words with a meaning for
     // the selected source, in the selected language, strictly inside the selected saved range
     // (never widened to older words), preferring words not in the previous round. Duplicate
@@ -113,6 +143,16 @@ signals:
     void errorChanged();
 
 private:
+    void emitWordsChanged();
+    // WHERE fragments (with bound values appended) shared by the queries
+    // above. Unknown range keys match nothing, as inRange() always did.
+    QString rangeCondition(const QString &rangeKey, QVariantList *binds) const;
+    QString languageCondition(const QString &languageFilter, QVariantList *binds) const;
+    QString libraryCondition(const QString &rangeKey, const QString &languageFilter, const QString &query,
+                             const QString &status, QVariantList *binds) const;
+    static QString libraryOrder(const QString &status, const QString &sort);
+    int m_batchDepth = 0;
+    bool m_batchPending = false;
     bool ensureSchema();
     bool ensureColumn(const QString &name, const QString &ddl);
     bool hasColumn(const QString &name) const;
