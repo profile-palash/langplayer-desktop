@@ -226,7 +226,6 @@ bool themeDirHasDisallowedFile(const QString &dir)
     return false;
 }
 
-
 // Pinned official embeddable Python for Windows add-ons (issue #113).
 // Downloaded only on first Python add-on use and only when no usable
 // system Python exists, so the app download itself does not grow.
@@ -842,9 +841,8 @@ void Plugins::testSubtitleSearch(const QString &id)
         return;
     const Plugin *plugin = subtitleSearchPlugin(id);
     if (!plugin) {
-        m_subtitleTestStatus = proActive()
-                                   ? tr("That subtitle search add-on is not installed or is switched off.")
-                                   : ProService::lockedMessage();
+        m_subtitleTestStatus = proActive() ? tr("That subtitle search add-on is not installed or is switched off.")
+                                           : ProService::lockedMessage();
         emit subtitleQuotaChanged();
         return;
     }
@@ -2089,18 +2087,18 @@ void Plugins::checkUpdate(const QString &id)
             QNetworkRequest request{QUrl(download.url)};
             request.setTransferTimeout(120000);
             const QString partial = partialDownloadPath();
-            StreamDownload::Download::start(
-                Network::shared(), request, partial, kMaxPackageBytes, this,
-                [this, plugin, download, partial](const StreamDownload::Result &result) {
-                    QString installError;
-                    const bool ok = result.ok &&
-                                    installPackageFile(partial, result.sha256, download.sha256, &installError, true);
-                    QFile::remove(partial);
-                    if (!result.ok)
-                        setStatus(tr("Could not download the %1 update.").arg(plugin.name));
-                    else if (!ok)
-                        setStatus(installError);
-                });
+            StreamDownload::Download::start(Network::shared(), request, partial, kMaxPackageBytes, this,
+                                            [this, plugin, download, partial](const StreamDownload::Result &result) {
+                                                QString installError;
+                                                const bool ok = result.ok && installPackageFile(partial, result.sha256,
+                                                                                                download.sha256,
+                                                                                                &installError, true);
+                                                QFile::remove(partial);
+                                                if (!result.ok)
+                                                    setStatus(tr("Could not download the %1 update.").arg(plugin.name));
+                                                else if (!ok)
+                                                    setStatus(installError);
+                                            });
         });
 }
 
@@ -2148,8 +2146,7 @@ void Plugins::refreshRegistry()
         m_registry.clear();
         for (const QJsonValue &v : entries) {
             const QJsonObject e = v.toObject();
-            if (e.value(QStringLiteral("id")).toString().isEmpty() ||
-                !e.value(QStringLiteral("official")).toBool())
+            if (e.value(QStringLiteral("id")).toString().isEmpty() || !e.value(QStringLiteral("official")).toBool())
                 continue;
             m_registry.push_back(QVariantMap{
                 {QStringLiteral("key"), e.value(QStringLiteral("id")).toString()},
@@ -2211,18 +2208,18 @@ void Plugins::installFromRegistry(const QString &key)
             QNetworkRequest request{QUrl(download.url)};
             request.setTransferTimeout(120000);
             const QString partial = partialDownloadPath();
-            StreamDownload::Download::start(
-                Network::shared(), request, partial, kMaxPackageBytes, this,
-                [this, name, download, partial](const StreamDownload::Result &result) {
-                    QString installError;
-                    const bool ok = result.ok &&
-                                    installPackageFile(partial, result.sha256, download.sha256, &installError, true);
-                    QFile::remove(partial);
-                    if (!result.ok)
-                        setStatus(tr("Download failed. Try again."));
-                    else if (!ok)
-                        setStatus(installError);
-                    Q_UNUSED(name);
-                });
+            StreamDownload::Download::start(Network::shared(), request, partial, kMaxPackageBytes, this,
+                                            [this, name, download, partial](const StreamDownload::Result &result) {
+                                                QString installError;
+                                                const bool ok = result.ok && installPackageFile(partial, result.sha256,
+                                                                                                download.sha256,
+                                                                                                &installError, true);
+                                                QFile::remove(partial);
+                                                if (!result.ok)
+                                                    setStatus(tr("Download failed. Try again."));
+                                                else if (!ok)
+                                                    setStatus(installError);
+                                                Q_UNUSED(name);
+                                            });
         });
 }

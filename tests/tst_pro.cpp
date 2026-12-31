@@ -664,13 +664,13 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString target = dir.filePath(QStringLiteral("my-data"));
-        fake.queue(200, {{QStringLiteral("exported_at"), QStringLiteral("2026-12-31T00:00:00Z")},
-                         {QStringLiteral("account"),
-                          QJsonObject{{QStringLiteral("email"), QStringLiteral("test@example.com")},
-                                      {QStringLiteral("name"), QStringLiteral("Test")},
-                                      {QStringLiteral("pro"), true}}},
-                         {QStringLiteral("devices"), QJsonArray()},
-                         {QStringLiteral("note"), QStringLiteral("Words live in the app.")}});
+        fake.queue(
+            200, {{QStringLiteral("exported_at"), QStringLiteral("2026-12-31T00:00:00Z")},
+                  {QStringLiteral("account"), QJsonObject{{QStringLiteral("email"), QStringLiteral("test@example.com")},
+                                                          {QStringLiteral("name"), QStringLiteral("Test")},
+                                                          {QStringLiteral("pro"), true}}},
+                  {QStringLiteral("devices"), QJsonArray()},
+                  {QStringLiteral("note"), QStringLiteral("Words live in the app.")}});
         pro->exportAccountData(QUrl::fromLocalFile(target));
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(fake.requests.last().startsWith(QStringLiteral("GET /api/account/export")));
@@ -723,9 +723,9 @@ private slots:
         QVERIFY(fake.requests.last().contains(QStringLiteral("\"confirm_email\":\"test@example.com\"")));
         QVERIFY(pro->status().contains(QStringLiteral("Cancel your subscription first")));
         QVERIFY(pro->signedIn() && pro->isActive());
-        fake.queue(400, {{QStringLiteral("error"), QStringLiteral("confirm_email_mismatch")},
-                         {QStringLiteral("message"),
-                          QStringLiteral("Type your account email exactly to confirm deletion.")}});
+        fake.queue(
+            400, {{QStringLiteral("error"), QStringLiteral("confirm_email_mismatch")},
+                  {QStringLiteral("message"), QStringLiteral("Type your account email exactly to confirm deletion.")}});
         pro->deleteAccount(QStringLiteral("wrong@example.com"));
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(pro->status().contains(QStringLiteral("exactly")));

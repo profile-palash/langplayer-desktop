@@ -4,8 +4,8 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
-#include <QUrl>
 #include <QtQml/qqmlregistration.h>
+#include <QUrl>
 #include <QVariantList>
 
 #include <functional>

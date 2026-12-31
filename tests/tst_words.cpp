@@ -1,5 +1,4 @@
 #include "apppaths.h"
-#include "proservice.h"
 #include "appsettings.h"
 #include "archive.h"
 #include "backup.h"
@@ -8,6 +7,7 @@
 #include "googleauth.h"
 #include "learning.h"
 #include "plugins.h"
+#include "proservice.h"
 #include "secretstore.h"
 #include "session.h"
 #include "translation.h"

@@ -411,18 +411,18 @@ void DictionaryPacks::checkUpdate(const QString &id)
             QNetworkRequest request{QUrl(download.url)};
             request.setTransferTimeout(120000);
             const QString partial = partialDownloadPath();
-            StreamDownload::Download::start(
-                Network::shared(), request, partial, kMax, this,
-                [this, pack, download, partial](const StreamDownload::Result &result) {
-                    QString e;
-                    const bool ok = result.ok &&
-                                    installPackageFile(partial, result.sha256, download.sha256, &e, {}, true);
-                    QFile::remove(partial);
-                    if (!result.ok)
-                        setStatus(tr("Could not download the %1 update.").arg(pack.name));
-                    else if (!ok)
-                        setStatus(e);
-                });
+            StreamDownload::Download::start(Network::shared(), request, partial, kMax, this,
+                                            [this, pack, download, partial](const StreamDownload::Result &result) {
+                                                QString e;
+                                                const bool ok =
+                                                    result.ok && installPackageFile(partial, result.sha256,
+                                                                                    download.sha256, &e, {}, true);
+                                                QFile::remove(partial);
+                                                if (!result.ok)
+                                                    setStatus(tr("Could not download the %1 update.").arg(pack.name));
+                                                else if (!ok)
+                                                    setStatus(e);
+                                            });
         });
 }
 void DictionaryPacks::installPack(const QString &id)
@@ -435,8 +435,7 @@ void DictionaryPacks::installPack(const QString &id)
     }
     setStatus(tr("Downloading dictionary…"), true);
     ProService::instance()->requestPluginDownload(
-        id, QStringLiteral("dictionary"),
-        [this](const ProService::Download &download, const QString &error) {
+        id, QStringLiteral("dictionary"), [this](const ProService::Download &download, const QString &error) {
             if (!error.isEmpty()) {
                 setStatus(error);
                 return;
@@ -444,15 +443,15 @@ void DictionaryPacks::installPack(const QString &id)
             QNetworkRequest request{QUrl(download.url)};
             request.setTransferTimeout(120000);
             const QString partial = partialDownloadPath();
-            StreamDownload::Download::start(
-                Network::shared(), request, partial, kMax, this,
-                [this, download, partial](const StreamDownload::Result &result) {
-                    QString e;
-                    const bool ok = result.ok &&
-                                    installPackageFile(partial, result.sha256, download.sha256, &e, {}, true);
-                    QFile::remove(partial);
-                    if (!ok)
-                        setStatus(e.isEmpty() ? tr("Download failed. Try again.") : e);
-                });
+            StreamDownload::Download::start(Network::shared(), request, partial, kMax, this,
+                                            [this, download, partial](const StreamDownload::Result &result) {
+                                                QString e;
+                                                const bool ok =
+                                                    result.ok && installPackageFile(partial, result.sha256,
+                                                                                    download.sha256, &e, {}, true);
+                                                QFile::remove(partial);
+                                                if (!ok)
+                                                    setStatus(e.isEmpty() ? tr("Download failed. Try again.") : e);
+                                            });
         });
 }

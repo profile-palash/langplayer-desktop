@@ -578,11 +578,9 @@ void ProService::applySubscription(const QJsonObject &summary)
     // The date that matters to the user: when Pro stops if they
     // cancelled, otherwise when the paid period ends (renews).
     QString endText;
-    const QStringList dateKeys = m_cancelAtPeriodEnd
-                                     ? QStringList{QStringLiteral("scheduled_cancel_at"),
-                                                   QStringLiteral("current_period_end")}
-                                     : QStringList{QStringLiteral("current_period_end"),
-                                                   QStringLiteral("scheduled_cancel_at")};
+    const QStringList dateKeys =
+        m_cancelAtPeriodEnd ? QStringList{QStringLiteral("scheduled_cancel_at"), QStringLiteral("current_period_end")}
+                            : QStringList{QStringLiteral("current_period_end"), QStringLiteral("scheduled_cancel_at")};
     for (const QString &key : dateKeys) {
         const QDateTime when = QDateTime::fromString(summary.value(key).toString(), Qt::ISODate);
         if (when.isValid()) {
@@ -956,26 +954,27 @@ void ProService::exportAccountData(const QUrl &file)
         target += QStringLiteral(".json");
     setBusy(true);
     setStatus(tr("Getting your account data…"));
-    request(QStringLiteral("GET"), QStringLiteral("/api/account/export"), {}, true,
-            [this, target](int status, const QJsonObject &json, const QString &error) {
-                if (handlePlainRefusal(status, json, error))
-                    return;
-                if (!json.value(QStringLiteral("account")).isObject()) {
-                    setStatus(tr("Your account data could not be downloaded. Try again in a moment."));
-                    emit changed();
-                    return;
-                }
-                QSaveFile out(target);
-                const QByteArray bytes = QJsonDocument(json).toJson(QJsonDocument::Indented);
-                if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
-                    setStatus(tr("Your account data could not be saved to that file. Choose another place."));
-                    emit changed();
-                    return;
-                }
-                setStatus(tr("Saved your account data to %1.").arg(QFileInfo(target).fileName()));
+    request(
+        QStringLiteral("GET"), QStringLiteral("/api/account/export"), {}, true,
+        [this, target](int status, const QJsonObject &json, const QString &error) {
+            if (handlePlainRefusal(status, json, error))
+                return;
+            if (!json.value(QStringLiteral("account")).isObject()) {
+                setStatus(tr("Your account data could not be downloaded. Try again in a moment."));
                 emit changed();
-            },
-            kMaxExportBytes);
+                return;
+            }
+            QSaveFile out(target);
+            const QByteArray bytes = QJsonDocument(json).toJson(QJsonDocument::Indented);
+            if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+                setStatus(tr("Your account data could not be saved to that file. Choose another place."));
+                emit changed();
+                return;
+            }
+            setStatus(tr("Saved your account data to %1.").arg(QFileInfo(target).fileName()));
+            emit changed();
+        },
+        kMaxExportBytes);
 }
 
 void ProService::deleteAccount(const QString &confirmEmail)
@@ -987,9 +986,8 @@ void ProService::deleteAccount(const QString &confirmEmail)
         return;
     setBusy(true);
     setStatus(tr("Deleting your account…"));
-    request(QStringLiteral("POST"), QStringLiteral("/api/account/delete"),
-            {{QStringLiteral("confirm_email"), trimmed}}, true,
-            [this](int status, const QJsonObject &json, const QString &error) {
+    request(QStringLiteral("POST"), QStringLiteral("/api/account/delete"), {{QStringLiteral("confirm_email"), trimmed}},
+            true, [this](int status, const QJsonObject &json, const QString &error) {
                 if (handlePlainRefusal(status, json, error))
                     return;
                 QString message = json.value(QStringLiteral("message")).toString().trimmed().left(300);

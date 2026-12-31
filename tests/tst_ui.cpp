@@ -1,9 +1,9 @@
 #include "addonhosts.h"
-#include "proservice.h"
 #include "appsettings.h"
 #include "dictionarypacks.h"
 #include "learning.h"
 #include "plugins.h"
+#include "proservice.h"
 #include "session.h"
 #include "wordstore.h"
 
@@ -1761,14 +1761,13 @@ private slots:
                  QStringLiteral("https://example.com/a.vtt"));
         // Built-in podcast list validation: capped, de-duplicated,
         // nameless entries dropped.
-        const QVariantList feeds = AddonHosts::validatedPodcastFeeds(
-            QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("send7")},
-                                   {QStringLiteral("name"), QStringLiteral("Simple English News Daily")},
-                                   {QStringLiteral("category"), QStringLiteral("Learn English")}},
-                       QJsonObject{{QStringLiteral("id"), QStringLiteral("send7")},
-                                   {QStringLiteral("name"), QStringLiteral("Duplicate")}},
-                       QJsonObject{{QStringLiteral("id"), QStringLiteral("noname")},
-                                   {QStringLiteral("name"), QString()}}});
+        const QVariantList feeds = AddonHosts::validatedPodcastFeeds(QJsonArray{
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("send7")},
+                        {QStringLiteral("name"), QStringLiteral("Simple English News Daily")},
+                        {QStringLiteral("category"), QStringLiteral("Learn English")}},
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("send7")},
+                        {QStringLiteral("name"), QStringLiteral("Duplicate")}},
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("noname")}, {QStringLiteral("name"), QString()}}});
         QCOMPARE(feeds.size(), 1);
         QCOMPARE(feeds.first().toMap().value(QStringLiteral("id")).toString(), QStringLiteral("send7"));
         // New types are installed-only: none installed in this profile.
@@ -1823,17 +1822,17 @@ private slots:
         };
 
         const QString periodEnd = QDateTime::currentDateTimeUtc().addDays(180).toString(Qt::ISODate);
-        QJsonObject activeSub{{QStringLiteral("has_subscription"), true},
-                              {QStringLiteral("status"), QStringLiteral("active")},
-                              {QStringLiteral("plan"), QStringLiteral("monthly")},
-                              {QStringLiteral("current_period_end"), periodEnd},
-                              {QStringLiteral("cancel_at_period_end"), false},
-                              {QStringLiteral("can_cancel"), true},
-                              {QStringLiteral("can_resume"), false},
-                              {QStringLiteral("manageable"), true},
-                              {QStringLiteral("note"),
-                               QStringLiteral("Subscription renews automatically. Cancel any time; "
-                                              "Pro stays on until the end of the paid period.")}};
+        QJsonObject activeSub{
+            {QStringLiteral("has_subscription"), true},
+            {QStringLiteral("status"), QStringLiteral("active")},
+            {QStringLiteral("plan"), QStringLiteral("monthly")},
+            {QStringLiteral("current_period_end"), periodEnd},
+            {QStringLiteral("cancel_at_period_end"), false},
+            {QStringLiteral("can_cancel"), true},
+            {QStringLiteral("can_resume"), false},
+            {QStringLiteral("manageable"), true},
+            {QStringLiteral("note"), QStringLiteral("Subscription renews automatically. Cancel any time; "
+                                                    "Pro stays on until the end of the paid period.")}};
         QJsonObject cancelledSub = activeSub;
         cancelledSub[QStringLiteral("cancel_at_period_end")] = true;
         cancelledSub[QStringLiteral("scheduled_cancel_at")] = periodEnd;

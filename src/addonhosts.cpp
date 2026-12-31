@@ -108,10 +108,9 @@ QVariantList AddonHosts::validatedEpisodes(const QJsonValue &value)
         // real add-on's duration: QJsonValue::toString() is empty
         // for numbers.)
         const QJsonValue durationValue = episode.value(QStringLiteral("duration"));
-        const int duration = qBound(0,
-                                    durationValue.isDouble() ? int(durationValue.toDouble())
-                                                             : durationValue.toString().left(40).toInt(),
-                                    24 * 60 * 60);
+        const int duration = qBound(
+            0, durationValue.isDouble() ? int(durationValue.toDouble()) : durationValue.toString().left(40).toInt(),
+            24 * 60 * 60);
         out << QVariantMap{
             {QStringLiteral("id"), episode.value(QStringLiteral("id")).toString().left(500)},
             {QStringLiteral("title"), title},
@@ -149,12 +148,9 @@ QVariantList AddonHosts::validatedPodcastFeeds(const QJsonValue &value)
         out << QVariantMap{
             {QStringLiteral("id"), id},
             {QStringLiteral("name"), name},
-            {QStringLiteral("description"),
-             feed.value(QStringLiteral("description")).toString().trimmed().left(200)},
-            {QStringLiteral("language"),
-             feed.value(QStringLiteral("language")).toString().trimmed().left(8)},
-            {QStringLiteral("category"),
-             feed.value(QStringLiteral("category")).toString().trimmed().left(40)}};
+            {QStringLiteral("description"), feed.value(QStringLiteral("description")).toString().trimmed().left(200)},
+            {QStringLiteral("language"), feed.value(QStringLiteral("language")).toString().trimmed().left(8)},
+            {QStringLiteral("category"), feed.value(QStringLiteral("category")).toString().trimmed().left(40)}};
     }
     return out;
 }
@@ -177,8 +173,7 @@ void AddonHosts::loadPodcastFeeds()
             // own feed from settings, exactly as before.
             feeds << QVariantMap{{QStringLiteral("id"), QStringLiteral("custom")},
                                  {QStringLiteral("name"), tr("My own feed")},
-                                 {QStringLiteral("description"),
-                                  tr("The podcast address in this add-on's settings.")},
+                                 {QStringLiteral("description"), tr("The podcast address in this add-on's settings.")},
                                  {QStringLiteral("language"), QString()},
                                  {QStringLiteral("category"), QString()}};
             m_podcastFeeds = feeds;
@@ -213,11 +208,11 @@ void AddonHosts::searchPodcasts(const QString &query)
     }
     // "language" lets the add-on pick the timed transcript in the
     // language being learned when a feed offers several.
-    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("search")},
-                              {QStringLiteral("feedId"),
-                               m_podcastFeedId.isEmpty() ? QStringLiteral("custom") : m_podcastFeedId},
-                              {QStringLiteral("query"), query.trimmed().left(300)},
-                              {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}};
+    const QJsonObject request{
+        {QStringLiteral("action"), QStringLiteral("search")},
+        {QStringLiteral("feedId"), m_podcastFeedId.isEmpty() ? QStringLiteral("custom") : m_podcastFeedId},
+        {QStringLiteral("query"), query.trimmed().left(300)},
+        {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}};
     m_podcastBusy = true;
     m_podcastError.clear();
     emit changed();
