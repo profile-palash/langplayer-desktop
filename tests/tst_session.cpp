@@ -1,4 +1,5 @@
 #include "appsettings.h"
+#include "proservice.h"
 #include "backup.h"
 #include "contextai.h"
 #include "cuemodel.h"
@@ -137,6 +138,8 @@ private slots:
         QCoreApplication::setApplicationName(QStringLiteral("LangPlayerTestSession"));
         QStandardPaths::setTestModeEnabled(true);
         std::setlocale(LC_NUMERIC, "C");
+        // Add-on contract tests assume Pro; locking itself is tst_pro.
+        ProService::instance()->setActiveForTesting(true);
     }
 
     // #170: a failed update write must keep the working add-on.
@@ -151,7 +154,7 @@ private slots:
                                              pluginManifest(QStringLiteral("test.keep"), QStringLiteral("Keep"),
                                                             QStringLiteral("1.0.0"), QStringLiteral("example.com"))},
                                             {QStringLiteral("main.py"), QByteArray("print(1)")}})));
-        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(plugins.installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
         QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
         // Same id, but a file/dir clash makes the write fail midway.
         const QString badPath = dir.filePath(QStringLiteral("bad.zip"));
@@ -161,7 +164,7 @@ private slots:
                                             {QStringLiteral("main.py"), QByteArray("print(2)")},
                                             {QStringLiteral("clash"), QByteArray("x")},
                                             {QStringLiteral("clash/inner.txt"), QByteArray("y")}})));
-        QVERIFY(!plugins.installFromFile(QUrl::fromLocalFile(badPath)));
+        QVERIFY(!plugins.installFromFileForTesting(QUrl::fromLocalFile(badPath)));
         QFile kept(dir.filePath(QStringLiteral("test.keep/main.py")));
         QVERIFY(kept.open(QIODevice::ReadOnly));
         QCOMPARE(kept.readAll(), QByteArray("print(1)"));
@@ -292,7 +295,7 @@ private slots:
         qputenv("LANGPLAYER_SYSTEM_PYTHON", realPython.toUtf8());
         qputenv("LANGPLAYER_PYTHON_DOWNLOAD_URL", "file:///does-not-exist.zip");
         qputenv("LANGPLAYER_PYTHON_DOWNLOAD_SHA256", "00");
-        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(plugins.installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
         QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
         QCOMPARE(plugins.status(), QStringLiteral("Installed TestSite 1.0.0."));
         QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("python"))));
@@ -302,7 +305,7 @@ private slots:
         qputenv("LANGPLAYER_SYSTEM_PYTHON", "none");
         qputenv("LANGPLAYER_PYTHON_DOWNLOAD_URL", QUrl::fromLocalFile(fakePythonPath).toString().toUtf8());
         qputenv("LANGPLAYER_PYTHON_DOWNLOAD_SHA256", fakeSha.toUtf8());
-        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(plugins.installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
         QVERIFY(plugins.status().contains(QStringLiteral("Downloading Python")));
         QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
 #ifndef Q_OS_WIN
@@ -312,7 +315,7 @@ private slots:
 
         // Already downloaded: reused, no second download.
         qputenv("LANGPLAYER_PYTHON_DOWNLOAD_URL", "file:///does-not-exist.zip");
-        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(plugins.installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
         QVERIFY(!plugins.status().contains(QStringLiteral("Downloading Python")));
         QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
 #ifndef Q_OS_WIN
@@ -354,7 +357,7 @@ private slots:
                                              pluginManifest(QStringLiteral("test.plugin"), QStringLiteral("TestSite"),
                                                             version, QStringLiteral("example.com"))},
                                             {QStringLiteral("main.py"), mainPy}})));
-            QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+            QVERIFY(plugins.installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
             // Installed already, setup still running in the background.
             QVERIFY(plugins.busy());
             QCOMPARE(plugins.status(), QStringLiteral("Setting up TestSite…"));
@@ -400,7 +403,7 @@ private slots:
                                              pluginManifest(QStringLiteral("test.") + id, QStringLiteral("TestSite"),
                                                             QStringLiteral("1.0.0"), id + QStringLiteral(".example"))},
                                             {QStringLiteral("main.py"), mainPy}})));
-            QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+            QVERIFY(plugins.installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
             QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
             QCOMPARE(plugins.status(),
                      QStringLiteral("Installed TestSite 1.0.0. Setup will finish when you first use it."));
@@ -427,7 +430,7 @@ private slots:
                                                             R"("entry":{"type":"executable","file":"tool"}})")},
                  {QStringLiteral("tool"), QByteArray("#!/bin/sh\ntouch \"$(dirname \"$0\")/../setup-ran.txt\"\n")}})));
         Plugins plugins(nullptr);
-        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(plugins.installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
         QVERIFY(!plugins.busy());
         QCOMPARE(plugins.status(), QStringLiteral("Installed Speech 1.0.0."));
         QTest::qWait(300);
@@ -882,7 +885,7 @@ private slots:
                                           "open(marker,'a').write(req.get('action','')+'\\n')\n"
                                           "print(json.dumps({'ok':True}))\n")}})));
         Plugins plugins(nullptr);
-        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(plugins.installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
         QVERIFY(plugins.busy());
         QCOMPARE(plugins.status(), QStringLiteral("Setting up Test Voice…"));
         QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
@@ -1052,7 +1055,7 @@ private slots:
                                           "else:\n"
                                           "    print(json.dumps({'ok':True}))\n")}})));
         Plugins plugins(nullptr);
-        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(plugins.installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
         QVERIFY(plugins.busy());
         QCOMPARE(plugins.status(), QStringLiteral("Setting up Test Translator…"));
         QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
@@ -1140,7 +1143,7 @@ private slots:
                                           "else:\n"
                                           "    print(json.dumps({'ok':True}))\n")}})));
         Plugins::instance()->refresh();
-        QVERIFY(Plugins::instance()->installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(Plugins::instance()->installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
         QTRY_VERIFY_WITH_TIMEOUT(!Plugins::instance()->busy(), 10000);
 
         TranslationService service;
@@ -1204,7 +1207,7 @@ private slots:
                                           "else:\n"
                                           "    print(json.dumps({'ok':True}))\n")}})));
         Plugins::instance()->refresh();
-        QVERIFY(Plugins::instance()->installFromFile(QUrl::fromLocalFile(zipPath)));
+        QVERIFY(Plugins::instance()->installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
         QTRY_VERIFY_WITH_TIMEOUT(!Plugins::instance()->busy(), 10000);
 
         TranslationService service;
@@ -1304,7 +1307,7 @@ private slots:
             if (!writeFile(zipPath,
                            makeZip({{QStringLiteral("plugin.json"), manifest}, {QStringLiteral("main.py"), mainPy}})))
                 return false;
-            if (!plugins->installFromFile(QUrl::fromLocalFile(zipPath)))
+            if (!plugins->installFromFileForTesting(QUrl::fromLocalFile(zipPath)))
                 return false;
             return QTest::qWaitFor([&] { return !plugins->busy(); }, 15000);
         };
@@ -2460,7 +2463,7 @@ private slots:
     void statusAutoClearAndVideoFit()
     {
         Plugins *plugins = Plugins::instance();
-        QVERIFY(!plugins->installFromFile(QUrl::fromLocalFile(QStringLiteral("/nonexistent.zip"))));
+        QVERIFY(!plugins->installFromFileForTesting(QUrl::fromLocalFile(QStringLiteral("/nonexistent.zip"))));
         QVERIFY(!plugins->status().isEmpty());
         QVERIFY(!plugins->busy());
         QTRY_VERIFY_WITH_TIMEOUT(plugins->status().isEmpty(), 8000);

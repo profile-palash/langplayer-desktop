@@ -1,4 +1,5 @@
 #include "apppaths.h"
+#include "proservice.h"
 #include "appsettings.h"
 #include "archive.h"
 #include "backup.h"
@@ -40,6 +41,7 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName(QStringLiteral("LangPlayer"));
         QCoreApplication::setApplicationName(QStringLiteral("LangPlayerTestWords"));
+        ProService::instance()->setActiveForTesting(true);
     }
 
     void init()

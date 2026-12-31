@@ -39,11 +39,11 @@ Q_OBJECT QML_NAMED_ELEMENT(DictionaryPacks) QML_SINGLETON Q_PROPERTY(QVariantLis
     Result lookup(const QString &word, const QString &lang, const QString &nativeLang = {}) const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QString meaning(const QString &word, const QString &lang, const QString &nativeLang = {}) const;
-    Q_INVOKABLE bool installFromFile(const QUrl &url);
+    bool installFromFileForTesting(const QUrl &url); // test fixture only; no install-from-file for users
     Q_INVOKABLE void removePack(const QString &id);
     Q_INVOKABLE void setEnabled(const QString &id, bool enabled);
     Q_INVOKABLE void checkUpdate(const QString &id);
-    Q_INVOKABLE void installFromLatestUrl(const QString &url);
+    Q_INVOKABLE void installPack(const QString &id); // private signed Pro download by registry id
     static QString packsDir();
     static bool versionNewer(const QString &candidate, const QString &current);
 signals:

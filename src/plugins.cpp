@@ -5,6 +5,7 @@
 #include "appsettings.h"
 #include "archive.h"
 #include "network.h"
+#include "proservice.h"
 #include "secretstore.h"
 #include "streamdownload.h"
 
@@ -45,6 +46,11 @@ constexpr qint64 kMaxPackageBytes = 64 * 1024 * 1024;
 // broken server cannot stream unbounded JSON into memory.
 constexpr qint64 kMaxMetadataBytes = 4 * 1024 * 1024;
 
+bool proActive()
+{
+    return ProService::instance()->isActive();
+}
+
 void capMetadataReply(QNetworkReply *reply)
 {
     QObject::connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 got, qint64) {
@@ -82,15 +88,6 @@ bool versionNewer(const QString &candidate, const QString &current)
             return x > y;
     }
     return false;
-}
-
-// Add-on downloads are programs (or data) fetched from the internet: HTTPS
-// only, so a network attacker cannot substitute a package. The SHA-256 in
-// latest.json is verified whenever the add-on publishes one.
-bool isHttpsUrl(const QString &url)
-{
-    const QUrl parsed(url);
-    return parsed.scheme() == u"https" && !parsed.host().isEmpty();
 }
 
 bool safePluginId(const QString &id)
@@ -229,24 +226,6 @@ bool themeDirHasDisallowedFile(const QString &dir)
     return false;
 }
 
-QString platformKey()
-{
-#if defined(Q_OS_WIN)
-    return QStringLiteral("windows");
-#elif defined(Q_OS_MACOS)
-    return QStringLiteral("macos");
-#else
-    return QStringLiteral("linux");
-#endif
-}
-
-// Single-package add-ons publish "sha256"; multi-platform ones publish a
-// hash per platform under "sha256s".
-QString shaForPlatform(const QJsonObject &info)
-{
-    const QString perPlatform = info.value(QStringLiteral("sha256s")).toObject().value(platformKey()).toString();
-    return perPlatform.isEmpty() ? info.value(QStringLiteral("sha256")).toString() : perPlatform;
-}
 
 // Pinned official embeddable Python for Windows add-ons (issue #113).
 // Downloaded only on first Python add-on use and only when no usable
@@ -262,6 +241,17 @@ Plugins::Plugins(QObject *parent)
 {
     // Choosing a theme (or Default) in Settings applies at once.
     connect(AppSettings::instance(), &AppSettings::activeThemeIdChanged, this, [this] {
+        applyActiveThemeFont();
+        emit changed();
+    });
+    // Pro starting/ending pauses or resumes every add-on at once:
+    // feature UI, the active theme and downloaded-voice list follow.
+    connect(ProService::instance(), &ProService::changed, this, [this] {
+        if (!voiceAvailable() && !m_voiceBusy && !m_voiceLanguages.isEmpty()) {
+            m_voiceLanguages.clear();
+            m_voiceStatus.clear();
+            emit voiceLanguagesChanged();
+        }
         applyActiveThemeFont();
         emit changed();
     });
@@ -377,6 +367,8 @@ bool Plugins::speechPluginInstalled() const
 
 bool Plugins::translationAvailable() const
 {
+    if (!proActive())
+        return false;
     return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
                        [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("translate"); });
 }
@@ -388,12 +380,16 @@ bool Plugins::contextAvailable() const
 
 bool Plugins::voiceAvailable() const
 {
+    if (!proActive())
+        return false;
     return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
                        [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("voice"); });
 }
 
 bool Plugins::speechAvailable() const
 {
+    if (!proActive())
+        return false;
     if (speechPluginPath().isEmpty())
         return false;
     bool hasManifest = false;
@@ -411,6 +407,8 @@ bool Plugins::speechAvailable() const
 
 bool Plugins::backupAvailable() const
 {
+    if (!proActive())
+        return false;
     return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
                        [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("backup"); });
 }
@@ -418,6 +416,8 @@ bool Plugins::backupAvailable() const
 QList<Plugins::Plugin> Plugins::backupPlugins() const
 {
     QList<Plugin> out;
+    if (!proActive())
+        return out;
     for (const Plugin &p : m_plugins)
         if (p.enabled && p.type == QStringLiteral("backup"))
             out << p;
@@ -426,6 +426,8 @@ QList<Plugins::Plugin> Plugins::backupPlugins() const
 
 const Plugins::Plugin *Plugins::backupPlugin(const QString &id) const
 {
+    if (!proActive())
+        return nullptr;
     for (const Plugin &p : m_plugins)
         if (p.enabled && p.type == QStringLiteral("backup") && p.id == id)
             return &p;
@@ -434,12 +436,16 @@ const Plugins::Plugin *Plugins::backupPlugin(const QString &id) const
 
 bool Plugins::gameAvailable() const
 {
+    if (!proActive())
+        return false;
     return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
                        [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("word-game"); });
 }
 
 bool Plugins::themeAvailable() const
 {
+    if (!proActive())
+        return false;
     return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
                        [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("theme"); });
 }
@@ -612,6 +618,8 @@ QJsonObject Plugins::validatedTheme(const QJsonValue &value, const QString &plug
 
 QVariantMap Plugins::activeTheme() const
 {
+    if (!proActive())
+        return {};
     const QString wanted = AppSettings::instance()->activeThemeId();
     if (wanted.isEmpty())
         return {};
@@ -654,7 +662,7 @@ void Plugins::applyActiveThemeFont()
         m_defaultFontFamily = QGuiApplication::font().family();
         m_defaultFontCaptured = true;
     }
-    const QString wanted = AppSettings::instance()->activeThemeId();
+    const QString wanted = proActive() ? AppSettings::instance()->activeThemeId() : QString();
     QString key;
     QString fontPath;
     QString manifestFamily;
@@ -701,6 +709,8 @@ void Plugins::applyActiveThemeFont()
 QList<Plugins::Plugin> Plugins::gamePlugins() const
 {
     QList<Plugin> out;
+    if (!proActive())
+        return out;
     for (const Plugin &p : m_plugins)
         if (p.enabled && p.type == QStringLiteral("word-game"))
             out << p;
@@ -709,6 +719,8 @@ QList<Plugins::Plugin> Plugins::gamePlugins() const
 
 const Plugins::Plugin *Plugins::gamePlugin(const QString &id) const
 {
+    if (!proActive())
+        return nullptr;
     for (const Plugin &p : m_plugins)
         if (p.enabled && p.type == QStringLiteral("word-game") && p.id == id)
             return &p;
@@ -718,6 +730,10 @@ const Plugins::Plugin *Plugins::gamePlugin(const QString &id) const
 void Plugins::runGame(const Plugin &plugin, const QJsonObject &request,
                       std::function<void(const QJsonObject &, const QString &)> done)
 {
+    if (!proActive()) {
+        done({}, ProService::lockedMessage());
+        return;
+    }
     const Plugin *current = gamePlugin(plugin.id);
     if (!current) {
         done({}, tr("That game add-on is not installed or is switched off."));
@@ -728,6 +744,8 @@ void Plugins::runGame(const Plugin &plugin, const QJsonObject &request,
 
 bool Plugins::subtitleSearchAvailable() const
 {
+    if (!proActive())
+        return false;
     return std::any_of(m_plugins.cbegin(), m_plugins.cend(),
                        [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("subtitle-search"); });
 }
@@ -735,6 +753,8 @@ bool Plugins::subtitleSearchAvailable() const
 QList<Plugins::Plugin> Plugins::subtitleSearchPlugins() const
 {
     QList<Plugin> out;
+    if (!proActive())
+        return out;
     for (const Plugin &p : m_plugins)
         if (p.enabled && p.type == QStringLiteral("subtitle-search"))
             out << p;
@@ -743,6 +763,8 @@ QList<Plugins::Plugin> Plugins::subtitleSearchPlugins() const
 
 const Plugins::Plugin *Plugins::subtitleSearchPlugin(const QString &id) const
 {
+    if (!proActive())
+        return nullptr;
     for (const Plugin &p : m_plugins)
         if (p.enabled && p.type == QStringLiteral("subtitle-search") && p.id == id)
             return &p;
@@ -752,6 +774,10 @@ const Plugins::Plugin *Plugins::subtitleSearchPlugin(const QString &id) const
 void Plugins::runSubtitleSearch(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
                                 std::function<void(const QJsonObject &, const QString &)> done)
 {
+    if (!proActive()) {
+        done({}, ProService::lockedMessage());
+        return;
+    }
     const Plugin *current = subtitleSearchPlugin(plugin.id);
     if (!current) {
         done({}, tr("That subtitle search add-on is not installed or is switched off."));
@@ -816,7 +842,9 @@ void Plugins::testSubtitleSearch(const QString &id)
         return;
     const Plugin *plugin = subtitleSearchPlugin(id);
     if (!plugin) {
-        m_subtitleTestStatus = tr("That subtitle search add-on is not installed or is switched off.");
+        m_subtitleTestStatus = proActive()
+                                   ? tr("That subtitle search add-on is not installed or is switched off.")
+                                   : ProService::lockedMessage();
         emit subtitleQuotaChanged();
         return;
     }
@@ -852,6 +880,8 @@ bool Plugins::podcastAvailable() const
 QList<Plugins::Plugin> Plugins::pluginsOfType(const QString &type) const
 {
     QList<Plugin> out;
+    if (!proActive())
+        return out;
     for (const Plugin &p : m_plugins)
         if (p.enabled && p.type == type)
             out << p;
@@ -860,6 +890,8 @@ QList<Plugins::Plugin> Plugins::pluginsOfType(const QString &type) const
 
 const Plugins::Plugin *Plugins::pluginOfType(const QString &type, const QString &id) const
 {
+    if (!proActive())
+        return nullptr;
     for (const Plugin &p : m_plugins)
         if (p.enabled && p.type == type && p.id == id)
             return &p;
@@ -869,6 +901,10 @@ const Plugins::Plugin *Plugins::pluginOfType(const QString &type, const QString 
 void Plugins::runTyped(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
                        std::function<void(const QJsonObject &, const QString &)> done)
 {
+    if (!proActive()) {
+        done({}, ProService::lockedMessage());
+        return;
+    }
     const Plugin *current = pluginOfType(plugin.type, plugin.id);
     if (!current) {
         done({}, tr("That add-on is not installed or is switched off."));
@@ -910,6 +946,10 @@ QStringList Plugins::safeStreamHeaders(const QJsonObject &headers)
 void Plugins::runBackup(const Plugin &plugin, const QJsonObject &request,
                         std::function<void(const QJsonObject &, const QString &)> done)
 {
+    if (!proActive()) {
+        done({}, ProService::lockedMessage());
+        return;
+    }
     // Re-look-up by id so an updated add-on is used without restarting,
     // and a removed/disabled one fails plainly instead of running stale.
     const Plugin *current = backupPlugin(plugin.id);
@@ -1014,6 +1054,8 @@ QJsonObject Plugins::pluginSettings(const Plugin &plugin) const
 
 void Plugins::setPluginSetting(const QString &id, const QString &key, const QVariant &value)
 {
+    if (!proActive())
+        return;
     for (const Plugin &plugin : m_plugins) {
         if (plugin.id != id)
             continue;
@@ -1162,13 +1204,15 @@ QVariantList Plugins::plugins() const
             {QStringLiteral("themeVariants"), p.theme.value(QStringLiteral("variants")).toArray().toVariantList()},
             {QStringLiteral("themeFontFamily"),
              p.theme.value(QStringLiteral("font")).toObject().value(QStringLiteral("family")).toString()},
-            {QStringLiteral("canUpdate"), !p.updateUrl.isEmpty()}};
+            {QStringLiteral("canUpdate"), true}};
     }
     return out;
 }
 
 const Plugins::Plugin *Plugins::match(const QUrl &url) const
 {
+    if (!proActive())
+        return nullptr;
     const QString host = url.host();
     if (host.isEmpty())
         return nullptr;
@@ -1199,6 +1243,8 @@ bool Plugins::languageMatches(const QStringList &languages, const QString &lang)
 
 const Plugins::Plugin *Plugins::voicePluginFor(const QString &lang) const
 {
+    if (!proActive())
+        return nullptr;
     const Plugin *anyLanguage = nullptr;
     for (const Plugin &p : m_plugins) {
         if (!p.enabled || p.type != QStringLiteral("voice"))
@@ -1232,6 +1278,8 @@ void Plugins::speak(const Plugin &plugin, const QString &text, const QString &la
 
 const Plugins::Plugin *Plugins::voicePlugin() const
 {
+    if (!proActive())
+        return nullptr;
     for (const Plugin &p : m_plugins)
         if (p.enabled && p.type == QStringLiteral("voice"))
             return &p;
@@ -1413,6 +1461,8 @@ void Plugins::migrateGlassVariant()
 
 const Plugins::Plugin *Plugins::translatePluginFor(const QString &source, const QString &target) const
 {
+    if (!proActive())
+        return nullptr;
     const Plugin *anyLanguage = nullptr;
     for (const Plugin &p : m_plugins) {
         if (!p.enabled || p.type != QStringLiteral("translate"))
@@ -1488,6 +1538,8 @@ void Plugins::translateMany(const Plugin &plugin, const QStringList &texts, cons
 
 const Plugins::Plugin *Plugins::contextPlugin() const
 {
+    if (!proActive())
+        return nullptr;
     for (const Plugin &p : m_plugins)
         if (p.enabled && p.type == QStringLiteral("context"))
             return &p;
@@ -1659,6 +1711,13 @@ void Plugins::ensurePython(bool announce, std::function<void(const QString &, co
 void Plugins::runPlugin(const Plugin &plugin, const QJsonObject &requestIn, int timeoutMs,
                         std::function<void(const QJsonObject &, const QString &)> done, bool announcePythonDownload)
 {
+    // Every add-on run needs Pro, whatever the type: source, voice,
+    // translation, Context, backup, games, subtitle search, dictionary,
+    // tutor, podcast and post-install setup all land here.
+    if (!proActive()) {
+        done({}, ProService::lockedMessage());
+        return;
+    }
     // Themes are data only and must never be run, whatever asks (#150).
     if (plugin.type == QStringLiteral("theme")) {
         done({}, tr("A theme add-on only changes colours and font; it cannot run."));
@@ -1947,10 +2006,12 @@ bool Plugins::installPackageFile(const QString &path, const QString &downloadedS
     return true;
 }
 
-bool Plugins::installFromFile(const QUrl &url)
+bool Plugins::installFromFileForTesting(const QUrl &url)
 {
-    // One install at a time: a second package landing while setup is still
-    // running would race it and clobber its status.
+    // Test fixture only: install-from-file was removed for users (Pro
+    // add-ons come from the private signed download). This stays so the
+    // contract tests can install fixture add-ons; it is not exposed to
+    // QML. One install at a time, as before.
     if (m_busy)
         return false;
     const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
@@ -1982,6 +2043,11 @@ void Plugins::removePlugin(const QString &id)
 
 void Plugins::setEnabled(const QString &id, bool enabled)
 {
+    // Switching off is always allowed; switching on needs Pro.
+    if (enabled && !proActive()) {
+        setStatus(ProService::lockedMessage());
+        return;
+    }
     QSettings settings;
     QStringList disabled = settings.value(QStringLiteral("plugins/disabled")).toStringList();
     disabled.removeAll(id);
@@ -1998,52 +2064,44 @@ void Plugins::checkUpdate(const QString &id)
     for (const Plugin &p : m_plugins)
         if (p.id == id)
             found = &p;
-    if (!found || found->updateUrl.isEmpty() || m_busy)
+    if (!found || m_busy)
         return;
-    const Plugin plugin = *found;
-    if (!isHttpsUrl(plugin.updateUrl)) {
-        setStatus(tr("Could not check %1 for updates.").arg(plugin.name));
+    if (!proActive()) {
+        setStatus(ProService::lockedMessage());
         return;
     }
+    const Plugin plugin = *found;
     setStatus(tr("Checking %1 for updates…").arg(plugin.name), true);
-    QNetworkRequest request{QUrl(plugin.updateUrl)};
-    request.setTransferTimeout(30000);
-    QNetworkReply *reply = Network::shared()->get(request);
-    capMetadataReply(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, plugin] {
-        reply->deleteLater();
-        const QJsonObject info = reply->error() == QNetworkReply::NoError
-                                     ? QJsonDocument::fromJson(reply->readAll()).object()
-                                     : QJsonObject{};
-        const QString version = info.value(QStringLiteral("version")).toString();
-        QString download = info.value(QStringLiteral("downloadUrl")).toString();
-        if (download.isEmpty())
-            download = info.value(QStringLiteral("downloads")).toObject().value(platformKey()).toString();
-        const QString sha = shaForPlatform(info);
-        if (reply->error() != QNetworkReply::NoError || version.isEmpty() || !isHttpsUrl(download)) {
-            setStatus(tr("Could not check %1 for updates.").arg(plugin.name));
-            return;
-        }
-        if (!versionNewer(version, plugin.version)) {
-            setStatus(tr("%1 is up to date (%2).").arg(plugin.name, plugin.version));
-            return;
-        }
-        setStatus(tr("Downloading %1 %2…").arg(plugin.name, version), true);
-        QNetworkRequest downloadRequest{QUrl(download)};
-        downloadRequest.setTransferTimeout(60000);
-        const QString partial = partialDownloadPath();
-        StreamDownload::Download::start(Network::shared(), downloadRequest, partial, kMaxPackageBytes, this,
-                                        [this, plugin, sha, partial](const StreamDownload::Result &result) {
-                                            QString error;
-                                            const bool ok = result.ok && installPackageFile(partial, result.sha256, sha,
-                                                                                            &error, true);
-                                            QFile::remove(partial);
-                                            if (!result.ok)
-                                                setStatus(tr("Could not download the %1 update.").arg(plugin.name));
-                                            else if (!ok)
-                                                setStatus(error);
-                                        });
-    });
+    // Updates come from the same private signed download as installs;
+    // a manifest updateUrl is never fetched any more.
+    ProService::instance()->requestPluginDownload(
+        plugin.id, QStringLiteral("plugin"),
+        [this, plugin](const ProService::Download &download, const QString &error) {
+            if (!error.isEmpty()) {
+                setStatus(error);
+                return;
+            }
+            if (!versionNewer(download.version, plugin.version)) {
+                setStatus(tr("%1 is up to date (%2).").arg(plugin.name, plugin.version));
+                return;
+            }
+            setStatus(tr("Downloading %1 %2…").arg(plugin.name, download.version), true);
+            QNetworkRequest request{QUrl(download.url)};
+            request.setTransferTimeout(120000);
+            const QString partial = partialDownloadPath();
+            StreamDownload::Download::start(
+                Network::shared(), request, partial, kMaxPackageBytes, this,
+                [this, plugin, download, partial](const StreamDownload::Result &result) {
+                    QString installError;
+                    const bool ok = result.ok &&
+                                    installPackageFile(partial, result.sha256, download.sha256, &installError, true);
+                    QFile::remove(partial);
+                    if (!result.ok)
+                        setStatus(tr("Could not download the %1 update.").arg(plugin.name));
+                    else if (!ok)
+                        setStatus(installError);
+                });
+        });
 }
 
 QVariantList Plugins::registry() const
@@ -2061,8 +2119,11 @@ QVariantList Plugins::registry() const
     return out;
 }
 
-// The add-on list is not built into the app. It comes from the community
-// registry repo; anyone can propose an add-on there by pull request.
+// The add-on list is not built into the app. It comes from the registry
+// repo for names/descriptions only (so the locked list can be shown
+// before Pro); downloads themselves are private and signed (ProService).
+// Only official LangPlayer add-ons are listed: community/example
+// template entries were removed with the Pro model.
 void Plugins::refreshRegistry()
 {
     const QString registryUrl = qEnvironmentVariable(
@@ -2088,7 +2149,7 @@ void Plugins::refreshRegistry()
         for (const QJsonValue &v : entries) {
             const QJsonObject e = v.toObject();
             if (e.value(QStringLiteral("id")).toString().isEmpty() ||
-                !isHttpsUrl(e.value(QStringLiteral("latestUrl")).toString()))
+                !e.value(QStringLiteral("official")).toBool())
                 continue;
             m_registry.push_back(QVariantMap{
                 {QStringLiteral("key"), e.value(QStringLiteral("id")).toString()},
@@ -2104,7 +2165,7 @@ void Plugins::refreshRegistry()
                 {QStringLiteral("languages"),
                  jsonStrings(e.value(QStringLiteral("languages")).toArray()).join(QStringLiteral(", "))},
                 {QStringLiteral("official"), e.value(QStringLiteral("official")).toBool()},
-                {QStringLiteral("latestUrl"), e.value(QStringLiteral("latestUrl")).toString()},
+                {QStringLiteral("latestUrl"), QString()}, // downloads are private now; no public link is kept
                 {QStringLiteral("minAppVersion"), e.value(QStringLiteral("minAppVersion")).toString()},
                 {QStringLiteral("compatible"), e.value(QStringLiteral("minAppVersion")).toString().isEmpty() ||
                                                    !versionNewer(e.value(QStringLiteral("minAppVersion")).toString(),
@@ -2119,52 +2180,49 @@ void Plugins::installFromRegistry(const QString &key)
 {
     if (m_busy)
         return;
-    for (const QVariant &v : m_registry)
-        if (v.toMap().value(QStringLiteral("key")).toString() == key &&
-            !v.toMap().value(QStringLiteral("compatible"), true).toBool()) {
+    if (!proActive()) {
+        setStatus(ProService::lockedMessage());
+        return;
+    }
+    QString kind;
+    QString name;
+    for (const QVariant &v : m_registry) {
+        const QVariantMap entry = v.toMap();
+        if (entry.value(QStringLiteral("key")).toString() != key)
+            continue;
+        if (!entry.value(QStringLiteral("compatible"), true).toBool()) {
             setStatus(tr("Update LangPlayer first to use this add-on."));
             return;
         }
-    QString url;
-    for (const QVariant &v : m_registry)
-        if (v.toMap().value(QStringLiteral("key")).toString() == key)
-            url = v.toMap().value(QStringLiteral("latestUrl")).toString();
-    if (url.isEmpty()) {
+        kind = entry.value(QStringLiteral("kind"), QStringLiteral("plugin")).toString();
+        name = entry.value(QStringLiteral("name")).toString();
+    }
+    if (kind.isEmpty()) {
         setStatus(tr("That add-on is not in the list any more. Tap Refresh."));
         return;
     }
-    setStatus(tr("Downloading…"), true);
-
-    QNetworkRequest metaRequest{QUrl(url)};
-    metaRequest.setTransferTimeout(30000);
-    QNetworkReply *reply = Network::shared()->get(metaRequest);
-    capMetadataReply(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        reply->deleteLater();
-        const QJsonObject info = reply->error() == QNetworkReply::NoError
-                                     ? QJsonDocument::fromJson(reply->readAll()).object()
-                                     : QJsonObject{};
-        QString download = info.value(QStringLiteral("downloadUrl")).toString();
-        if (download.isEmpty())
-            download = info.value(QStringLiteral("downloads")).toObject().value(platformKey()).toString();
-        if (reply->error() != QNetworkReply::NoError || !isHttpsUrl(download)) {
-            setStatus(tr("Could not download. Check your internet and try again."));
-            return;
-        }
-        QNetworkRequest packageRequest{QUrl(download)};
-        packageRequest.setTransferTimeout(120000);
-        const QString partial = partialDownloadPath();
-        StreamDownload::Download::start(Network::shared(), packageRequest, partial, kMaxPackageBytes, this,
-                                        [this, info, partial](const StreamDownload::Result &result) {
-                                            QString error;
-                                            const bool ok =
-                                                result.ok && installPackageFile(partial, result.sha256,
-                                                                                shaForPlatform(info), &error, true);
-                                            QFile::remove(partial);
-                                            if (!result.ok)
-                                                setStatus(tr("Download failed. Try again."));
-                                            else if (!ok)
-                                                setStatus(error);
-                                        });
-    });
+    setStatus(tr("Downloading %1…").arg(name), true);
+    ProService::instance()->requestPluginDownload(
+        key, kind, [this, name](const ProService::Download &download, const QString &error) {
+            if (!error.isEmpty()) {
+                setStatus(error);
+                return;
+            }
+            QNetworkRequest request{QUrl(download.url)};
+            request.setTransferTimeout(120000);
+            const QString partial = partialDownloadPath();
+            StreamDownload::Download::start(
+                Network::shared(), request, partial, kMaxPackageBytes, this,
+                [this, name, download, partial](const StreamDownload::Result &result) {
+                    QString installError;
+                    const bool ok = result.ok &&
+                                    installPackageFile(partial, result.sha256, download.sha256, &installError, true);
+                    QFile::remove(partial);
+                    if (!result.ok)
+                        setStatus(tr("Download failed. Try again."));
+                    else if (!ok)
+                        setStatus(installError);
+                    Q_UNUSED(name);
+                });
+        });
 }

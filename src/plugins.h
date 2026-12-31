@@ -351,8 +351,9 @@ public:
     static bool languageMatches(const QStringList &languages, const QString &lang);
 
     Q_INVOKABLE void refresh();
-    // Install a .zip/.lpplugin package (or a plugin folder). Returns false + status on error.
-    Q_INVOKABLE bool installFromFile(const QUrl &url);
+    // Test fixture only (not QML): install-from-file was removed for
+    // users; Pro add-ons install from the private signed download.
+    bool installFromFileForTesting(const QUrl &url);
     Q_INVOKABLE void removePlugin(const QString &id);
     Q_INVOKABLE void setEnabled(const QString &id, bool enabled);
     // Fetch the plugin's updateUrl, and if newer, download + verify + install it.
