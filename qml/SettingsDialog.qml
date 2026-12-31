@@ -2109,7 +2109,7 @@ Dialog {
                         wrapMode: Text.Wrap
                         color: Theme.muted
                         font.pixelSize: 13
-                        text: qsTr("Every add-on, on up to %1 computers. Two months free.").arg(Pro.devicesMax)
+                        text: qsTr("Every add-on, on up to %1 computers. Four months free.").arg(Pro.devicesMax)
                     }
                     ProPillButton {
                         Layout.fillWidth: true

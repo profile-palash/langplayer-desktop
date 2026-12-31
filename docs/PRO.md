@@ -1,10 +1,15 @@
 # LangPlayer Pro — desktop client contract
 
 Settled model: free core, every add-on is Pro, $3/month or $24/year via
-Paddle on all platforms, Google login only, Free has no computer limit, Pro max 3 computers, at most 3 self-service computer removals per rolling 30 days (support can reset), 30 days
-offline, no trial, no grandfathering, admin codes are one-time,
-email-matched, 6 months. No community plugin upload, no
-install-from-file, no example/template add-ons in the list.
+Paddle on all platforms (yearly is four months free: $24 instead of
+$36), Google login only, Free has no computer limit, Pro max 3
+computers, at most 3 self-service computer removals per rolling 30
+days (support can reset), 30 days offline, no trial, no
+grandfathering, admin codes are one-time, email-matched, 6 months.
+A failed renewal keeps Pro for 7 extra days so payment can be
+updated; a cancelled or refunded subscription gets none of those
+days. No community plugin upload, no install-from-file, no
+example/template add-ons in the list.
 
 This document is the contract the desktop client (`src/proservice.cpp`)
 implements, aligned locally with the account server
@@ -20,7 +25,8 @@ Nothing here changes the live server by itself; nothing is deployed.
 First open shows only onboarding, one step at a time with big
 buttons and plain words: choose Free or Pro, sign in with Google
 (only account type; internet required for this first sign-in), then
-— for a Pro choice — checkout ($3/month or $24/year) or a code, with
+— for a Pro choice — checkout ($3/month or $24/year, four months
+free) or a code, with
 "Use Free for now" always available. No other screen is visible or
 usable until sign-in succeeds. After the first successful login a
 short 3-page guide (open a video, tap a word, practice) shows with
@@ -116,7 +122,12 @@ shows its plain message and changes nothing locally. Resume is
 "Keep Pro". Manage billing mints a fresh one-time Paddle portal
 link per tap, opened in the browser and never stored; the client
 only opens https links on `paddle.com`/`*.paddle.com` (no sandbox
-host in production builds). The "Your account" card downloads
+host in production builds). A failed renewal keeps Pro for 7 extra
+days so the payment can be updated (Manage billing); cancelled and
+refunded accounts get no extra days. The 7-day payment rule is the
+settled product rule; this client still shows the server's plain
+subscription `note` and follows `pro` / `pro_until`.
+The "Your account" card downloads
 `GET /api/account/export` to a JSON file the user chooses (words,
 history and settings live in the app, not in that file) and deletes
 the account via `POST /api/account/delete` after the user types
@@ -325,7 +336,7 @@ exists.
 
 ## Still needed outside the desktop client
 
-- Server (built locally, not deployed): device registry (5) +
+- Server (built locally, not deployed): device registry (3) +
   removal + revocation, one-time email-matched hashed admin codes
   with audit, Paddle subscription lifecycle webhooks
   (renew/cancel/refund), private signed plugin delivery from local
