@@ -845,8 +845,7 @@ private slots:
         // Real callback: server exchange fails -> real message shown,
         // and reloading the tab still answers (no refused connect).
         // Old-server shape: 401, reason in "error", no "message".
-        fake.queue(401, {{QStringLiteral("error"),
-                          QStringLiteral("Google sign-in failed: invalid_client")}});
+        fake.queue(401, {{QStringLiteral("error"), QStringLiteral("Google sign-in failed: invalid_client")}});
         QVERIFY(hit(QStringLiteral("/?state=%1&code=abc").arg(state)).contains(QStringLiteral("finishing sign-in")));
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(pro->status().contains(QStringLiteral("invalid_client")));
