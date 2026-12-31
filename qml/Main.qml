@@ -25,7 +25,8 @@ ApplicationWindow {
     readonly property bool fullscreen: visibility === Window.FullScreen
     readonly property bool cinemaOverlay: appSession.hasMedia && !learningOpen && Settings.layout === "cinema" && !fullscreen
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
-    readonly property bool playerKeys: appSession.hasMedia && !typing && !settingsOpened
+    readonly property bool onboarding: Pro.onboardingRequired
+    readonly property bool playerKeys: !onboarding && appSession.hasMedia && !typing && !settingsOpened
                                        && !historyOpened
                                        && !subtitleSearchOpened && !asrOpened
                                        && !signInOpened && !learningOpen
@@ -204,7 +205,7 @@ ApplicationWindow {
         anchors.right: parent.right
         height: 48
         z: 100
-        visible: !window.fullscreen
+        visible: !window.fullscreen && !window.onboarding
         learningOpen: window.learningOpen
         onPracticeRequested: practice => window.learningOpen = practice
         session: appSession
@@ -250,7 +251,7 @@ ApplicationWindow {
         id: homeView
         anchors.fill: parent
         anchors.topMargin: window.fullscreen ? 0 : 48
-        visible: !appSession.hasMedia && !window.learningOpen
+        visible: !window.onboarding && !appSession.hasMedia && !window.learningOpen
         session: appSession
         player: window.player
         onOpenFileRequested: ensure(videoDialogLoader).open()
@@ -264,7 +265,7 @@ ApplicationWindow {
         // margin. Only windowed Cinema lets the player run under the
         // transparent top bar.
         anchors.topMargin: window.cinemaOverlay || window.fullscreen ? 0 : 48
-        visible: appSession.hasMedia && !window.learningOpen
+        visible: !window.onboarding && appSession.hasMedia && !window.learningOpen
         session: appSession
         fullscreen: window.fullscreen
         subtitlesVisible: window.subtitlesVisible
@@ -278,6 +279,7 @@ ApplicationWindow {
 
     DropArea {
         anchors.fill: parent
+        enabled: !window.onboarding
         onDropped: drop => {
             // A link dragged from a browser arrives as text, not as a file URL.
             if (!drop.hasUrls) {
@@ -311,7 +313,7 @@ ApplicationWindow {
         id: learningLoader
         anchors.fill: parent
         anchors.topMargin: window.fullscreen ? 0 : 48
-        active: window.learningLoaded
+        active: window.learningLoaded && !window.onboarding
         sourceComponent: Component {
             LearningView {
                 anchors.fill: parent
@@ -457,6 +459,14 @@ ApplicationWindow {
         }
     }
 
+    // First-run account gate (#207): the only screen until Google
+    // sign-in succeeds and the short guide is done/skipped.
+    OnboardingView {
+        anchors.fill: parent
+        z: 200
+        visible: window.onboarding
+    }
+
     // ── Keyboard (mpv-like) ──
     // ApplicationShortcut: still fire while the dictionary popup has keyboard focus.
     Shortcut {
@@ -559,21 +569,21 @@ ApplicationWindow {
                  && !window.signInOpened && !window.learningOpen
         onActivated: window.showNormal()
     }
-    Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; onActivated: ensure(videoDialogLoader).open() }
+    Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; enabled: !window.onboarding; onActivated: ensure(videoDialogLoader).open() }
     Shortcut {
         sequence: "Ctrl+W"
         context: Qt.ApplicationShortcut
         enabled: appSession.hasMedia || window.learningOpen
         onActivated: window.goHome()
     }
-    Shortcut { sequence: "Ctrl+,"; context: Qt.ApplicationShortcut; onActivated: window.openSettings() }
+    Shortcut { sequence: "Ctrl+,"; context: Qt.ApplicationShortcut; enabled: !window.onboarding; onActivated: window.openSettings() }
     Shortcut {
         sequence: "H"
         context: Qt.ApplicationShortcut
-        enabled: !window.typing || window.historyOpened
+        enabled: !window.onboarding && (!window.typing || window.historyOpened)
         onActivated: window.historyOpened ? historyLoader.item.close() : window.openHistory()
     }
-    Shortcut { sequences: ["?", "F1"]; enabled: !window.typing; onActivated: window.openShortcuts() }
+    Shortcut { sequences: ["?", "F1"]; enabled: !window.onboarding && !window.typing; onActivated: window.openShortcuts() }
     Shortcut { sequence: "Ctrl+Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
 }
 

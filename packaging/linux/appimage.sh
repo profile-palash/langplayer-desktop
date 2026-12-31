@@ -50,6 +50,7 @@ export PKG_CONFIG_PATH="$media_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONF
 export LD_LIBRARY_PATH="$media_prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+  -DLANGPLAYER_PRODUCTION_BUILD=ON \
   -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="${LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET:-OFF}"
 cmake --build "$work/build"
 rm -rf "$work/AppDir"

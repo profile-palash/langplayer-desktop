@@ -1,6 +1,7 @@
 #include "archive.h"
 #include "network.h"
 #include "plugins.h"
+#include "proservice.h"
 #include "streamdownload.h"
 
 #include <QCryptographicHash>
@@ -162,6 +163,7 @@ private slots:
         QCoreApplication::setOrganizationName(QStringLiteral("LangPlayer"));
         QCoreApplication::setApplicationName(QStringLiteral("LangPlayerTestDownloads"));
         QStandardPaths::setTestModeEnabled(true);
+        ProService::instance()->setActiveForTesting(true);
     }
 
     // #183: refreshing the add-on list must not allocate a fresh
@@ -175,7 +177,7 @@ private slots:
         qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
         const QString registryPath = dir.filePath(QStringLiteral("registry.json"));
         const QByteArray registryJson =
-            R"JSON({"plugins":[{"id":"test.voice","name":"Test Voice","latestUrl":"https://example.com/voice/latest.json"}]})JSON";
+            R"JSON({"plugins":[{"id":"test.voice","name":"Test Voice","official":true,"latestUrl":"https://example.com/voice/latest.json"}]})JSON";
         QVERIFY(writeFile(registryPath, registryJson));
         qputenv("LANGPLAYER_REGISTRY_URL", QUrl::fromLocalFile(registryPath).toString().toUtf8());
         Plugins plugins(nullptr);

@@ -26,6 +26,9 @@ class AddonHosts : public QObject
     Q_PROPERTY(QVariantList episodes READ episodes NOTIFY changed)
     Q_PROPERTY(QString podcastError READ podcastError NOTIFY changed)
     Q_PROPERTY(QString podcastName READ podcastName NOTIFY changed)
+    Q_PROPERTY(QVariantList podcastFeeds READ podcastFeeds NOTIFY changed)
+    Q_PROPERTY(QString podcastFeedId READ podcastFeedId NOTIFY changed)
+    Q_PROPERTY(QString podcastFeedName READ podcastFeedName NOTIFY changed)
 
 public:
     explicit AddonHosts(QObject *parent = nullptr);
@@ -40,15 +43,23 @@ public:
     QVariantList episodes() const { return m_episodes; }
     QString podcastError() const { return m_podcastError; }
     QString podcastName() const;
+    QVariantList podcastFeeds() const { return m_podcastFeeds; }
+    QString podcastFeedId() const { return m_podcastFeedId; }
+    QString podcastFeedName() const;
 
     // mode: chat | grammar | correction. History is capped by core.
     Q_INVOKABLE void askTutor(const QString &mode, const QString &text, const QString &studyLang,
                               const QString &nativeLang);
+    // Built-in common podcasts from the add-on (one tap to play),
+    // plus "My own feed" for the user's RSS address in settings.
+    Q_INVOKABLE void loadPodcastFeeds();
+    Q_INVOKABLE void selectPodcastFeed(const QString &feedId, const QString &query);
     Q_INVOKABLE void searchPodcasts(const QString &query);
     Q_INVOKABLE void clearPodcasts();
 
     // Answer validation, public for tests.
     static QVariantList validatedEpisodes(const QJsonValue &value);
+    static QVariantList validatedPodcastFeeds(const QJsonValue &value);
     static QString validatedTutorText(const QJsonObject &json);
 
 signals:
@@ -61,5 +72,7 @@ private:
     QVariantList m_history;
     bool m_podcastBusy = false;
     QVariantList m_episodes;
+    QVariantList m_podcastFeeds;
+    QString m_podcastFeedId;
     QString m_podcastError;
 };

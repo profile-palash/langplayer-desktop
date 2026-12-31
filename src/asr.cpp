@@ -5,6 +5,7 @@
 #include "mpvitem.h"
 #include "network.h"
 #include "plugins.h"
+#include "proservice.h"
 #include "streamdownload.h"
 #include "streamregistry.h"
 
@@ -200,6 +201,10 @@ void AsrEngine::cancel()
 
 void AsrEngine::downloadModel(const QString &id)
 {
+    if (!ProService::instance()->isActive()) {
+        setError(ProService::lockedMessage());
+        return;
+    }
     const ModelInfo *info = findModel(id);
     if (!info) {
         setError(tr("Unknown model."));
@@ -294,6 +299,11 @@ void AsrEngine::startDownload(const ModelInfo &info)
 void AsrEngine::generate(const QString &mediaPath, double startSeconds, double durationSeconds, const QString &language,
                          int audioTrackId, bool streaming, const QStringList &httpHeaders)
 {
+    if (!ProService::instance()->isActive()) {
+        setError(ProService::lockedMessage());
+        emit failed(m_errorText);
+        return;
+    }
     if (busy()) {
         setError(tr("Already busy."));
         return;
@@ -863,6 +873,8 @@ CueList AsrEngine::runWhisper(const QString &modelFile, const QVector<float> &pc
                               const QString &language)
 {
     CueList out;
+    if (!ProService::instance()->isActive())
+        return out;
     const QString plugin = Plugins::speechPluginPath();
     if (pcm.isEmpty() || modelFile.isEmpty() || plugin.isEmpty())
         return out;

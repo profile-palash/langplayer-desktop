@@ -36,6 +36,7 @@ set(langplayer_qml
   qml/PlainComboBox.qml
   qml/TopBar.qml
   qml/HomeView.qml
+  qml/OnboardingView.qml
   qml/PlayerView.qml
   qml/VideoStage.qml
   qml/ControlBar.qml
@@ -83,6 +84,7 @@ qt_add_qml_module(langplayer_core
     src/learning.cpp src/learning.h
     src/wordstore.cpp src/wordstore.h
     src/plugins.cpp src/plugins.h
+    src/proservice.cpp src/proservice.h
     src/dictionarypacks.cpp src/dictionarypacks.h
     src/bytesource.cpp src/bytesource.h
     src/cuemodel.cpp src/cuemodel.h
@@ -134,6 +136,108 @@ if(NOT LANGPLAYER_UPDATE_PUBLIC_KEY_HEX STREQUAL "")
   message(STATUS "Update metadata signature: required (public key built in)")
 else()
   message(STATUS "Update metadata signature: not configured yet (docs/update-signing.md)")
+endif()
+# LangPlayer Pro signing keys (docs/PRO.md): licence tokens and add-on
+# packages are signed with two separate Ed25519 keys; only the public
+# halves are built in, pinned here in source like the update key above.
+# Each list holds the current key first; during a rotation it also holds
+# the next/previous key so old and new signatures both verify (the
+# server stamps each token/download with a kid naming its key).
+# Production builds (every packaging script passes
+# -DLANGPLAYER_PRODUCTION_BUILD=ON) fail closed: pinned lists must be
+# non-empty, must not contain a known sandbox/test key, and cannot be
+# replaced from the command line or the environment. Dev/sandbox builds
+# may override with -DLANGPLAYER_PRO_PUBLIC_KEY_HEX=<hex>[,<hex>...]
+# (same for PLUGIN) or the matching environment variable at run time;
+# those overrides are compiled out of production builds.
+option(LANGPLAYER_PRODUCTION_BUILD
+  "Production build: pinned Pro public keys required, no key/server env overrides" OFF)
+# Pinned production keys. Empty until the key ceremony (docs/PRO.md):
+# generate both pairs, put the private halves only on the account
+# server, paste the public hex here, then a production build can pass.
+set(LANGPLAYER_PRO_PUBLIC_KEYS_HEX "")
+set(LANGPLAYER_PLUGIN_PUBLIC_KEYS_HEX "")
+set(LANGPLAYER_PRO_PUBLIC_KEY_HEX "" CACHE STRING
+  "Dev/sandbox only: Ed25519 public key(s), 64 hex chars each, comma-separated, for Pro licence tokens")
+set(LANGPLAYER_PLUGIN_PUBLIC_KEY_HEX "" CACHE STRING
+  "Dev/sandbox only: Ed25519 public key(s), 64 hex chars each, comma-separated, for signed add-on packages")
+# Known throwaway keys that must never ship: the tst_pro fixture, the
+# 2026-12-31 local sandbox pair, the RFC 8032 test key, and all-zero.
+# Keep in sync with DENIED_KEYS in tools/release_preflight.py.
+set(_lp_denied_keys
+  "9bab975aab32d27b1bce51f0f8cfbb0df090f93ca296dbe3b880cff69d78629d"
+  "7ff9b1f6c494eaa7fd1eccfd48bca136c1a66ea67eab4fc189b42a5e4ed042ad"
+  "c166ca097d584459021c1419bbf46655cc755fbe89d8ed5caf706d7f95357cf9"
+  "22ac2c8c47580823380ffd1abc99b7cc8f720173f6ba85d7149939d76308df58"
+  "4ad73277704cb2ef60cc233f38929fa609f9fed8832e4d677d8cc10e40324c1b"
+  "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+  "0000000000000000000000000000000000000000000000000000000000000000")
+foreach(_lp_purpose PRO PLUGIN)
+  set(_lp_pinned "${LANGPLAYER_${_lp_purpose}_PUBLIC_KEYS_HEX}")
+  set(_lp_override "${LANGPLAYER_${_lp_purpose}_PUBLIC_KEY_HEX}")
+  string(REPLACE ";" "," _lp_pinned_csv "${_lp_pinned}")
+  string(REPLACE ";" "," _lp_override_csv "${_lp_override}")
+  string(TOLOWER "${_lp_pinned_csv}" _lp_pinned_csv)
+  string(TOLOWER "${_lp_override_csv}" _lp_override_csv)
+  if(LANGPLAYER_PRODUCTION_BUILD)
+    if(NOT _lp_override_csv STREQUAL "" AND NOT _lp_override_csv STREQUAL _lp_pinned_csv)
+      message(FATAL_ERROR
+        "LANGPLAYER_${_lp_purpose}_PUBLIC_KEY_HEX override refused in a production build: "
+        "production keys are pinned in CMakeLists.txt (docs/PRO.md)")
+    endif()
+    if(_lp_pinned_csv STREQUAL "")
+      message(FATAL_ERROR
+        "Production build refused: no pinned LANGPLAYER_${_lp_purpose}_PUBLIC_KEYS_HEX in "
+        "CMakeLists.txt. Run the key ceremony in docs/PRO.md first; a release must never "
+        "ship with empty or sandbox Pro keys.")
+    endif()
+    set(_lp_effective "${_lp_pinned_csv}")
+  elseif(NOT _lp_override_csv STREQUAL "")
+    set(_lp_effective "${_lp_override_csv}")
+  else()
+    set(_lp_effective "${_lp_pinned_csv}")
+  endif()
+  string(REPLACE "," ";" _lp_key_list "${_lp_effective}")
+  set(_lp_seen "")
+  foreach(_lp_key IN LISTS _lp_key_list)
+    string(LENGTH "${_lp_key}" _lp_key_length)
+    if(NOT _lp_key_length EQUAL 64 OR NOT _lp_key MATCHES "^[0-9a-f]+$")
+      message(FATAL_ERROR
+        "LANGPLAYER_${_lp_purpose} public keys must be 64 hex characters each")
+    endif()
+    if(_lp_key IN_LIST _lp_denied_keys)
+      message(FATAL_ERROR
+        "LANGPLAYER_${_lp_purpose} public key ${_lp_key} is a known sandbox/test key; "
+        "it must never be built in (docs/PRO.md)")
+    endif()
+    if(_lp_key IN_LIST _lp_seen)
+      message(FATAL_ERROR "Duplicate LANGPLAYER_${_lp_purpose} public key ${_lp_key}")
+    endif()
+    list(APPEND _lp_seen "${_lp_key}")
+  endforeach()
+  set(_lp_${_lp_purpose}_keys "${_lp_seen}")
+  target_compile_definitions(langplayer_core PRIVATE
+    LANGPLAYER_${_lp_purpose}_PUBLIC_KEYS_HEX="${_lp_effective}")
+endforeach()
+foreach(_lp_key IN LISTS _lp_PRO_keys)
+  if(_lp_key IN_LIST _lp_PLUGIN_keys)
+    message(FATAL_ERROR
+      "Pro licence and add-on package keys must be separate; ${_lp_key} is in both lists")
+  endif()
+  if(_lp_key STREQUAL LANGPLAYER_UPDATE_PUBLIC_KEY_HEX)
+    message(FATAL_ERROR "Pro licence key must differ from the update-signing key")
+  endif()
+endforeach()
+foreach(_lp_key IN LISTS _lp_PLUGIN_keys)
+  if(_lp_key STREQUAL LANGPLAYER_UPDATE_PUBLIC_KEY_HEX)
+    message(FATAL_ERROR "Add-on package key must differ from the update-signing key")
+  endif()
+endforeach()
+if(LANGPLAYER_PRODUCTION_BUILD)
+  target_compile_definitions(langplayer_core PRIVATE LANGPLAYER_PRODUCTION_BUILD=1)
+  message(STATUS "LangPlayer Pro: production build, pinned public keys, env overrides off")
+else()
+  message(STATUS "LangPlayer Pro: dev/sandbox build (key/server env overrides on; do not ship)")
 endif()
 target_compile_definitions(langplayer_core PUBLIC LANGPLAYER_VERSION="${PROJECT_VERSION}")
 
@@ -204,7 +308,7 @@ endif()
 if(LANGPLAYER_BUILD_TESTS)
   enable_testing()
   find_package(Qt6 REQUIRED COMPONENTS Test)
-  foreach(name subtitles mkvtap httpsource session ui words updatechecker dictionarypacks downloads)
+  foreach(name subtitles mkvtap httpsource session ui words updatechecker dictionarypacks downloads pro)
     qt_add_executable(tst_${name} tests/tst_${name}.cpp tests/mkvbuilder.h)
     target_include_directories(tst_${name} PRIVATE src tests)
     target_link_libraries(tst_${name} PRIVATE langplayer_core langplayer_coreplugin Qt6::Test)

@@ -1,4 +1,5 @@
 #include "dictionarypacks.h"
+#include "proservice.h"
 
 #include <QDir>
 #include <QFile>
@@ -42,6 +43,7 @@ class TestDictionaryPacks : public QObject
 {
     Q_OBJECT
 private slots:
+    void initTestCase() { ProService::instance()->setActiveForTesting(true); }
     void installLookupRemove();
     void bilingualPackPreferredForNativeLanguage();
     void rejectsCode();
@@ -88,7 +90,7 @@ void TestDictionaryPacks::installLookupRemove()
     pf.write(zip);
     pf.close();
     DictionaryPacks packs(nullptr);
-    QVERIFY(packs.installFromFile(QUrl::fromLocalFile(packPath)));
+    QVERIFY(packs.installFromFileForTesting(QUrl::fromLocalFile(packPath)));
     QCOMPARE(packs.packs().size(), 1);
     auto r = packs.lookup("¡Hola!", "es");
     QVERIFY(r.found());
@@ -162,7 +164,7 @@ static bool installFixturePack(DictionaryPacks &packs, const QString &dir, const
         return false;
     pf.write(zip);
     pf.close();
-    return packs.installFromFile(QUrl::fromLocalFile(packPath));
+    return packs.installFromFileForTesting(QUrl::fromLocalFile(packPath));
 }
 void TestDictionaryPacks::bilingualPackPreferredForNativeLanguage()
 {
@@ -200,7 +202,7 @@ void TestDictionaryPacks::rejectsCode()
     f.write(zip);
     f.close();
     DictionaryPacks packs(nullptr);
-    QVERIFY(!packs.installFromFile(QUrl::fromLocalFile(p)));
+    QVERIFY(!packs.installFromFileForTesting(QUrl::fromLocalFile(p)));
     QCOMPARE(packs.packs().size(), 0);
 }
 void TestDictionaryPacks::versionCompare()

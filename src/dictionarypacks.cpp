@@ -3,6 +3,7 @@
 #include "apppaths.h"
 #include "archive.h"
 #include "network.h"
+#include "proservice.h"
 #include "streamdownload.h"
 
 #include <QCoreApplication>
@@ -25,17 +26,6 @@
 namespace {
 DictionaryPacks *g = nullptr;
 constexpr qint64 kMax = 256 * 1024 * 1024;
-// latest.json metadata is a few hundred bytes; cap it so a hostile or
-// broken server cannot stream unbounded JSON into memory.
-constexpr qint64 kMaxMetadataBytes = 4 * 1024 * 1024;
-
-void capMetadataReply(QNetworkReply *reply)
-{
-    QObject::connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 got, qint64) {
-        if (got > kMaxMetadataBytes)
-            reply->abort();
-    });
-}
 
 // Partial downloads live beside the installed packs (real disk, not a
 // possibly RAM-backed temp folder) and are removed on every outcome.
@@ -45,16 +35,11 @@ QString partialDownloadPath()
         .filePath(QStringLiteral(".download-") + QUuid::createUuid().toString(QUuid::WithoutBraces) +
                   QStringLiteral(".part"));
 }
-// Dictionary downloads must be HTTPS, like plugin downloads.
-bool isHttpsUrl(const QString &url)
-{
-    const QUrl parsed(url);
-    return parsed.scheme() == u"https" && !parsed.host().isEmpty();
-}
 } // namespace
 DictionaryPacks::DictionaryPacks(QObject *p)
     : QObject(p)
 {
+    connect(ProService::instance(), &ProService::changed, this, [this] { emit changed(); });
     refresh();
 }
 DictionaryPacks *DictionaryPacks::instance()
@@ -145,12 +130,16 @@ QVariantList DictionaryPacks::packs() const
                          {"attribution", p.attribution},
                          {"entryCount", p.entryCount},
                          {"enabled", p.enabled},
-                         {"canUpdate", !p.updateUrl.isEmpty()}};
+                         {"canUpdate", true}};
     return o;
 }
 DictionaryPacks::Result DictionaryPacks::lookup(const QString &word, const QString &lang,
                                                 const QString &nativeLang) const
 {
+    // Dictionary packs are add-ons: paused without Pro. Saved words
+    // keep the meanings already stored with them.
+    if (!ProService::instance()->isActive())
+        return {};
     QString base = lang.section('-', 0, 0).section('_', 0, 0).toLower();
     QString nativeBase = nativeLang.section('-', 0, 0).section('_', 0, 0).toLower();
     // Bilingual packs first when their definition language is the user's
@@ -330,12 +319,19 @@ bool DictionaryPacks::installPackageFile(const QString &path, const QString &dow
         if (pf.open(QIODevice::WriteOnly))
             pf.write(QJsonDocument(stored).toJson());
     }
-    setEnabled(id, true);
+    {
+        // A just-installed pack starts switched on (the download path
+        // already checked Pro; the test fixture installs directly).
+        QSettings settings;
+        QStringList disabled = settings.value(QStringLiteral("dictionaryPacks/disabled")).toStringList();
+        disabled.removeAll(id);
+        settings.setValue(QStringLiteral("dictionaryPacks/disabled"), disabled);
+    }
     refresh();
     setStatus(tr("Installed %1 %2.").arg(name, j["version"].toString()));
     return true;
 }
-bool DictionaryPacks::installFromFile(const QUrl &url)
+bool DictionaryPacks::installFromFileForTesting(const QUrl &url)
 {
     QFile f(url.isLocalFile() ? url.toLocalFile() : url.toString());
     if (!f.open(QIODevice::ReadOnly) || f.size() > kMax) {
@@ -350,6 +346,10 @@ bool DictionaryPacks::installFromFile(const QUrl &url)
 }
 void DictionaryPacks::setEnabled(const QString &id, bool enabled)
 {
+    if (enabled && !ProService::instance()->isActive()) {
+        setStatus(ProService::lockedMessage());
+        return;
+    }
     QSettings settings;
     QStringList disabled = settings.value(QStringLiteral("dictionaryPacks/disabled")).toStringList();
     if (enabled)
@@ -371,7 +371,12 @@ void DictionaryPacks::removePack(const QString &id)
         if (p.id == id) {
             closeConnection(id);
             QDir(p.dir).removeRecursively();
-            setEnabled(id, true);
+            {
+                QSettings settings;
+                QStringList disabled = settings.value(QStringLiteral("dictionaryPacks/disabled")).toStringList();
+                disabled.removeAll(id);
+                settings.setValue(QStringLiteral("dictionaryPacks/disabled"), disabled);
+            }
             setStatus(tr("Removed %1.").arg(p.name));
             break;
         }
@@ -383,83 +388,70 @@ void DictionaryPacks::checkUpdate(const QString &id)
     for (auto &p : m_packs)
         if (p.id == id)
             found = &p;
-    if (!found || found->updateUrl.isEmpty() || m_busy)
+    if (!found || m_busy)
         return;
-    Pack pack = *found;
-    if (!isHttpsUrl(pack.updateUrl)) {
-        setStatus(tr("Could not check %1 for updates.").arg(pack.name));
+    if (!ProService::instance()->isActive()) {
+        setStatus(ProService::lockedMessage());
         return;
     }
+    Pack pack = *found;
     setStatus(tr("Checking %1 for updates…").arg(pack.name), true);
-    QNetworkRequest req{QUrl(pack.updateUrl)};
-    req.setTransferTimeout(30000);
-    auto *reply = Network::shared()->get(req);
-    capMetadataReply(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, pack] {
-        reply->deleteLater();
-        auto info = reply->error() == QNetworkReply::NoError ? QJsonDocument::fromJson(reply->readAll()).object()
-                                                             : QJsonObject{};
-        QString version = info["version"].toString(), download = info["downloadUrl"].toString(),
-                sha = info["sha256"].toString();
-        if (reply->error() != QNetworkReply::NoError || version.isEmpty() || !isHttpsUrl(download)) {
-            setStatus(tr("Could not check %1 for updates.").arg(pack.name));
-            return;
-        }
-        if (!versionNewer(version, pack.version)) {
-            setStatus(tr("%1 is up to date (%2).").arg(pack.name, pack.version));
-            return;
-        }
-        setStatus(tr("Downloading %1 %2…").arg(pack.name, version), true);
-        QNetworkRequest dr{QUrl(download)};
-        dr.setTransferTimeout(120000);
-        const QString partial = partialDownloadPath();
-        StreamDownload::Download::start(Network::shared(), dr, partial, kMax, this,
-                                        [this, pack, sha, partial](const StreamDownload::Result &result) {
-                                            QString e;
-                                            const bool ok = result.ok && installPackageFile(partial, result.sha256, sha,
-                                                                                            &e, pack.updateUrl, true);
-                                            QFile::remove(partial);
-                                            if (!result.ok)
-                                                setStatus(tr("Could not download the %1 update.").arg(pack.name));
-                                            else if (!ok)
-                                                setStatus(e);
-                                        });
-    });
+    ProService::instance()->requestPluginDownload(
+        pack.id, QStringLiteral("dictionary"),
+        [this, pack](const ProService::Download &download, const QString &error) {
+            if (!error.isEmpty()) {
+                setStatus(error);
+                return;
+            }
+            if (!versionNewer(download.version, pack.version)) {
+                setStatus(tr("%1 is up to date (%2).").arg(pack.name, pack.version));
+                return;
+            }
+            setStatus(tr("Downloading %1 %2…").arg(pack.name, download.version), true);
+            QNetworkRequest request{QUrl(download.url)};
+            request.setTransferTimeout(120000);
+            const QString partial = partialDownloadPath();
+            StreamDownload::Download::start(Network::shared(), request, partial, kMax, this,
+                                            [this, pack, download, partial](const StreamDownload::Result &result) {
+                                                QString e;
+                                                const bool ok =
+                                                    result.ok && installPackageFile(partial, result.sha256,
+                                                                                    download.sha256, &e, {}, true);
+                                                QFile::remove(partial);
+                                                if (!result.ok)
+                                                    setStatus(tr("Could not download the %1 update.").arg(pack.name));
+                                                else if (!ok)
+                                                    setStatus(e);
+                                            });
+        });
 }
-void DictionaryPacks::installFromLatestUrl(const QString &latestUrl)
+void DictionaryPacks::installPack(const QString &id)
 {
-    if (m_busy)
+    if (m_busy || id.isEmpty())
         return;
-    if (!isHttpsUrl(latestUrl)) {
-        setStatus(tr("This dictionary is not ready to download yet."));
+    if (!ProService::instance()->isActive()) {
+        setStatus(ProService::lockedMessage());
         return;
     }
     setStatus(tr("Downloading dictionary…"), true);
-    QUrl url(latestUrl);
-    QNetworkRequest metaRequest{url};
-    metaRequest.setTransferTimeout(30000);
-    auto *reply = Network::shared()->get(metaRequest);
-    capMetadataReply(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, latestUrl] {
-        reply->deleteLater();
-        auto info = reply->error() == QNetworkReply::NoError ? QJsonDocument::fromJson(reply->readAll()).object()
-                                                             : QJsonObject{};
-        QString download = info["downloadUrl"].toString(), sha = info["sha256"].toString();
-        if (reply->error() != QNetworkReply::NoError || !isHttpsUrl(download)) {
-            setStatus(tr("This dictionary is not ready to download yet."));
-            return;
-        }
-        QNetworkRequest packageRequest{QUrl(download)};
-        packageRequest.setTransferTimeout(120000);
-        const QString partial = partialDownloadPath();
-        StreamDownload::Download::start(Network::shared(), packageRequest, partial, kMax, this,
-                                        [this, sha, latestUrl, partial](const StreamDownload::Result &result) {
-                                            QString e;
-                                            const bool ok = result.ok && installPackageFile(partial, result.sha256, sha,
-                                                                                            &e, latestUrl, true);
-                                            QFile::remove(partial);
-                                            if (!ok)
-                                                setStatus(e.isEmpty() ? tr("Download failed. Try again.") : e);
-                                        });
-    });
+    ProService::instance()->requestPluginDownload(
+        id, QStringLiteral("dictionary"), [this](const ProService::Download &download, const QString &error) {
+            if (!error.isEmpty()) {
+                setStatus(error);
+                return;
+            }
+            QNetworkRequest request{QUrl(download.url)};
+            request.setTransferTimeout(120000);
+            const QString partial = partialDownloadPath();
+            StreamDownload::Download::start(Network::shared(), request, partial, kMax, this,
+                                            [this, download, partial](const StreamDownload::Result &result) {
+                                                QString e;
+                                                const bool ok =
+                                                    result.ok && installPackageFile(partial, result.sha256,
+                                                                                    download.sha256, &e, {}, true);
+                                                QFile::remove(partial);
+                                                if (!ok)
+                                                    setStatus(e.isEmpty() ? tr("Download failed. Try again.") : e);
+                                            });
+        });
 }

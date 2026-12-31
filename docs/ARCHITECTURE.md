@@ -270,9 +270,9 @@ The architecture rule (recorded in issue #96):
 Main LangPlayer changes slowly and stays dependable. Anything that can break
 or need an update because an outside website, service, tool, model, or data
 source changed must be updateable **without a LangPlayer release**: a separate
-add-on in its own repository, listed through the community registry (never
-hardcoded), with one-click install/update/remove over HTTPS and SHA-256
-verification.
+add-on in its own repository, listed through the registry (never
+hardcoded), with one-click install/update/remove for Pro users from the
+private signed download (docs/PRO.md), SHA-256 verified.
 
 Decide for every new feature or dependency, in order:
 

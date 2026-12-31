@@ -7,6 +7,7 @@
 #include "googleauth.h"
 #include "learning.h"
 #include "plugins.h"
+#include "proservice.h"
 #include "secretstore.h"
 #include "session.h"
 #include "translation.h"
@@ -40,6 +41,7 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName(QStringLiteral("LangPlayer"));
         QCoreApplication::setApplicationName(QStringLiteral("LangPlayerTestWords"));
+        ProService::instance()->setActiveForTesting(true);
     }
 
     void init()

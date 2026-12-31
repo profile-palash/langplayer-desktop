@@ -5,6 +5,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The Pro page now manages your subscription and account in plain
+  words: see whether Pro renews or is cancelled (and until when),
+  cancel Pro (it stays on until the end of the paid period), keep
+  Pro to undo a cancellation, open Paddle billing for your payment
+  method and invoices, download a copy of your account data, and
+  delete your account. Deleting asks you to type your email, and a
+  subscription must be cancelled first so you are never charged for
+  a deleted account. Saved words and history in the app are never
+  touched.
+
 ## [0.1.15] - 2026-12-31
 
 ### Fixed

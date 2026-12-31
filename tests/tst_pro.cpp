@@ -1,0 +1,785 @@
+#include "dictionarypacks.h"
+#include "plugins.h"
+#include "proservice.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QtTest>
+
+// LangPlayer Pro desktop client: signed offline token, private signed
+// package check, and add-on gating. The token/package signatures below
+// were made with a throwaway Ed25519 key (public half here); no real
+// licence or plugin signing key exists in the repo.
+
+// Minimal fake account server: queued JSON replies, captured requests.
+// Exercises the real ProService HTTP contract (paths, headers, error
+// handling) without a live server.
+class FakeAccountServer : public QObject
+{
+    Q_OBJECT
+public:
+    QTcpServer server;
+    QList<QPair<int, QByteArray>> replies;
+    QStringList requests;
+
+    bool listen() { return server.listen(QHostAddress::LocalHost, 0); }
+    QString url() const { return QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()); }
+    void queue(int status, const QJsonObject &json)
+    {
+        replies.append({status, QJsonDocument(json).toJson(QJsonDocument::Compact)});
+    }
+
+private slots:
+    void onConnection()
+    {
+        QTcpSocket *socket = server.nextPendingConnection();
+        auto *buffer = new QByteArray;
+        connect(socket, &QTcpSocket::readyRead, this, [this, socket, buffer] {
+            *buffer += socket->readAll();
+            const int headEnd = buffer->indexOf("\r\n\r\n");
+            if (headEnd < 0)
+                return;
+            int length = 0;
+            for (const QByteArray &line : buffer->left(headEnd).split('\n')) {
+                if (line.toLower().startsWith("content-length:"))
+                    length = line.mid(15).trimmed().toInt();
+            }
+            if (buffer->size() < headEnd + 4 + length)
+                return;
+            requests.append(QString::fromUtf8(*buffer));
+            delete buffer;
+            const auto reply = replies.isEmpty() ? QPair<int, QByteArray>{500, "{}"} : replies.takeFirst();
+            socket->write(QByteArrayLiteral("HTTP/1.1 ") + QByteArray::number(reply.first) +
+                          QByteArrayLiteral(" X\r\nContent-Type: application/json\r\n"
+                                            "Content-Length: ") +
+                          QByteArray::number(reply.second.size()) + QByteArrayLiteral("\r\nConnection: close\r\n\r\n") +
+                          reply.second);
+            socket->disconnectFromHost();
+        });
+    }
+
+public:
+    explicit FakeAccountServer(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+        connect(&server, &QTcpServer::newConnection, this, &FakeAccountServer::onConnection);
+    }
+};
+
+class TestPro : public QObject
+{
+    Q_OBJECT
+
+    static QByteArray testKey()
+    {
+        return QByteArray::fromHex("9bab975aab32d27b1bce51f0f8cfbb0df090f93ca296dbe3b880cff69d78629d");
+    }
+    // Rotation fixtures: two more throwaway keys (private halves
+    // discarded; public halves are on the CMake sandbox denylist).
+    static QByteArray rotationKeyA()
+    {
+        return QByteArray::fromHex("7ff9b1f6c494eaa7fd1eccfd48bca136c1a66ea67eab4fc189b42a5e4ed042ad");
+    }
+    static QByteArray rotationKeyB()
+    {
+        return QByteArray::fromHex("c166ca097d584459021c1419bbf46655cc755fbe89d8ed5caf706d7f95357cf9");
+    }
+    // Payload: v1, palash@example.com, plan pro, device-1,
+    // iat 1700000000, exp iat+90d, pro_until iat+180d.
+    static QString testToken()
+    {
+        return QStringLiteral(
+            "eyJ2IjoxLCJzdWIiOiI0MiIsImVtYWlsIjoicGFsYXNoQGV4YW1wbGUuY29tIiwicGxhbiI6InBybyIsImRldmljZV9pZCI6ImRldmljZS"
+            "0xIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDc3NzYwMDAsInByb191bnRpbCI6MTcxNTU1MjAwMH0"
+            ".kIgDLJ7KVc8oCn8DpjvLcWnlPEcw5yg2NByVilYZqXMHU7udP1NMGn--XDAXekjkJzpcJhujFn0kB0PfWCz_BA");
+    }
+
+private slots:
+    void initTestCase()
+    {
+        QCoreApplication::setOrganizationName(QStringLiteral("LangPlayer"));
+        QCoreApplication::setApplicationName(QStringLiteral("LangPlayerTestPro"));
+        QStandardPaths::setTestModeEnabled(true);
+        ProService::instance()->clearForTesting();
+    }
+    void cleanup() { ProService::instance()->clearForTesting(); }
+
+    void onboardingGateFreeProGuideAndExistingUser()
+    {
+        ProService *pro = ProService::instance();
+        // First open, signed out: blocked, no guide yet.
+        pro->setOnboardingForTesting(QString(), false, false, false);
+        QVERIFY(pro->onboardingRequired());
+        QVERIFY(!pro->guideRequired());
+        // Free choice + Google sign-in: guide, then done forever.
+        pro->setOnboardingForTesting(QStringLiteral("free"), false, true, false);
+        QVERIFY(pro->onboardingRequired());
+        QVERIFY(pro->guideRequired());
+        pro->finishGuide();
+        QVERIFY(!pro->onboardingRequired());
+        // Pro choice signed in but unpaid: stays on Pro step, no guide.
+        pro->setOnboardingForTesting(QStringLiteral("pro"), false, true, false);
+        QVERIFY(pro->onboardingRequired());
+        QVERIFY(!pro->guideRequired());
+        // Switching to Free goes to the guide.
+        pro->chooseAccount(QStringLiteral("free"));
+        QVERIFY(pro->guideRequired());
+        // Pro paid: guide once, then never again.
+        pro->setOnboardingForTesting(QStringLiteral("pro"), false, true, true);
+        QVERIFY(pro->guideRequired());
+        pro->finishGuide();
+        QVERIFY(!pro->onboardingRequired());
+        // Existing signed-in user (guide already marked done): skip.
+        pro->setOnboardingForTesting(QString(), true, true, false);
+        QVERIFY(!pro->onboardingRequired());
+        // Sign-out after guide: account gate returns, guide does not.
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, false, false);
+        QVERIFY(pro->onboardingRequired());
+        QVERIFY(!pro->guideRequired());
+    }
+
+    void tokenVerifiesAndCapsOfflineAt30Days()
+    {
+        ProService::Claims claims;
+        QString error;
+        const qint64 iat = 1700000000;
+        QVERIFY2(ProService::verifyEntitlementToken(testToken(), testKey(), iat + 3600, QStringLiteral("device-1"),
+                                                    &claims, &error),
+                 qPrintable(error));
+        QCOMPARE(claims.email, QStringLiteral("palash@example.com"));
+        QCOMPARE(claims.proUntil, iat + 180 * 86400);
+        // Signed exp was iat+90d: the client cap wins.
+        QCOMPARE(claims.offlineUntil, iat + 30 * 86400);
+    }
+
+    void tokenRejectsTamperWrongDeviceAndWrongKey()
+    {
+        ProService::Claims claims;
+        QString error;
+        QString tampered = testToken();
+        tampered[10] = tampered[10] == QChar('A') ? QChar('B') : QChar('A');
+        QVERIFY(!ProService::verifyEntitlementToken(tampered, testKey(), 1700003600, QStringLiteral("device-1"),
+                                                    &claims, &error));
+        QVERIFY(!ProService::verifyEntitlementToken(testToken(), testKey(), 1700003600,
+                                                    QStringLiteral("another-computer"), &claims, &error));
+        QVERIFY(!ProService::verifyEntitlementToken(testToken(), QByteArray(32, '\x01'), 1700003600,
+                                                    QStringLiteral("device-1"), &claims, &error));
+        QVERIFY(!ProService::verifyEntitlementToken(QStringLiteral("not-a-token"), testKey(), 1700003600,
+                                                    QStringLiteral("device-1"), &claims, &error));
+        // Issued in the future (clock wound back before first use).
+        QVERIFY(!ProService::verifyEntitlementToken(testToken(), testKey(), 1700000000 - 86400,
+                                                    QStringLiteral("device-1"), &claims, &error));
+    }
+
+    void packageSignatureVerifies()
+    {
+        const QString sha = QString(64, QChar('a'));
+        const QString signature =
+            QStringLiteral("Su9BcOfgTydEQowxOJohM5jnWQzUpgUmlx1_NhfbW0cuiWao5v2neU6KZOvwcZLHfskWIdcWu8lPiQSQ7_nzCg");
+        QVERIFY(ProService::verifyPackageSignature(QStringLiteral("org.langplayer.theme.glass"),
+                                                   QStringLiteral("1.0.1"), sha, signature, testKey()));
+        // Any change to id, version or checksum breaks it.
+        QVERIFY(!ProService::verifyPackageSignature(QStringLiteral("org.langplayer.theme.other"),
+                                                    QStringLiteral("1.0.1"), sha, signature, testKey()));
+        QVERIFY(!ProService::verifyPackageSignature(QStringLiteral("org.langplayer.theme.glass"),
+                                                    QStringLiteral("1.0.2"), sha, signature, testKey()));
+        QVERIFY(!ProService::verifyPackageSignature(QStringLiteral("org.langplayer.theme.glass"),
+                                                    QStringLiteral("1.0.1"), QString(64, QChar('b')), signature,
+                                                    testKey()));
+        QVERIFY(!ProService::verifyPackageSignature(QStringLiteral("org.langplayer.theme.glass"),
+                                                    QStringLiteral("1.0.1"), sha, QString(), testKey()));
+    }
+
+    void rotationKidSelectsExactlyOneKey()
+    {
+        // kid is the server's formula: SHA-256 of the public key, 16 hex.
+        QCOMPARE(ProService::keyId(rotationKeyA()), QStringLiteral("46b2fe713de84d39"));
+        QCOMPARE(ProService::keyId(rotationKeyB()), QStringLiteral("2d26facc0cda61c0"));
+        QCOMPARE(ProService::keyId(testKey()), QStringLiteral("828267ce82562cf4"));
+        const QList<QByteArray> both{rotationKeyA(), rotationKeyB()};
+        ProService::Claims claims;
+        QString error;
+        // Token signed by B, kid naming B: verifies against the list.
+        const QString tokenB =
+            QStringLiteral("eyJ2IjoxLCJzdWIiOiI0MiIsImVtYWlsIjoicGFsYXNoQGV4YW1wbGUuY29tIiwicGxhbiI6InBybyIsImRldmljZV9"
+                           "pZCI6ImRldmljZS0xIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDc3NzYwMDAsInByb191bnRpbCI6MTcxNTU1Mj"
+                           "AwMCwia2lkIjoiMmQyNmZhY2MwY2RhNjFjMCJ9"
+                           ".whywBqpMjS-BaxlyvTNVzwjVNosWPGmd1HWkVqPzl8BNxupisAKoWRvx5doNfRZJe25qs9QSAr_Q6j6oH9B3Ag");
+        QVERIFY2(
+            ProService::verifyEntitlementToken(tokenB, both, 1700003600, QStringLiteral("device-1"), &claims, &error),
+            qPrintable(error));
+        QCOMPARE(claims.kid, QStringLiteral("2d26facc0cda61c0"));
+        // Same list without B: kid names an untrusted key, refused.
+        QVERIFY(!ProService::verifyEntitlementToken(tokenB, QList<QByteArray>{rotationKeyA()}, 1700003600,
+                                                    QStringLiteral("device-1"), &claims, &error));
+        // Signed by B but kid naming A: only A is tried, so it fails
+        // even though B is trusted — kid confusion cannot widen trust.
+        const QString tokenWrongKid =
+            QStringLiteral("eyJ2IjoxLCJzdWIiOiI0MiIsImVtYWlsIjoicGFsYXNoQGV4YW1wbGUuY29tIiwicGxhbiI6InBybyIsImRldmljZV9"
+                           "pZCI6ImRldmljZS0xIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDc3NzYwMDAsInByb191bnRpbCI6MTcxNTU1Mj"
+                           "AwMCwia2lkIjoiNDZiMmZlNzEzZGU4NGQzOSJ9"
+                           ".5RWn8aR0FyAvCCYfL777cB_RG_XPvoA1KzpY_JaOX4TgdfWnWmhTdQoPFbPLfn736lwF6sY0myRWktnVNDPQCw");
+        QVERIFY(!ProService::verifyEntitlementToken(tokenWrongKid, both, 1700003600, QStringLiteral("device-1"),
+                                                    &claims, &error));
+        // Unknown kid: refused outright.
+        const QString tokenUnknownKid =
+            QStringLiteral("eyJ2IjoxLCJzdWIiOiI0MiIsImVtYWlsIjoicGFsYXNoQGV4YW1wbGUuY29tIiwicGxhbiI6InBybyIsImRldmljZV9"
+                           "pZCI6ImRldmljZS0xIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDc3NzYwMDAsInByb191bnRpbCI6MTcxNTU1Mj"
+                           "AwMCwia2lkIjoiMDAwMDAwMDAwMDAwMDAwMCJ9"
+                           ".YUPDLa2bv7uA7QaL1DnXUBJniw-OaqZ1iJqRX_rA9S33IKcj1A8oNYlA9RFEcODrjOfGUZmyAA_NXwUmikp_Cw");
+        QVERIFY(!ProService::verifyEntitlementToken(tokenUnknownKid, both, 1700003600, QStringLiteral("device-1"),
+                                                    &claims, &error));
+        // No kid (older server): the whole list is tried.
+        QVERIFY(ProService::verifyEntitlementToken(testToken(), QList<QByteArray>{rotationKeyA(), testKey()},
+                                                   1700003600, QStringLiteral("device-1"), &claims, &error));
+        // Package signatures follow the same kid rule.
+        const QString sha = QString(64, QChar('a'));
+        const QString sigA =
+            QStringLiteral("S2p7R3uBVZda1nBMdWo4zHnRIx4UZmvtGNqdNybnjuOSmTCxwmCtf2Do8G5_y9lSEFrlxOhStr9i2yiGe2jpDA");
+        QVERIFY(ProService::verifyPackageSignature(QStringLiteral("org.langplayer.theme.glass"),
+                                                   QStringLiteral("1.0.1"), sha, sigA, both,
+                                                   QStringLiteral("46b2fe713de84d39")));
+        QVERIFY(!ProService::verifyPackageSignature(QStringLiteral("org.langplayer.theme.glass"),
+                                                    QStringLiteral("1.0.1"), sha, sigA, both,
+                                                    QStringLiteral("2d26facc0cda61c0")));
+        QVERIFY(ProService::verifyPackageSignature(QStringLiteral("org.langplayer.theme.glass"),
+                                                   QStringLiteral("1.0.1"), sha, sigA, both));
+        QVERIFY(!ProService::verifyPackageSignature(QStringLiteral("org.langplayer.theme.glass"),
+                                                    QStringLiteral("1.0.1"), sha, sigA, both,
+                                                    QStringLiteral("0000000000000000")));
+    }
+
+    void productionPolicyRefusesSandboxAndEnvOverrides()
+    {
+        // Server: production allows only the production account host.
+        QVERIFY(ProService::isAllowedServerUrl(QStringLiteral("https://account.palashh.com.bd"), true));
+        QVERIFY(!ProService::isAllowedServerUrl(QStringLiteral("https://account.palashh.com.bd:8443"), true));
+        QVERIFY(!ProService::isAllowedServerUrl(QStringLiteral("https://sandbox.example.com"), true));
+        QVERIFY(!ProService::isAllowedServerUrl(QStringLiteral("http://127.0.0.1:8080"), true));
+        QVERIFY(!ProService::isAllowedServerUrl(QStringLiteral("http://localhost:8080"), true));
+        // Checkout: no sandbox Paddle page from a production build.
+        QVERIFY(ProService::isAllowedCheckoutUrl(QStringLiteral("https://checkout.paddle.com/x"), true));
+        QVERIFY(!ProService::isAllowedCheckoutUrl(QStringLiteral("https://sandbox-checkout.paddle.com/x"), true));
+        QVERIFY(!ProService::isAllowedCheckoutUrl(
+            QStringLiteral("https://langplayer.palashh.com.bd/checkout.html?env=sandbox&_ptxn=t"), true));
+        QVERIFY(ProService::isAllowedCheckoutUrl(
+            QStringLiteral("https://langplayer.palashh.com.bd/checkout.html?_ptxn=t"), true));
+        // Keys: production ignores the environment list entirely;
+        // dev/sandbox prefers it; a malformed list never half-applies.
+        const QString builtIn = QString::fromLatin1(rotationKeyA().toHex());
+        const QByteArray env = rotationKeyB().toHex();
+        QCOMPARE(ProService::resolvePublicKeys(builtIn, env, true), QList<QByteArray>{rotationKeyA()});
+        QCOMPARE(ProService::resolvePublicKeys(builtIn, env, false), QList<QByteArray>{rotationKeyB()});
+        QCOMPARE(ProService::resolvePublicKeys(builtIn, QByteArray("not-hex"), false),
+                 QList<QByteArray>{rotationKeyA()});
+        QCOMPARE(ProService::resolvePublicKeys(QString(), env, true), QList<QByteArray>{});
+        const QString both = builtIn + u',' + QString::fromLatin1(rotationKeyB().toHex());
+        QCOMPARE(ProService::resolvePublicKeys(both, QByteArray(), true),
+                 QList<QByteArray>({rotationKeyA(), rotationKeyB()}));
+    }
+
+    void serverAndCheckoutUrlsAreRestricted()
+    {
+        QVERIFY(ProService::isAllowedServerUrl(QStringLiteral("https://account.palashh.com.bd"), false));
+        QVERIFY(ProService::isAllowedServerUrl(QStringLiteral("http://127.0.0.1:8080"), false));
+        QVERIFY(ProService::isAllowedServerUrl(QStringLiteral("http://localhost:8080"), false));
+        QVERIFY(!ProService::isAllowedServerUrl(QStringLiteral("http://account.palashh.com.bd"), false));
+        QVERIFY(!ProService::isAllowedServerUrl(QStringLiteral("https://user:pass@example.com"), false));
+        QVERIFY(ProService::isAllowedCheckoutUrl(QStringLiteral("https://checkout.paddle.com/checkout"), false));
+        QVERIFY(ProService::isAllowedCheckoutUrl(QStringLiteral("https://sandbox-checkout.paddle.com/x"), false));
+        QVERIFY(!ProService::isAllowedCheckoutUrl(QStringLiteral("https://paddle.com.evil.example/x"), false));
+        QVERIFY(!ProService::isAllowedCheckoutUrl(QStringLiteral("http://checkout.paddle.com/x"), false));
+        QVERIFY(ProService::isAllowedCheckoutUrl(
+            QStringLiteral("https://langplayer.palashh.com.bd/checkout.html?env=sandbox&_ptxn=txn_123"), false));
+        QVERIFY(!ProService::isAllowedCheckoutUrl(
+            QStringLiteral("https://langplayer.palashh.com.bd.evil.example/checkout.html"), false));
+        QVERIFY(!ProService::isAllowedCheckoutUrl(
+            QStringLiteral("https://evil.langplayer.palashh.com.bd/checkout.html"), false));
+        QVERIFY(
+            !ProService::isAllowedCheckoutUrl(QStringLiteral("https://langplayer.palashh.com.bd/other.html"), false));
+        QVERIFY(
+            !ProService::isAllowedCheckoutUrl(QStringLiteral("http://langplayer.palashh.com.bd/checkout.html"), false));
+    }
+
+    void addonsLockedWithoutProAndPausedOnExpiry()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const QString pluginDir = dir.filePath(QStringLiteral("test.source"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        QFile manifest(pluginDir + QStringLiteral("/plugin.json"));
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write("{\"id\":\"test.source\",\"name\":\"Test Source\",\"version\":\"1.0.0\","
+                       "\"apiVersion\":1,\"hosts\":[\"example.com\"],"
+                       "\"entry\":{\"type\":\"python\",\"file\":\"main.py\"}}");
+        manifest.close();
+        QFile entry(pluginDir + QStringLiteral("/main.py"));
+        QVERIFY(entry.open(QIODevice::WriteOnly));
+        entry.write("print('{}')");
+        entry.close();
+
+        Plugins plugins(nullptr);
+        QCOMPARE(plugins.plugins().size(), 1); // installed list still shows
+        // Locked: no match, no feature availability, run refused plainly.
+        QVERIFY(!ProService::instance()->isActive());
+        QVERIFY(plugins.match(QUrl(QStringLiteral("https://example.com/watch/1"))) == nullptr);
+        QVERIFY(!plugins.translationAvailable());
+        QVERIFY(!plugins.speechAvailable());
+        QVERIFY(!plugins.themeAvailable());
+        QVERIFY(plugins.pluginsOfType(QStringLiteral("translate")).isEmpty());
+        QString runError;
+        bool runDone = false;
+        Plugins::Plugin fixture;
+        fixture.id = QStringLiteral("test.source");
+        fixture.type = QStringLiteral("source");
+        plugins.runTyped(fixture, {}, 1000, [&](const QJsonObject &, const QString &error) {
+            runError = error;
+            runDone = true;
+        });
+        QVERIFY(runDone);
+        QVERIFY(runError.contains(QStringLiteral("Pro")));
+        // Install/update refused before any network use.
+        plugins.installFromRegistry(QStringLiteral("test.source"));
+        QVERIFY(plugins.status().contains(QStringLiteral("Pro")));
+        plugins.checkUpdate(QStringLiteral("test.source"));
+        QVERIFY(plugins.status().contains(QStringLiteral("Pro")));
+        // Dictionary packs paused too.
+        QVERIFY(!DictionaryPacks::instance()->lookup(QStringLiteral("hola"), QStringLiteral("es")).found());
+
+        // Pro active: the same installed add-on is usable again.
+        ProService::instance()->setActiveForTesting(true);
+        QVERIFY(plugins.match(QUrl(QStringLiteral("https://example.com/watch/1"))) != nullptr);
+
+        // Expired: paused again, installed list untouched.
+        ProService::instance()->setActiveForTesting(false, true);
+        QVERIFY(ProService::instance()->expired());
+        QVERIFY(plugins.match(QUrl(QStringLiteral("https://example.com/watch/1"))) == nullptr);
+        QCOMPARE(plugins.plugins().size(), 1);
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+    void registryListsOfficialOnly()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString registryPath = dir.filePath(QStringLiteral("registry.json"));
+        QFile file(registryPath);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(
+            "{\"plugins\": [{\"id\": \"official.one\", \"name\": \"Official One\", \"official\": true, \"kind\": "
+            "\"plugin\", \"type\": \"translate\", \"latestUrl\": \"https://example.com/latest.json\"}, {\"id\": "
+            "\"org.langplayer.source.example\", \"name\": \"Example Source (for add-on makers)\", \"official\": false, "
+            "\"kind\": \"plugin\", \"type\": \"source\", \"latestUrl\": \"https://example.com/latest.json\"}, {\"id\": "
+            "\"community.one\", \"name\": \"Community One\", \"kind\": \"plugin\", \"latestUrl\": "
+            "\"https://example.com/latest.json\"}]}");
+        file.close();
+        qputenv("LANGPLAYER_REGISTRY_URL", QUrl::fromLocalFile(registryPath).toString().toUtf8());
+        Plugins plugins(nullptr);
+        plugins.refreshRegistry();
+        QTRY_VERIFY_WITH_TIMEOUT(plugins.registryLoaded(), 10000);
+        const QVariantList registry = plugins.registry();
+        QCOMPARE(registry.size(), 1);
+        QCOMPARE(registry.first().toMap().value(QStringLiteral("id")).toString(), QStringLiteral("official.one"));
+        // No public download link is kept for installs any more.
+        QVERIFY(registry.first().toMap().value(QStringLiteral("latestUrl")).toString().isEmpty());
+        qunsetenv("LANGPLAYER_REGISTRY_URL");
+    }
+    // Client/server contract against a fake account server: a 403 code
+    // refusal must not sign the user out, pro:false clears a stored
+    // token, device_limit keeps a pending session + device list, and a
+    // signed plugin download answer is verified before use.
+    void accountContractAgainstFakeServer()
+    {
+        FakeAccountServer fake;
+        QVERIFY(fake.listen());
+        ProService *pro = ProService::instance();
+        pro->setServerUrlForTesting(fake.url());
+        pro->setActiveForTesting(true);
+        QVERIFY(pro->signedIn() && pro->isActive());
+
+        // Redeem refused for a different email: message shown, session kept.
+        fake.queue(403, {{QStringLiteral("error"), QStringLiteral("code_email_mismatch")},
+                         {QStringLiteral("message"), QStringLiteral("This code was made for a different email.")}});
+        pro->redeemCode(QStringLiteral("LP-XXXX-XXXX-XXXX"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->status().contains(QStringLiteral("different email")));
+        QVERIFY(pro->signedIn());
+        QVERIFY(pro->isActive());
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/redeem")));
+        QVERIFY(fake.requests.last().toLower().contains(QStringLiteral("authorization: bearer ")));
+        QVERIFY(fake.requests.last().toLower().contains(QStringLiteral("x-langplayer-device-id:")));
+
+        // Refresh says Pro ended (refund/expiry): token cleared at once,
+        // account/session/devices kept.
+        fake.queue(200, {{QStringLiteral("email"), QStringLiteral("test@example.com")},
+                         {QStringLiteral("pro"), false},
+                         {QStringLiteral("device_registered"), true},
+                         {QStringLiteral("session_token"), QStringLiteral("session-2")},
+                         {QStringLiteral("entitlement_token"), QJsonValue()},
+                         {QStringLiteral("device_limit_applies"), false},
+                         {QStringLiteral("devices"),
+                          QJsonArray{QJsonObject{{QStringLiteral("id"), pro->deviceId()},
+                                                 {QStringLiteral("name"), QStringLiteral("PC")},
+                                                 {QStringLiteral("platform"), QStringLiteral("Linux")}}}}});
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(!pro->isActive());
+        QVERIFY(pro->signedIn());
+        // Free/expired: no device management, even if an old server
+        // still sends a list.
+        QVERIFY(!pro->deviceLimitApplies());
+        QCOMPARE(pro->devices().size(), 0);
+        const int requestsBefore = fake.requests.size();
+        pro->removeDevice(QStringLiteral("dev1"));
+        QCOMPARE(fake.requests.size(), requestsBefore);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("GET /api/me")));
+
+        // Checkout not live yet: plain server message, still signed in.
+        fake.queue(503, {{QStringLiteral("error"), QStringLiteral("payments_not_live")},
+                         {QStringLiteral("message"), QStringLiteral("Payments are not live yet.")}});
+        pro->checkout(QStringLiteral("monthly"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QCOMPARE(pro->status(), QStringLiteral("Payments are not live yet."));
+        QVERIFY(pro->signedIn());
+        QVERIFY(fake.requests.last().contains(QStringLiteral("\"plan\":\"monthly\"")));
+
+        // Device limit: pending session + 3 computers, no entitlement.
+        QJsonArray devices;
+        for (int i = 1; i <= 3; ++i)
+            devices.append(QJsonObject{{QStringLiteral("id"), QStringLiteral("dev%1").arg(i)},
+                                       {QStringLiteral("name"), QStringLiteral("PC %1").arg(i)},
+                                       {QStringLiteral("platform"), QStringLiteral("Linux")}});
+        fake.queue(409, {{QStringLiteral("error"), QStringLiteral("device_limit")},
+                         {QStringLiteral("message"), QStringLiteral("Remove one computer.")},
+                         {QStringLiteral("email"), QStringLiteral("test@example.com")},
+                         {QStringLiteral("pro"), true},
+                         {QStringLiteral("device_registered"), false},
+                         {QStringLiteral("session_token"), QStringLiteral("pending-session")},
+                         {QStringLiteral("entitlement_token"), QJsonValue()},
+                         {QStringLiteral("devices"), devices},
+                         {QStringLiteral("device_limit_applies"), true},
+                         {QStringLiteral("devices_max"), 3}});
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->deviceLimitReached());
+        QVERIFY(pro->deviceLimitApplies());
+        QVERIFY(pro->signedIn());
+        // Pending cannot remove this computer (no request is sent).
+        const int pendingRequests = fake.requests.size();
+        pro->removeDevice(pro->deviceId());
+        QCOMPARE(fake.requests.size(), pendingRequests);
+        QVERIFY(!pro->isActive());
+        QCOMPARE(pro->devices().size(), 3);
+        QCOMPARE(pro->devicesMax(), 3);
+
+        // Removing one computer registers this one (server answer).
+        fake.queue(200, {{QStringLiteral("email"), QStringLiteral("test@example.com")},
+                         {QStringLiteral("pro"), true},
+                         {QStringLiteral("device_registered"), true},
+                         {QStringLiteral("session_token"), QStringLiteral("session-3")},
+                         {QStringLiteral("devices"), devices}});
+        pro->removeDevice(QStringLiteral("dev3"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(!pro->deviceLimitReached());
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/devices/remove")));
+        QVERIFY(fake.requests.last().contains(QStringLiteral("\"device_id\":\"dev3\"")));
+
+        // Signed plugin download: signature + kid verified with the
+        // plugin key list before the URL is used.
+        pro->setActiveForTesting(true);
+        pro->setPluginKeysForTesting({rotationKeyA(), testKey()});
+        const QString sha = QString(64, QChar('a'));
+        fake.queue(200,
+                   {{QStringLiteral("version"), QStringLiteral("1.0.1")},
+                    {QStringLiteral("download_url"), fake.url() + QStringLiteral("/api/plugins/x/download?token=t")},
+                    {QStringLiteral("sha256"), sha},
+                    {QStringLiteral("kid"), QStringLiteral("828267ce82562cf4")},
+                    {QStringLiteral("signature"),
+                     QStringLiteral(
+                         "Su9BcOfgTydEQowxOJohM5jnWQzUpgUmlx1_NhfbW0cuiWao5v2neU6KZOvwcZLHfskWIdcWu8lPiQSQ7_nzCg")}});
+        ProService::Download download;
+        QString downloadError;
+        bool downloadDone = false;
+        pro->requestPluginDownload(QStringLiteral("org.langplayer.theme.glass"), QStringLiteral("theme"),
+                                   [&](const ProService::Download &d, const QString &e) {
+                                       download = d;
+                                       downloadError = e;
+                                       downloadDone = true;
+                                   });
+        QTRY_VERIFY_WITH_TIMEOUT(downloadDone, 10000);
+        QVERIFY2(downloadError.isEmpty(), qPrintable(downloadError));
+        QCOMPARE(download.version, QStringLiteral("1.0.1"));
+        QCOMPARE(download.sha256, sha);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/plugins/download")));
+        QVERIFY(fake.requests.last().contains(QStringLiteral("\"kind\":\"theme\"")));
+        QVERIFY(fake.requests.last().contains(QStringLiteral("\"platform\":\"")));
+
+        // Pro required: server message, not "sign in again".
+        fake.queue(403, {{QStringLiteral("error"), QStringLiteral("pro_required")},
+                         {QStringLiteral("message"), QStringLiteral("Plugins need Pro.")}});
+        downloadDone = false;
+        downloadError.clear();
+        pro->requestPluginDownload(QStringLiteral("org.langplayer.theme.glass"), QStringLiteral("theme"),
+                                   [&](const ProService::Download &, const QString &e) {
+                                       downloadError = e;
+                                       downloadDone = true;
+                                   });
+        QTRY_VERIFY_WITH_TIMEOUT(downloadDone, 10000);
+        QCOMPARE(downloadError, QStringLiteral("Plugins need Pro."));
+        pro->setPluginKeysForTesting({});
+    }
+
+    // Cancel / keep Pro / manage billing / download my data /
+    // delete account, against the same fake server and the exact
+    // summary shape the account server sends. Refusals show the
+    // server's plain message and never sign the user out; only a
+    // successful delete clears the local account.
+    void subscriptionAndAccountAgainstFakeServer()
+    {
+        // Billing links: Paddle https only, no sandbox in production.
+        QVERIFY(ProService::isAllowedManageUrl(QStringLiteral("https://customer-portal.paddle.com/x"), true));
+        QVERIFY(!ProService::isAllowedManageUrl(QStringLiteral("https://sandbox-customer-portal.paddle.com/x"), true));
+        QVERIFY(ProService::isAllowedManageUrl(QStringLiteral("https://sandbox-customer-portal.paddle.com/x"), false));
+        QVERIFY(!ProService::isAllowedManageUrl(QStringLiteral("https://paddle.com.evil.example/x"), false));
+        QVERIFY(!ProService::isAllowedManageUrl(QStringLiteral("http://customer-portal.paddle.com/x"), false));
+        QVERIFY(
+            !ProService::isAllowedManageUrl(QStringLiteral("https://langplayer.palashh.com.bd/checkout.html"), false));
+
+        FakeAccountServer fake;
+        QVERIFY(fake.listen());
+        ProService *pro = ProService::instance();
+        pro->setServerUrlForTesting(fake.url());
+        pro->setActiveForTesting(true);
+        QVERIFY(!pro->subscriptionKnown());
+
+        const QJsonObject activeSub{
+            {QStringLiteral("has_subscription"), true},
+            {QStringLiteral("status"), QStringLiteral("active")},
+            {QStringLiteral("plan"), QStringLiteral("monthly")},
+            {QStringLiteral("pro"), true},
+            {QStringLiteral("current_period_end"), QStringLiteral("2027-01-15T00:00:00Z")},
+            {QStringLiteral("cancel_at_period_end"), false},
+            {QStringLiteral("scheduled_cancel_at"), QJsonValue()},
+            {QStringLiteral("can_cancel"), true},
+            {QStringLiteral("can_resume"), false},
+            {QStringLiteral("manageable"), true},
+            {QStringLiteral("note"), QStringLiteral("Subscription renews automatically. Cancel any time.")}};
+        QJsonObject cancelledSub = activeSub;
+        cancelledSub[QStringLiteral("cancel_at_period_end")] = true;
+        cancelledSub[QStringLiteral("scheduled_cancel_at")] = QStringLiteral("2027-01-15T00:00:00Z");
+        cancelledSub[QStringLiteral("can_cancel")] = false;
+        cancelledSub[QStringLiteral("can_resume")] = true;
+        cancelledSub[QStringLiteral("note")] =
+            QStringLiteral("Cancelled: Pro stays on until the end of the paid period, then stops.");
+
+        // The account answer carries the subscription summary.
+        fake.queue(200, {{QStringLiteral("email"), QStringLiteral("test@example.com")},
+                         {QStringLiteral("pro"), true},
+                         {QStringLiteral("device_registered"), true},
+                         {QStringLiteral("session_token"), QStringLiteral("session-sub")},
+                         {QStringLiteral("device_limit_applies"), true},
+                         {QStringLiteral("devices"), QJsonArray()},
+                         {QStringLiteral("subscription"), activeSub}});
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->subscriptionKnown());
+        QVERIFY(pro->hasSubscription());
+        QCOMPARE(pro->subscriptionPlan(), QStringLiteral("monthly"));
+        QVERIFY(pro->canCancelSubscription());
+        QVERIFY(!pro->canResumeSubscription());
+        QVERIFY(pro->canManageBilling());
+        QVERIFY(!pro->cancelAtPeriodEnd());
+        QVERIFY(pro->subscriptionBlocksDelete());
+        QVERIFY(pro->subscriptionPeriodEndText().contains(QStringLiteral("January 2027")));
+
+        // Cancel: bare summary back, Pro stays on, delete unblocked.
+        QJsonObject cancelAnswer = cancelledSub;
+        cancelAnswer[QStringLiteral("ok")] = true;
+        cancelAnswer[QStringLiteral("cancel_scheduled")] = true;
+        cancelAnswer[QStringLiteral("message")] =
+            QStringLiteral("Cancelled. Pro stays on until the end of the paid period, then stops. "
+                           "You will not be charged again.");
+        fake.queue(200, cancelAnswer);
+        pro->cancelSubscription();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/subscription/cancel")));
+        QVERIFY(pro->cancelAtPeriodEnd());
+        QVERIFY(pro->canResumeSubscription());
+        QVERIFY(!pro->canCancelSubscription());
+        QVERIFY(!pro->subscriptionBlocksDelete());
+        QVERIFY(pro->status().contains(QStringLiteral("will not be charged again")));
+        QVERIFY(pro->signedIn() && pro->isActive());
+
+        // Keep Pro (resume) undoes the scheduled cancellation.
+        QJsonObject resumeAnswer = activeSub;
+        resumeAnswer[QStringLiteral("ok")] = true;
+        resumeAnswer[QStringLiteral("resumed")] = true;
+        resumeAnswer[QStringLiteral("message")] = QStringLiteral("Subscription resumed. It will renew as before.");
+        fake.queue(200, resumeAnswer);
+        pro->resumeSubscription();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/subscription/resume")));
+        QVERIFY(!pro->cancelAtPeriodEnd());
+        QVERIFY(pro->canCancelSubscription());
+        QVERIFY(pro->subscriptionBlocksDelete());
+
+        // A refused cancel (paused) shows the plain message, keeps
+        // the session and does not clobber the known state.
+        fake.queue(409, {{QStringLiteral("error"), QStringLiteral("subscription_paused")},
+                         {QStringLiteral("message"),
+                          QStringLiteral("This subscription is paused. Use Manage billing to cancel it.")}});
+        pro->cancelSubscription();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->status().contains(QStringLiteral("paused")));
+        QVERIFY(pro->signedIn() && pro->isActive());
+        QVERIFY(pro->canCancelSubscription());
+
+        // Manage billing: a non-Paddle link is never opened.
+        fake.queue(200, {{QStringLiteral("ok"), true},
+                         {QStringLiteral("manage_url"), QStringLiteral("https://paddle.com.evil.example/x")}});
+        pro->manageBilling();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/subscription/manage")));
+        QVERIFY(pro->status().contains(QStringLiteral("could not be opened")));
+        QVERIFY(pro->signedIn());
+
+        // Manage billing not live yet: plain server message.
+        fake.queue(503, {{QStringLiteral("error"), QStringLiteral("payments_not_live")},
+                         {QStringLiteral("message"), QStringLiteral("Billing management is not available yet.")}});
+        pro->manageBilling();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QCOMPARE(pro->status(), QStringLiteral("Billing management is not available yet."));
+
+        // Download my data: JSON saved to the chosen file (.json
+        // added), nothing written on a refusal.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString target = dir.filePath(QStringLiteral("my-data"));
+        fake.queue(
+            200, {{QStringLiteral("exported_at"), QStringLiteral("2026-12-31T00:00:00Z")},
+                  {QStringLiteral("account"), QJsonObject{{QStringLiteral("email"), QStringLiteral("test@example.com")},
+                                                          {QStringLiteral("name"), QStringLiteral("Test")},
+                                                          {QStringLiteral("pro"), true}}},
+                  {QStringLiteral("devices"), QJsonArray()},
+                  {QStringLiteral("note"), QStringLiteral("Words live in the app.")}});
+        pro->exportAccountData(QUrl::fromLocalFile(target));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("GET /api/account/export")));
+        QFile saved(target + QStringLiteral(".json"));
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const QJsonObject savedJson = QJsonDocument::fromJson(saved.readAll()).object();
+        QCOMPARE(savedJson.value(QStringLiteral("account")).toObject().value(QStringLiteral("email")).toString(),
+                 QStringLiteral("test@example.com"));
+        QVERIFY(pro->status().contains(QStringLiteral("Saved your account data")));
+        const QString refusedTarget = dir.filePath(QStringLiteral("refused.json"));
+        fake.queue(429, {{QStringLiteral("error"), QStringLiteral("rate_limited")},
+                         {QStringLiteral("message"), QStringLiteral("Too many tries. Wait a moment.")}});
+        pro->exportAccountData(QUrl::fromLocalFile(refusedTarget));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->status().contains(QStringLiteral("Too many tries")));
+        QVERIFY(!QFile::exists(refusedTarget));
+        QVERIFY(pro->signedIn());
+
+        // Pending 4th computer: none of these calls is even sent.
+        fake.queue(409, {{QStringLiteral("error"), QStringLiteral("device_limit")},
+                         {QStringLiteral("message"), QStringLiteral("Remove one computer.")},
+                         {QStringLiteral("email"), QStringLiteral("test@example.com")},
+                         {QStringLiteral("pro"), true},
+                         {QStringLiteral("device_registered"), false},
+                         {QStringLiteral("session_token"), QStringLiteral("pending-session")},
+                         {QStringLiteral("entitlement_token"), QJsonValue()},
+                         {QStringLiteral("devices"), QJsonArray()},
+                         {QStringLiteral("device_limit_applies"), true},
+                         {QStringLiteral("subscription"), activeSub}});
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->deviceLimitReached());
+        const int pendingRequests = fake.requests.size();
+        pro->cancelSubscription();
+        pro->resumeSubscription();
+        pro->manageBilling();
+        pro->exportAccountData(QUrl::fromLocalFile(target));
+        pro->deleteAccount(QStringLiteral("test@example.com"));
+        QCOMPARE(fake.requests.size(), pendingRequests);
+
+        // Delete refused while the subscription would renew, and
+        // for a wrong confirmation email: session kept both times.
+        pro->setActiveForTesting(true);
+        fake.queue(409, {{QStringLiteral("error"), QStringLiteral("cancel_subscription_first")},
+                         {QStringLiteral("message"),
+                          QStringLiteral("Cancel your subscription first, then delete the account.")}});
+        pro->deleteAccount(QStringLiteral("test@example.com"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/account/delete")));
+        QVERIFY(fake.requests.last().contains(QStringLiteral("\"confirm_email\":\"test@example.com\"")));
+        QVERIFY(pro->status().contains(QStringLiteral("Cancel your subscription first")));
+        QVERIFY(pro->signedIn() && pro->isActive());
+        fake.queue(
+            400, {{QStringLiteral("error"), QStringLiteral("confirm_email_mismatch")},
+                  {QStringLiteral("message"), QStringLiteral("Type your account email exactly to confirm deletion.")}});
+        pro->deleteAccount(QStringLiteral("wrong@example.com"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->status().contains(QStringLiteral("exactly")));
+        QVERIFY(pro->signedIn());
+
+        // Successful delete clears the local account; the account
+        // gate comes back and no further call is sent signed out.
+        fake.queue(200, {{QStringLiteral("ok"), true},
+                         {QStringLiteral("deleted"), true},
+                         {QStringLiteral("message"),
+                          QStringLiteral("Your LangPlayer account and its server data are deleted.")}});
+        pro->deleteAccount(QStringLiteral("test@example.com"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(!pro->signedIn());
+        QVERIFY(!pro->isActive());
+        QVERIFY(pro->email().isEmpty());
+        QVERIFY(!pro->subscriptionKnown());
+        QVERIFY(pro->status().contains(QStringLiteral("deleted")));
+        QVERIFY(pro->onboardingRequired());
+        const int afterDelete = fake.requests.size();
+        pro->cancelSubscription();
+        pro->manageBilling();
+        pro->exportAccountData(QUrl::fromLocalFile(target));
+        pro->deleteAccount(QStringLiteral("test@example.com"));
+        QCOMPARE(fake.requests.size(), afterDelete);
+
+        // Code-only Pro: known, no subscription, nothing to cancel.
+        pro->setActiveForTesting(true);
+        fake.queue(200, {{QStringLiteral("email"), QStringLiteral("test@example.com")},
+                         {QStringLiteral("pro"), true},
+                         {QStringLiteral("device_registered"), true},
+                         {QStringLiteral("session_token"), QStringLiteral("session-code")},
+                         {QStringLiteral("device_limit_applies"), true},
+                         {QStringLiteral("devices"), QJsonArray()},
+                         {QStringLiteral("subscription"),
+                          QJsonObject{{QStringLiteral("has_subscription"), false},
+                                      {QStringLiteral("status"), QStringLiteral("none")},
+                                      {QStringLiteral("plan"), QJsonValue()},
+                                      {QStringLiteral("cancel_at_period_end"), false},
+                                      {QStringLiteral("can_cancel"), false},
+                                      {QStringLiteral("can_resume"), false},
+                                      {QStringLiteral("manageable"), false},
+                                      {QStringLiteral("note"),
+                                       QStringLiteral("Pro is active without a subscription (for example a code). "
+                                                      "Nothing will renew or charge you.")}}}});
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->subscriptionKnown());
+        QVERIFY(!pro->hasSubscription());
+        QVERIFY(!pro->canCancelSubscription());
+        QVERIFY(!pro->canManageBilling());
+        QVERIFY(!pro->subscriptionBlocksDelete());
+    }
+};
+
+QTEST_GUILESS_MAIN(TestPro)
+#include "tst_pro.moc"

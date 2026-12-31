@@ -269,7 +269,9 @@ it again.
 
 ## Add-ons
 
-Settings → **Add-ons** lists extra features you can add: source plugins (open links from a
+Settings → **Add-ons** lists extra features you can add with **LangPlayer Pro**
+(Settings → **Pro**; the player, subtitles you add yourself, saved words and history
+stay free): source plugins (open links from a
 website), Podcasts, subtitle search, Voices, Translation (online or offline), Dictionary,
 Context AI, AI Tutor, Games, Themes (colours and font only), Backup, the speech add-on
 (make subtitles from speech on this computer) and offline dictionary packs (word meanings
@@ -279,10 +281,10 @@ only for install, update, remove, and on/off; an add-on's own settings are under
 its own add-on. Online translation and Context AI send the word or line
 online; Context AI also receives the key from its own settings. Offline translation
 and dictionary packs work without internet after download. Install, update, switch off or remove
-each add-on there, or install one from a file with **Install from a file…**. Only install
-add-ons you trust: most plugins are programs that run on your computer. A theme is
-different — it only changes colours and font and cannot run code. Official add-ons are
-made by LangPlayer; community add-ons come from other people.
+each add-on there. Add-ons are official LangPlayer add-ons, downloaded privately
+with Pro; there is no install-from-file. Most add-ons are programs that run on your
+computer. A theme is different — it only changes colours and font and cannot run
+code. If Pro ends, add-ons pause and your saved words and history stay safe.
 
 With a theme installed, **Settings → Look** gains a **Theme add-on** choice (Default is
 the built-in look) and a **Variant** choice when the theme has more than one, for example

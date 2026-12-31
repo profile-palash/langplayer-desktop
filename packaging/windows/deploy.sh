@@ -25,7 +25,7 @@ mpv_root="${MPV_ROOT:-$work/libmpv}"
 bash "$root/packaging/windows/fetch-libmpv-lgpl.sh" "$mpv_root"
 export MPV_ROOT="$mpv_root"
 
-cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF \
+cmake -S "$root" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANGPLAYER_BUILD_TESTS=OFF -DLANGPLAYER_PRODUCTION_BUILD=ON \
   -DLANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET="${LANGPLAYER_REQUIRE_GOOGLE_CLIENT_SECRET:-OFF}" \
   -DMPV_ROOT="$mpv_root"
 cmake --build "$work/build"
