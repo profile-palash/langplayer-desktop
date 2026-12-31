@@ -6,9 +6,8 @@ $36), Google login only, Free has no computer limit, Pro max 3
 computers, at most 3 self-service computer removals per rolling 30
 days (support can reset), 30 days offline, no trial, no
 grandfathering, admin codes are one-time, email-matched, 6 months.
-A failed renewal keeps Pro for 7 extra days so payment can be
-updated; a cancelled or refunded subscription gets none of those
-days. No community plugin upload, no install-from-file, no
+A failed renewal keeps Pro only until the paid period ends.
+No community plugin upload, no install-from-file, no
 example/template add-ons in the list.
 
 This document is the contract the desktop client (`src/proservice.cpp`)
@@ -122,11 +121,10 @@ shows its plain message and changes nothing locally. Resume is
 "Keep Pro". Manage billing mints a fresh one-time Paddle portal
 link per tap, opened in the browser and never stored; the client
 only opens https links on `paddle.com`/`*.paddle.com` (no sandbox
-host in production builds). A failed renewal keeps Pro for 7 extra
-days so the payment can be updated (Manage billing); cancelled and
-refunded accounts get no extra days. The 7-day payment rule is the
-settled product rule; this client still shows the server's plain
-subscription `note` and follows `pro` / `pro_until`.
+host in production builds). A failed renewal keeps Pro only until
+the paid period ends; update payment in Manage billing before then.
+This client shows the server's plain subscription `note` and follows
+`pro` / `pro_until`.
 The "Your account" card downloads
 `GET /api/account/export` to a JSON file the user chooses (words,
 history and settings live in the app, not in that file) and deletes
