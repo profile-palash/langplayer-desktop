@@ -1,0 +1,11 @@
+{
+  "body": {
+    "valid": false
+  },
+  "http_status": 200,
+  "request": {
+    "method": "POST",
+    "path": "/api/licence/verify"
+  },
+  "state": "cant-confirm-pro-licence-verify"
+}

@@ -1,0 +1,72 @@
+{
+  "body": {
+    "access_until": "2027-02-07T22:35:39Z",
+    "access_until_unix": 1802039739,
+    "account_plan": "pro",
+    "account_state": "payment_problem",
+    "data_safety": {
+      "local_data_kept": true,
+      "note": "If Pro ends, your words, history and settings stay on your devices; only plugin use/downloads pause until you renew."
+    },
+    "device_limit": false,
+    "device_limit_applies": true,
+    "device_registered": true,
+    "device_removals": {
+      "device_removal_next_allowed_at": null,
+      "device_removals_max_30d": 3,
+      "device_removals_used_30d": 0
+    },
+    "devices": [
+      {
+        "current": true,
+        "device_id": "desktop-fixture-pc",
+        "first_seen": "2026-12-31T22:35:39Z",
+        "id": "desktop-fixture-pc",
+        "last_seen": "2026-12-31T22:35:39Z",
+        "last_seen_unix": 1798756539,
+        "name": "Fixture PC",
+        "platform": "Linux"
+      }
+    ],
+    "devices_max": 3,
+    "devices_used": 1,
+    "email": "problem@example.com",
+    "entitlement_paused": false,
+    "entitlement_token": "eyJkZXZpY2VfaWQiOiJkZXNrdG9wLWZpeHR1cmUtcGMiLCJlbWFpbCI6InByb2JsZW1AZXhhbXBsZS5jb20iLCJleHAiOjE4MDEzNDg1MzksImZlYXR1cmVzIjpbInBsdWdpbnMiXSwiaWF0IjoxNzk4NzU2NTM5LCJpc3MiOiJsYW5ncGxheWVyIiwia2lkIjoiZjZiNTYzYTZjNDBjZGQ4NCIsInBsYW4iOiJwcm8iLCJwcm9fdW50aWwiOjE4MDIwMzk3MzksInN1YiI6IjQiLCJ0diI6MCwidHlwIjoibGljZW5jZSIsInYiOjF9.qSeVw3Tbn5A0Yd44S6fjZ1NyrSzTeFL0kgnSO68aoVe6fFZFb4vJatd1MbprythyMGUJQ88XAt9zndIJoaN4Dg",
+    "licence_kid": "f6b563a6c40cdd84",
+    "licence_token": "eyJkZXZpY2VfaWQiOiJkZXNrdG9wLWZpeHR1cmUtcGMiLCJlbWFpbCI6InByb2JsZW1AZXhhbXBsZS5jb20iLCJleHAiOjE4MDEzNDg1MzksImZlYXR1cmVzIjpbInBsdWdpbnMiXSwiaWF0IjoxNzk4NzU2NTM5LCJpc3MiOiJsYW5ncGxheWVyIiwia2lkIjoiZjZiNTYzYTZjNDBjZGQ4NCIsInBsYW4iOiJwcm8iLCJwcm9fdW50aWwiOjE4MDIwMzk3MzksInN1YiI6IjQiLCJ0diI6MCwidHlwIjoibGljZW5jZSIsInYiOjF9.qSeVw3Tbn5A0Yd44S6fjZ1NyrSzTeFL0kgnSO68aoVe6fFZFb4vJatd1MbprythyMGUJQ88XAt9zndIJoaN4Dg",
+    "name": "problem",
+    "offline_cap_days": 30,
+    "paid_until": "2027-01-31T22:35:39Z",
+    "paid_until_unix": 1801434939,
+    "premium": true,
+    "premium_until": "2027-01-31T22:35:39Z",
+    "pro": true,
+    "pro_until": "2027-01-31T22:35:39Z",
+    "pro_until_unix": 1801434939,
+    "session_token": "eyJkZXZpY2VfaWQiOiJkZXNrdG9wLWZpeHR1cmUtcGMiLCJlbWFpbCI6InByb2JsZW1AZXhhbXBsZS5jb20iLCJleHAiOjE4MDEzNDg1MzksImp0aSI6ImVhZTcyZTI5ODdiYTFlN2ZlNjA0M2EwODRiZjk3OTdmIiwic2NvcGUiOiJmdWxsIiwic3ViIjo0LCJ0diI6MCwidHlwIjoic2Vzc2lvbiJ9.1e92b5d6e11f63fe03f81711b3ed618000c29df051c708d8d99d6d97d0682efd",
+    "signed_in": true,
+    "subscription": {
+      "can_cancel": true,
+      "can_resume": false,
+      "cancel_at_period_end": false,
+      "current_period_end": "2027-01-31T22:35:39Z",
+      "duplicate_subscriptions": 0,
+      "has_subscription": true,
+      "manageable": true,
+      "note": "A payment failed. Pro stays on for 7 extra days after the paid period; update your payment method to renew.",
+      "plan": "monthly",
+      "pro": true,
+      "pro_until": "2027-01-31T22:35:39Z",
+      "scheduled_cancel_at": null,
+      "status": "past_due"
+    },
+    "token": "eyJkZXZpY2VfaWQiOiJkZXNrdG9wLWZpeHR1cmUtcGMiLCJlbWFpbCI6InByb2JsZW1AZXhhbXBsZS5jb20iLCJleHAiOjE4MDEzNDg1MzksImp0aSI6ImVhZTcyZTI5ODdiYTFlN2ZlNjA0M2EwODRiZjk3OTdmIiwic2NvcGUiOiJmdWxsIiwic3ViIjo0LCJ0diI6MCwidHlwIjoic2Vzc2lvbiJ9.1e92b5d6e11f63fe03f81711b3ed618000c29df051c708d8d99d6d97d0682efd"
+  },
+  "http_status": 200,
+  "request": {
+    "method": "GET",
+    "path": "/api/me"
+  },
+  "state": "payment-problem"
+}

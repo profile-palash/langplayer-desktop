@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -38,6 +39,10 @@ public:
     void queue(int status, const QJsonObject &json)
     {
         replies.append({status, QJsonDocument(json).toJson(QJsonDocument::Compact)});
+    }
+    void queueCaptured(const QJsonObject &record)
+    {
+        queue(record.value(QStringLiteral("http_status")).toInt(), record.value(QStringLiteral("body")).toObject());
     }
 
 private slots:
@@ -111,14 +116,59 @@ public slots:
 private:
     QUrl m_openedUrl;
 
+    static QString capturedAnswersDir()
+    {
+#ifdef LANGPLAYER_ACCOUNT_ANSWERS_DIR
+        return QStringLiteral(LANGPLAYER_ACCOUNT_ANSWERS_DIR);
+#else
+        return QDir(QCoreApplication::applicationDirPath())
+            .filePath(QStringLiteral("../tests/fixtures/account-answers"));
+#endif
+    }
+
+    // The saved answers were captured at 2026-12-31T22:35:39Z; their
+    // Pro passes and paid periods end in January/February 2027.
+    // Freezing the test clock an hour after capture keeps replaying
+    // them proving the same states after those dates pass, instead
+    // of the suite starting to fail on a calendar date.
+    static constexpr qint64 kCapturedNow = 1798756539 + 3600;
+
+    static QJsonObject loadCapturedAnswer(const QString &name)
+    {
+        const QString path = QDir(capturedAnswersDir()).filePath(name + QStringLiteral(".json"));
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            QTest::qFail(qPrintable(QStringLiteral("missing captured server answer: %1").arg(path)), __FILE__,
+                         __LINE__);
+            return {};
+        }
+        QJsonParseError parseError;
+        const QJsonObject record = QJsonDocument::fromJson(file.readAll(), &parseError).object();
+        if (parseError.error != QJsonParseError::NoError || record.isEmpty()) {
+            QTest::qFail(
+                qPrintable(QStringLiteral("bad captured server answer %1: %2").arg(path, parseError.errorString())),
+                __FILE__, __LINE__);
+            return {};
+        }
+        return record;
+    }
+
 private slots:
     void initTestCase()
     {
         QCoreApplication::setOrganizationName(QStringLiteral("LangPlayer"));
         QCoreApplication::setApplicationName(QStringLiteral("LangPlayerTestPro"));
         QStandardPaths::setTestModeEnabled(true);
+        // Match the computer id and throwaway licence key used when the
+        // saved server answers were captured, so a real Pro pass verifies.
+        QSettings().setValue(QStringLiteral("pro/deviceId"), QStringLiteral("desktop-fixture-pc"));
+        const QJsonObject manifest = loadCapturedAnswer(QStringLiteral("manifest"));
+        const QByteArray licenceKey = manifest.value(QStringLiteral("licence_public_key_hex")).toString().toLatin1();
+        if (!licenceKey.isEmpty())
+            qputenv("LANGPLAYER_PRO_PUBLIC_KEY_HEX", licenceKey);
         ProService::instance()->clearForTesting();
     }
+    void init() { ProService::instance()->setNowForTesting(kCapturedNow); }
     void cleanup() { ProService::instance()->clearForTesting(); }
 
     void onboardingGateFreeProGuideAndExistingUser()
@@ -434,17 +484,8 @@ private slots:
         QVERIFY(fake.requests.last().toLower().contains(QStringLiteral("x-langplayer-device-id:")));
 
         // Refresh says Pro ended (refund/expiry): token cleared at once,
-        // account/session/devices kept.
-        fake.queue(200, {{QStringLiteral("email"), QStringLiteral("test@example.com")},
-                         {QStringLiteral("pro"), false},
-                         {QStringLiteral("device_registered"), true},
-                         {QStringLiteral("session_token"), QStringLiteral("session-2")},
-                         {QStringLiteral("entitlement_token"), QJsonValue()},
-                         {QStringLiteral("device_limit_applies"), false},
-                         {QStringLiteral("devices"),
-                          QJsonArray{QJsonObject{{QStringLiteral("id"), pro->deviceId()},
-                                                 {QStringLiteral("name"), QStringLiteral("PC")},
-                                                 {QStringLiteral("platform"), QStringLiteral("Linux")}}}}});
+        // account/session kept. Real answer from the account server.
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("pro-ended")));
         pro->refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(!pro->isActive());
@@ -467,27 +508,8 @@ private slots:
         QVERIFY(pro->signedIn());
         QVERIFY(fake.requests.last().contains(QStringLiteral("\"plan\":\"monthly\"")));
 
-        // Device limit: pending session + 3 computers, no entitlement.
-        QJsonArray devices;
-        for (int i = 1; i <= 3; ++i)
-            devices.append(QJsonObject{{QStringLiteral("id"), QStringLiteral("dev%1").arg(i)},
-                                       {QStringLiteral("name"), QStringLiteral("PC %1").arg(i)},
-                                       {QStringLiteral("platform"), QStringLiteral("Linux")}});
-        fake.queue(409,
-                   {{QStringLiteral("error"), QStringLiteral("device_limit")},
-                    {QStringLiteral("message"), QStringLiteral("Remove one computer.")},
-                    {QStringLiteral("email"), QStringLiteral("test@example.com")},
-                    {QStringLiteral("pro"), true},
-                    {QStringLiteral("device_registered"), false},
-                    {QStringLiteral("session_token"), QStringLiteral("pending-session")},
-                    {QStringLiteral("entitlement_token"), QJsonValue()},
-                    {QStringLiteral("devices"), devices},
-                    {QStringLiteral("device_limit_applies"), true},
-                    {QStringLiteral("devices_max"), 3},
-                    {QStringLiteral("device_removals"), QJsonObject{{QStringLiteral("device_removals_used_30d"), 3},
-                                                                    {QStringLiteral("device_removals_max_30d"), 3},
-                                                                    {QStringLiteral("device_removal_next_allowed_at"),
-                                                                     QStringLiteral("2027-01-30T00:00:00Z")}}}});
+        // Device limit: real paused-here answer, pending session + 3 computers.
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("paused-here")));
         pro->refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(pro->deviceLimitReached());
@@ -500,7 +522,21 @@ private slots:
         QVERIFY(!pro->isActive());
         QCOMPARE(pro->devices().size(), 3);
         QCOMPARE(pro->devicesMax(), 3);
-        // Removal cap reached: plain note, Remove disabled in UI.
+        QCOMPARE(pro->deviceRemovalsUsed(), 0);
+        QVERIFY(!pro->deviceRemovalLimitReached());
+        // Same real answer with the removal cap reached (the captured
+        // account had used none): plain note, Remove disabled in UI.
+        QJsonObject capped = loadCapturedAnswer(QStringLiteral("paused-here"));
+        QJsonObject cappedBody = capped.value(QStringLiteral("body")).toObject();
+        cappedBody[QStringLiteral("device_removals")] =
+            QJsonObject{{QStringLiteral("device_removals_used_30d"), 3},
+                        {QStringLiteral("device_removals_max_30d"), 3},
+                        {QStringLiteral("device_removal_next_allowed_at"), QStringLiteral("2027-01-30T00:00:00Z")}};
+        capped[QStringLiteral("body")] = cappedBody;
+        fake.queueCaptured(capped);
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->deviceLimitReached());
         QCOMPARE(pro->deviceRemovalsUsed(), 3);
         QVERIFY(pro->deviceRemovalLimitReached());
         QVERIFY(pro->deviceRemovalNote().contains(QStringLiteral("contact support")));
@@ -508,25 +544,18 @@ private slots:
         fake.queue(429,
                    {{QStringLiteral("error"), QStringLiteral("device_removal_limit")},
                     {QStringLiteral("message"), QStringLiteral("You have removed 3 computers in the last 30 days.")}});
-        pro->removeDevice(QStringLiteral("dev3"));
+        pro->removeDevice(QStringLiteral("pc-3"));
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(pro->status().contains(QStringLiteral("last 30 days")));
         QVERIFY(pro->deviceLimitReached());
 
-        // Removing one computer registers this one (server answer).
-        fake.queue(200,
-                   {{QStringLiteral("email"), QStringLiteral("test@example.com")},
-                    {QStringLiteral("pro"), true},
-                    {QStringLiteral("device_registered"), true},
-                    {QStringLiteral("session_token"), QStringLiteral("session-3")},
-                    {QStringLiteral("device_removals"), QJsonObject{{QStringLiteral("device_removals_used_30d"), 0},
-                                                                    {QStringLiteral("device_removals_max_30d"), 3}}},
-                    {QStringLiteral("devices"), devices}});
-        pro->removeDevice(QStringLiteral("dev3"));
+        // Removing one computer registers this one (real Pro answer).
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("pro")));
+        pro->removeDevice(QStringLiteral("pc-3"));
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(!pro->deviceLimitReached());
         QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/devices/remove")));
-        QVERIFY(fake.requests.last().contains(QStringLiteral("\"device_id\":\"dev3\"")));
+        QVERIFY(fake.requests.last().contains(QStringLiteral("\"device_id\":\"pc-3\"")));
         QCOMPARE(pro->deviceRemovalsUsed(), 0);
         QVERIFY(!pro->deviceRemovalLimitReached());
         QVERIFY(pro->deviceRemovalNote().isEmpty());
@@ -620,13 +649,7 @@ private slots:
             QStringLiteral("Cancelled: Pro stays on until the end of the paid period, then stops.");
 
         // The account answer carries the subscription summary.
-        fake.queue(200, {{QStringLiteral("email"), QStringLiteral("test@example.com")},
-                         {QStringLiteral("pro"), true},
-                         {QStringLiteral("device_registered"), true},
-                         {QStringLiteral("session_token"), QStringLiteral("session-sub")},
-                         {QStringLiteral("device_limit_applies"), true},
-                         {QStringLiteral("devices"), QJsonArray()},
-                         {QStringLiteral("subscription"), activeSub}});
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("pro")));
         pro->refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(pro->subscriptionKnown());
@@ -727,21 +750,8 @@ private slots:
         QVERIFY(!QFile::exists(refusedTarget));
         QVERIFY(pro->signedIn());
 
-        // Pending 4th computer: none of these calls is even sent.
-        fake.queue(409, {{QStringLiteral("error"), QStringLiteral("device_limit")},
-                         {QStringLiteral("message"), QStringLiteral("Remove one computer.")},
-                         {QStringLiteral("signed_in"), true},
-                         {QStringLiteral("account_plan"), QStringLiteral("pro")},
-                         {QStringLiteral("entitlement_paused"), true},
-                         {QStringLiteral("device_limit"), true},
-                         {QStringLiteral("email"), QStringLiteral("test@example.com")},
-                         {QStringLiteral("pro"), true},
-                         {QStringLiteral("device_registered"), false},
-                         {QStringLiteral("session_token"), QStringLiteral("pending-session")},
-                         {QStringLiteral("entitlement_token"), QJsonValue()},
-                         {QStringLiteral("devices"), QJsonArray()},
-                         {QStringLiteral("device_limit_applies"), true},
-                         {QStringLiteral("subscription"), activeSub}});
+        // Pending 4th computer: real paused-here answer.
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("paused-here")));
         pro->refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(pro->deviceLimitReached());
@@ -860,8 +870,9 @@ private slots:
         QVERIFY(pro->signedIn() && !pro->isActive());
         QVERIFY(!pro->subscriptionActive());
 
-        const QString future = QDateTime::currentDateTimeUtc().addDays(180).toString(Qt::ISODate);
-        const QString past = QDateTime::currentDateTimeUtc().addDays(-1).toString(Qt::ISODate);
+        const QDateTime captured = QDateTime::fromSecsSinceEpoch(kCapturedNow, Qt::UTC);
+        const QString future = captured.addDays(180).toString(Qt::ISODate);
+        const QString past = captured.addDays(-1).toString(Qt::ISODate);
         auto summary = [&future](const QString &status, bool has = true) {
             return QJsonObject{{QStringLiteral("has_subscription"), has},
                                {QStringLiteral("status"), status},
@@ -979,7 +990,7 @@ private slots:
         FakeAccountServer fake;
         QVERIFY(fake.listen());
         ProService *pro = ProService::instance();
-        const QString future = QDateTime::currentDateTimeUtc().addDays(180).toString(Qt::ISODate);
+        const QString future = QDateTime::fromSecsSinceEpoch(kCapturedNow, Qt::UTC).addDays(180).toString(Qt::ISODate);
         const QJsonObject activeSub{{QStringLiteral("has_subscription"), true},
                                     {QStringLiteral("status"), QStringLiteral("active")},
                                     {QStringLiteral("plan"), QStringLiteral("yearly")},
@@ -988,12 +999,6 @@ private slots:
                                     {QStringLiteral("can_cancel"), true},
                                     {QStringLiteral("can_resume"), false},
                                     {QStringLiteral("manageable"), true}};
-        auto device = [](const QString &id, const QString &name) {
-            return QJsonObject{{QStringLiteral("id"), id},
-                               {QStringLiteral("name"), name},
-                               {QStringLiteral("platform"), QStringLiteral("Linux")}};
-        };
-
         // Clicked Free, account already Pro, device room: the account
         // answer registers this computer; choice becomes Pro, guide
         // shows once, then onboarding is done. (The entitlement token
@@ -1002,17 +1007,7 @@ private slots:
         // that must not be downgraded to Free.)
         pro->setOnboardingForTesting(QStringLiteral("free"), false, true, false);
         pro->setServerUrlForTesting(fake.url());
-        fake.queue(200, {{QStringLiteral("signed_in"), true},
-                         {QStringLiteral("account_plan"), QStringLiteral("pro")},
-                         {QStringLiteral("entitlement_paused"), false},
-                         {QStringLiteral("device_limit"), false},
-                         {QStringLiteral("email"), QStringLiteral("test@example.com")},
-                         {QStringLiteral("pro"), true},
-                         {QStringLiteral("device_registered"), true},
-                         {QStringLiteral("session_token"), QStringLiteral("session-room")},
-                         {QStringLiteral("device_limit_applies"), true},
-                         {QStringLiteral("devices"), QJsonArray{device(pro->deviceId(), QStringLiteral("This PC"))}},
-                         {QStringLiteral("subscription"), activeSub}});
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("pro")));
         pro->refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(pro->subscriptionActive());
@@ -1036,23 +1031,7 @@ private slots:
         // for removal, and removing one registers this computer.
         pro->setOnboardingForTesting(QStringLiteral("pro"), false, true, false);
         pro->setServerUrlForTesting(fake.url());
-        fake.queue(409,
-                   {{QStringLiteral("error"), QStringLiteral("device_limit")},
-                    {QStringLiteral("message"), QStringLiteral("Remove one computer.")},
-                    {QStringLiteral("signed_in"), true},
-                    {QStringLiteral("account_plan"), QStringLiteral("pro")},
-                    {QStringLiteral("entitlement_paused"), true},
-                    {QStringLiteral("device_limit"), true},
-                    {QStringLiteral("email"), QStringLiteral("test@example.com")},
-                    {QStringLiteral("pro"), true},
-                    {QStringLiteral("device_registered"), false},
-                    {QStringLiteral("session_token"), QStringLiteral("pending-session")},
-                    {QStringLiteral("entitlement_token"), QJsonValue()},
-                    {QStringLiteral("device_limit_applies"), true},
-                    {QStringLiteral("devices"), QJsonArray{device(QStringLiteral("dev1"), QStringLiteral("PC 1")),
-                                                           device(QStringLiteral("dev2"), QStringLiteral("PC 2")),
-                                                           device(QStringLiteral("dev3"), QStringLiteral("PC 3"))}},
-                    {QStringLiteral("subscription"), activeSub}});
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("paused-here")));
         pro->refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(pro->deviceLimitReached());
@@ -1072,20 +1051,12 @@ private slots:
         QCOMPARE(fake.requests.size(), pendingRequests);
         // Remove an old computer: this one registers (a real answer
         // also carries the entitlement token that turns add-ons on).
-        fake.queue(200, {{QStringLiteral("email"), QStringLiteral("test@example.com")},
-                         {QStringLiteral("pro"), true},
-                         {QStringLiteral("device_registered"), true},
-                         {QStringLiteral("session_token"), QStringLiteral("session-registered")},
-                         {QStringLiteral("device_limit_applies"), true},
-                         {QStringLiteral("devices"), QJsonArray{device(QStringLiteral("dev2"), QStringLiteral("PC 2")),
-                                                                device(QStringLiteral("dev3"), QStringLiteral("PC 3")),
-                                                                device(pro->deviceId(), QStringLiteral("This PC"))}},
-                         {QStringLiteral("subscription"), activeSub}});
-        pro->removeDevice(QStringLiteral("dev1"));
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("pro")));
+        pro->removeDevice(QStringLiteral("pc-1"));
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(!pro->deviceLimitReached());
         QVERIFY(pro->subscriptionActive());
-        QCOMPARE(pro->devices().size(), 3);
+        QCOMPARE(pro->devices().size(), 1);
         QVERIFY(!pro->onboardingRequired());
 
         // Existing Free account, clicked Pro: no live subscription,
@@ -1093,13 +1064,7 @@ private slots:
         // they pay, use a code, or switch to Free.
         pro->setOnboardingForTesting(QStringLiteral("pro"), false, true, false);
         pro->setServerUrlForTesting(fake.url());
-        fake.queue(200,
-                   {{QStringLiteral("email"), QStringLiteral("test@example.com")},
-                    {QStringLiteral("pro"), false},
-                    {QStringLiteral("device_registered"), true},
-                    {QStringLiteral("session_token"), QStringLiteral("session-free")},
-                    {QStringLiteral("subscription"), QJsonObject{{QStringLiteral("has_subscription"), false},
-                                                                 {QStringLiteral("status"), QStringLiteral("none")}}}});
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("free")));
         pro->refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(!pro->subscriptionActive());
@@ -1123,6 +1088,104 @@ private slots:
         QCOMPARE(pro->status(), QStringLiteral("This code was already used."));
         QVERIFY(pro->signedIn());
     }
+    // Saved answers from langplayer-server PR 8 (commit 7aa80f8). Current
+    // tests never load a real account_state, which is how D2 was missed.
+    void capturedServerAnswersCoverEveryAccountState()
+    {
+        const QJsonObject signedOut = loadCapturedAnswer(QStringLiteral("signed-out"));
+        QCOMPARE(signedOut.value(QStringLiteral("http_status")).toInt(), 401);
+        QCOMPARE(signedOut.value(QStringLiteral("body")).toObject().value(QStringLiteral("error")).toString(),
+                 QStringLiteral("sign_in_required"));
+
+        const QStringList states{QStringLiteral("free"),        QStringLiteral("pro"),
+                                 QStringLiteral("pro-ending"),  QStringLiteral("payment-problem"),
+                                 QStringLiteral("pro-ended"),   QStringLiteral("paused-here"),
+                                 QStringLiteral("removed-here")};
+        const QStringList expected{QStringLiteral("free"),        QStringLiteral("pro"),
+                                   QStringLiteral("pro_ending"),  QStringLiteral("payment_problem"),
+                                   QStringLiteral("pro_ended"),   QStringLiteral("paused_here"),
+                                   QStringLiteral("removed_here")};
+        QCOMPARE(states.size(), expected.size());
+        for (int i = 0; i < states.size(); ++i) {
+            const QJsonObject record = loadCapturedAnswer(states.at(i));
+            const QJsonObject body = record.value(QStringLiteral("body")).toObject();
+            QCOMPARE(body.value(QStringLiteral("account_state")).toString(), expected.at(i));
+            QVERIFY(body.contains(QStringLiteral("paid_until")));
+            QVERIFY(body.contains(QStringLiteral("access_until")));
+        }
+
+        const QJsonObject cantConfirm = loadCapturedAnswer(QStringLiteral("cant-confirm-pro"));
+        QCOMPARE(cantConfirm.value(QStringLiteral("http_status")).toInt(), 401);
+        QVERIFY(!cantConfirm.value(QStringLiteral("body")).toObject().contains(QStringLiteral("account_state")));
+        const QJsonObject badPass = loadCapturedAnswer(QStringLiteral("cant-confirm-pro-licence-verify"));
+        QCOMPARE(badPass.value(QStringLiteral("body")).toObject().value(QStringLiteral("valid")).toBool(), false);
+
+        FakeAccountServer fake;
+        QVERIFY(fake.listen());
+        ProService *pro = ProService::instance();
+        pro->setServerUrlForTesting(fake.url());
+
+        // Free: signed in, Pro off, no computer list.
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        pro->setServerUrlForTesting(fake.url());
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("free")));
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->signedIn());
+        QVERIFY(!pro->isActive());
+        QVERIFY(!pro->deviceLimitApplies());
+        QCOMPARE(pro->email(), QStringLiteral("free@example.com"));
+
+        // Pro, Pro ending and payment problem keep a verified pass.
+        for (const QString &name :
+             {QStringLiteral("pro"), QStringLiteral("pro-ending"), QStringLiteral("payment-problem")}) {
+            fake.queueCaptured(loadCapturedAnswer(name));
+            pro->refresh();
+            QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+            QVERIFY2(pro->signedIn(), qPrintable(name));
+            QVERIFY2(pro->isActive(), qPrintable(pro->status()));
+            QVERIFY2(pro->deviceLimitApplies(), qPrintable(name));
+        }
+
+        // Pro ended clears the pass and keeps the session.
+        pro->setActiveForTesting(true);
+        pro->setServerUrlForTesting(fake.url());
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("pro-ended")));
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->signedIn());
+        QVERIFY(!pro->isActive());
+        QVERIFY(!pro->deviceLimitApplies());
+
+        // Paused here: real 409 with the 3-computer list.
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("paused-here")));
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->deviceLimitReached());
+        QVERIFY(pro->signedIn());
+        QVERIFY(!pro->isActive());
+        QCOMPARE(pro->devices().size(), 3);
+
+        // Removed here: the real answer is access_revoked. The current
+        // client still has to drop Pro; D2's recover action is later work.
+        pro->setActiveForTesting(true);
+        pro->setServerUrlForTesting(fake.url());
+        const QJsonObject removed = loadCapturedAnswer(QStringLiteral("removed-here"));
+        QVERIFY(removed.value(QStringLiteral("body")).toObject().value(QStringLiteral("access_revoked")).toBool());
+        fake.queueCaptured(removed);
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(!pro->isActive());
+
+        // Signed out / can't confirm: the live 401 drops the session.
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        pro->setServerUrlForTesting(fake.url());
+        fake.queueCaptured(loadCapturedAnswer(QStringLiteral("signed-out")));
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(!pro->signedIn());
+    }
+
     void googleCallbackSurvivesStrayRequestsAndShowsExchangeError()
     {
         FakeAccountServer fake;

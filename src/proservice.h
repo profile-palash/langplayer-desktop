@@ -321,6 +321,12 @@ public:
     // network: 1 = entitlement granted, 2 = device limit, 3 = still
     // no Pro. For the add-on Install flow tests.
     void setRefreshFixtureForTesting(int outcome);
+    // Freeze the clock the licence/subscription expiry checks read,
+    // so tests can replay saved server answers after their real
+    // expiry dates pass. 0 (the default, restored by
+    // clearForTesting) reads the real clock. Never called from QML
+    // or the app.
+    void setNowForTesting(qint64 unixSeconds);
 
 signals:
     void changed();
@@ -369,6 +375,7 @@ private:
     bool handlePlainRefusal(int status, const QJsonObject &json, const QString &error);
 
     QString m_serverUrl;
+    qint64 m_nowForTesting = 0;
     QList<QByteArray> m_pluginKeysForTesting;
     bool m_serverUrlForTesting = false;
     QString m_deviceId;

@@ -1,0 +1,61 @@
+{
+  "body": {
+    "access_until": "2026-12-31T22:35:39Z",
+    "access_until_unix": 1798756539,
+    "account_plan": "free",
+    "account_state": "pro_ended",
+    "data_safety": {
+      "local_data_kept": true,
+      "note": "If Pro ends, your words, history and settings stay on your devices; only plugin use/downloads pause until you renew."
+    },
+    "device_limit": false,
+    "device_limit_applies": false,
+    "device_registered": true,
+    "device_removals": {
+      "device_removal_next_allowed_at": null,
+      "device_removals_max_30d": 3,
+      "device_removals_used_30d": 0
+    },
+    "devices": [],
+    "devices_max": 3,
+    "devices_used": 0,
+    "email": "ended@example.com",
+    "entitlement_paused": false,
+    "entitlement_token": null,
+    "licence_kid": "f6b563a6c40cdd84",
+    "licence_token": null,
+    "name": "ended",
+    "offline_cap_days": 30,
+    "paid_until": "2026-12-31T22:35:39Z",
+    "paid_until_unix": 1798756539,
+    "premium": false,
+    "premium_until": "2026-12-31T22:35:39Z",
+    "pro": false,
+    "pro_until": "2026-12-31T22:35:39Z",
+    "pro_until_unix": 1798756539,
+    "session_token": "eyJkZXZpY2VfaWQiOiJkZXNrdG9wLWZpeHR1cmUtcGMiLCJlbWFpbCI6ImVuZGVkQGV4YW1wbGUuY29tIiwiZXhwIjoxODAxMzQ4NTM5LCJqdGkiOiI1ZGUwM2I1Mzg4MzNlYjU1ZWExMmU3YzNiZWI3ZWE3MiIsInNjb3BlIjoiZnVsbCIsInN1YiI6NSwidHYiOjAsInR5cCI6InNlc3Npb24ifQ.3c50e75574f94a18a2d9c5e5226262fe6a23da40e1ec10fb954d1d229dd91b08",
+    "signed_in": true,
+    "subscription": {
+      "can_cancel": false,
+      "can_resume": false,
+      "cancel_at_period_end": false,
+      "current_period_end": "2027-01-31T22:35:39Z",
+      "duplicate_subscriptions": 0,
+      "has_subscription": true,
+      "manageable": true,
+      "note": "This subscription has ended. Pro is not active from it; subscribe again to restart Pro.",
+      "plan": "monthly",
+      "pro": false,
+      "pro_until": "2026-12-31T22:35:39Z",
+      "scheduled_cancel_at": null,
+      "status": "refunded"
+    },
+    "token": "eyJkZXZpY2VfaWQiOiJkZXNrdG9wLWZpeHR1cmUtcGMiLCJlbWFpbCI6ImVuZGVkQGV4YW1wbGUuY29tIiwiZXhwIjoxODAxMzQ4NTM5LCJqdGkiOiI1ZGUwM2I1Mzg4MzNlYjU1ZWExMmU3YzNiZWI3ZWE3MiIsInNjb3BlIjoiZnVsbCIsInN1YiI6NSwidHYiOjAsInR5cCI6InNlc3Npb24ifQ.3c50e75574f94a18a2d9c5e5226262fe6a23da40e1ec10fb954d1d229dd91b08"
+  },
+  "http_status": 200,
+  "request": {
+    "method": "GET",
+    "path": "/api/me"
+  },
+  "state": "pro-ended"
+}

@@ -164,7 +164,9 @@ set(LANGPLAYER_PRO_PUBLIC_KEY_HEX "" CACHE STRING
 set(LANGPLAYER_PLUGIN_PUBLIC_KEY_HEX "" CACHE STRING
   "Dev/sandbox only: Ed25519 public key(s), 64 hex chars each, comma-separated, for signed add-on packages")
 # Known throwaway keys that must never ship: the tst_pro fixture, the
-# 2026-12-31 local sandbox pair, the RFC 8032 test key, and all-zero.
+# 2026-12-31 local sandbox pair, the RFC 8032 test key, all-zero, and
+# the 2026-12-31 captured-answer server keys (tests/fixtures/
+# account-answers/, whose licence/plugin keys are in manifest.json).
 # Keep in sync with DENIED_KEYS in tools/release_preflight.py.
 set(_lp_denied_keys
   "9bab975aab32d27b1bce51f0f8cfbb0df090f93ca296dbe3b880cff69d78629d"
@@ -173,6 +175,10 @@ set(_lp_denied_keys
   "22ac2c8c47580823380ffd1abc99b7cc8f720173f6ba85d7149939d76308df58"
   "4ad73277704cb2ef60cc233f38929fa609f9fed8832e4d677d8cc10e40324c1b"
   "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+  "b93984b79f56292816f7f7ef00d31aeb3be9dfe3ab9cab5144ae50675ffff635"
+  "d9ca01fe10ca60db8ef7ea53629310b1c44f90c8908c0be5183e0baeddb18aec"
+  "82f5f133c24f442158c0d3c9d0bf23163b1ef8c0d0260eaa2727a831e9a466f0"
+  "096375c3c95aef3cde345995f7994e1810b025caae0a19d8fcd8809c1093ed73"
   "0000000000000000000000000000000000000000000000000000000000000000")
 foreach(_lp_purpose PRO PLUGIN)
   set(_lp_pinned "${LANGPLAYER_${_lp_purpose}_PUBLIC_KEYS_HEX}")
@@ -318,6 +324,8 @@ if(LANGPLAYER_BUILD_TESTS)
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
   endforeach()
   target_sources(tst_httpsource PRIVATE tests/rangeserver.h)
+  target_compile_definitions(tst_pro PRIVATE
+    LANGPLAYER_ACCOUNT_ANSWERS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/account-answers")
 endif()
 
 # ── Install (Linux / BSD packages; Windows and macOS use the scripts in packaging/) ──

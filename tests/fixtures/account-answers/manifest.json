@@ -1,0 +1,27 @@
+{
+  "capture_device_id": "desktop-fixture-pc",
+  "licence_kid": "f6b563a6c40cdd84",
+  "licence_public_key_hex": "82f5f133c24f442158c0d3c9d0bf23163b1ef8c0d0260eaa2727a831e9a466f0",
+  "notes": {
+    "cant-confirm-pro": "The server has no can't-confirm account_state. Saved answers are the live 401 for a bad session and the licence-verify refusal for a bad pass.",
+    "paused-here": "Captured from sandbox login of a 4th computer, which is the same account answer GET /api/me returns for that pending session.",
+    "signed-out": "GET /api/me with no session. The API has no signed-out account_state; it answers 401 sign_in_required."
+  },
+  "plugin_public_key_hex": "096375c3c95aef3cde345995f7994e1810b025caae0a19d8fcd8809c1093ed73",
+  "server_branch": "cursor/server-pr-2-account-state-eeee",
+  "server_commit": "7aa80f823f4f07a0f009cc64bae611f8a3473d00",
+  "server_pr": "https://github.com/profile-palash/langplayer-server/pull/8",
+  "server_repo": "profile-palash/langplayer-server",
+  "states": [
+    "signed-out",
+    "free",
+    "pro",
+    "pro-ending",
+    "payment-problem",
+    "pro-ended",
+    "paused-here",
+    "removed-here",
+    "cant-confirm-pro",
+    "cant-confirm-pro-licence-verify"
+  ]
+}
