@@ -343,6 +343,22 @@ private slots:
         const QString both = builtIn + u',' + QString::fromLatin1(rotationKeyB().toHex());
         QCOMPARE(ProService::resolvePublicKeys(both, QByteArray(), true),
                  QList<QByteArray>({rotationKeyA(), rotationKeyB()}));
+#ifndef LANGPLAYER_PRODUCTION_BUILD
+        // Sandbox server selected but launcher forgot both key
+        // variables: the sandbox public keys apply, so a paid
+        // sandbox account can actually install add-ons.
+        const QByteArray oldUrl = qgetenv("LANGPLAYER_ACCOUNT_URL");
+        const QByteArray oldLicence = qgetenv("LANGPLAYER_PRO_PUBLIC_KEY_HEX");
+        const QByteArray oldPlugin = qgetenv("LANGPLAYER_PLUGIN_PUBLIC_KEY_HEX");
+        qputenv("LANGPLAYER_ACCOUNT_URL", "https://sandbox-account.palashh.com.bd");
+        qunsetenv("LANGPLAYER_PRO_PUBLIC_KEY_HEX");
+        qunsetenv("LANGPLAYER_PLUGIN_PUBLIC_KEY_HEX");
+        QCOMPARE(ProService::keyId(ProService::licencePublicKey()), QStringLiteral("666aa334b694de3e"));
+        QCOMPARE(ProService::keyId(ProService::pluginPublicKey()), QStringLiteral("60983b830d13f208"));
+        qputenv("LANGPLAYER_ACCOUNT_URL", oldUrl);
+        qputenv("LANGPLAYER_PRO_PUBLIC_KEY_HEX", oldLicence);
+        qputenv("LANGPLAYER_PLUGIN_PUBLIC_KEY_HEX", oldPlugin);
+#endif
     }
 
     void serverAndCheckoutUrlsAreRestricted()
