@@ -17,7 +17,7 @@ That is the architecture rule for all of LangPlayer (issue #96, and
 [ARCHITECTURE.md](ARCHITECTURE.md#stable-core-in-main-fast-changing-in-add-ons)):
 **stable + core + needed by everyone stays in main LangPlayer; non-core,
 fast-changing, optional, or big-download functionality is an add-on** in its
-own repository, listed through the community registry, so it can be fixed and
+own repository, listed through the registry, so it can be fixed and
 updated on its own schedule without a LangPlayer release.
 
 This guide is for plugin authors. It describes contract **apiVersion 1**.
@@ -267,9 +267,9 @@ traceback on stdout.
    Check the title, streams, qualities and subtitles, and the error case
    (bad link, missing tool, login wall). Also check setup:
    `echo '{"action":"setup"}' | python3 main.py` should print `{"ok": true}`.
-2. Package it (below), install it in LangPlayer via
-   **Settings → Add-ons → Install from a file…** (watch for the
-   "Setting up …" status), open a link from your site, and check playback,
+2. Package it (below) and install it through the Pro private signed
+   download in a sandbox build (docs/PRO.md; there is no
+   install-from-file for users), open a link from your site, and check playback,
    quality switching, subtitles, and the history entry (title + your plugin
    name as the source label).
 3. Test with the tool/interpreter missing, if you depend on one: the user
@@ -283,54 +283,21 @@ Zip the package files at the zip root (or inside one top folder):
 zip -r my-plugin.zip plugin.json main.py README.md
 ```
 
-Users install the `.zip` (or rename it `.lpplugin`) from
-Settings → Add-ons → **Install from a file…**. LangPlayer shows a trust warning before
-installing a plugin from a file, and the add-on's declared permissions are shown in the
-list after installing.
+Users install add-ons from Settings → **Add-ons** with LangPlayer Pro.
+Packages are delivered by the private signed download (docs/PRO.md);
+there is no install-from-file and no community plugin upload. The
+add-on's declared permissions are shown in the list after installing.
 
 ## Publishing and updates
 
-Host the zip anywhere (e.g. a GitHub release asset) and publish a small
-`latest.json` at your `updateUrl`:
-
-```json
-{
-  "version": "1.1.0",
-  "downloadUrl": "https://example.com/releases/my-plugin-1.1.0.zip",
-  "sha256": "<hex sha256 of the zip>"
-}
-```
-
-When the user presses **Update**, LangPlayer fetches `latest.json`, compares
-versions, downloads the zip, verifies its SHA-256 against `sha256`, and
-installs it. Updates are never silent or automatic. Keep `latest.json` and
-the zip in sync: bump `version` in both `plugin.json` and `latest.json`, and
-recompute the hash for every release.
-
-`latest.json`, `updateUrl` and every download URL must be **HTTPS**; plain-HTTP
-add-on downloads are refused. Always publish `sha256`: without it LangPlayer can
-only trust the HTTPS connection, not the exact file. A package with a different
-zip per platform uses `downloads` plus a matching hash per platform:
-
-```json
-{
-  "version": "1.1.0",
-  "downloads": {
-    "linux": "https://example.com/releases/my-plugin-linux.zip",
-    "windows": "https://example.com/releases/my-plugin-windows.zip",
-    "macos": "https://example.com/releases/my-plugin-macos.zip"
-  },
-  "sha256s": {
-    "linux": "<hex sha256 of the linux zip>",
-    "windows": "<hex sha256 of the windows zip>",
-    "macos": "<hex sha256 of the macos zip>"
-  }
-}
-```
-
-The same `latest.json` shape is used for a first install from the community
-registry: the registry entry's `latestUrl` points at it. Dictionary packs use
-the single-`downloadUrl` form and must publish `sha256`.
+Official add-ons are published to the private Pro download service
+(docs/PRO.md): the account server returns a short-lived signed
+download, and LangPlayer verifies the package signature and SHA-256
+before installing. Manifest `updateUrl` / `latest.json` public links
+are no longer fetched. The public registry entry still provides the
+name, help text, type and languages for the Add-ons list; only
+`official: true` entries are listed, and example/template entries
+are not shown.
 
 A voice or translate add-on's registry entry is a normal plugin entry with
 its type and languages named, so Settings can list it under **AI** (the
@@ -1097,11 +1064,23 @@ Template: `langplayer-plugin-ai-tutor-example`.
 ## Podcast add-ons (#149)
 
 `"type": "podcast"`, `"hosts": []`. Each podcast source/service is
-its own add-on — never combine sources. Core sends
-`{"action":"search","query":"...","settings":{...}}`; the add-on
+its own add-on — never combine sources. An add-on may offer a
+built-in list of common feeds: core first sends `{"action":"feeds"}`
+and the add-on answers `{"ok":true,"feeds":[{"id":"send7",
+"name":"...","description":"...","language":"en",
+"category":"Learn English"}]}` (capped at 24, no addresses); the
+dialog shows them as one-tap choices plus **My own feed**. Core
+then sends `{"action":"search","feedId":"send7","query":"...",
+"language":"en","settings":{...}}` (`feedId":"custom"` means the
+user's own feed from settings; add-ons without `feeds` keep working
+with only My own feed)
+(`language` is the language being learned, so the add-on can pick
+that language's timed transcript); the add-on
 answers `{"ok":true,"episodes":[{"id":"...","title":"...",
 "description":"...","audioUrl":"https://...","subtitleUrl":"https://...",
-"duration":"..."}]}`. Core validates/caps episodes, only plain
+"duration":3723}]}` with `duration` in seconds as a number
+(0 when unknown) and `subtitleUrl` only for timed subtitles
+(WebVTT/SRT), never an HTML/JSON transcript page. Core validates/caps episodes, only plain
 http/https audio/subtitle URLs reach the player, and the Podcasts
 button/dialog appear only while a podcast add-on is installed and
-enabled. Template: `langplayer-plugin-podcast-rss` (one RSS feed).
+enabled. Template: `langplayer-plugin-podcast-rss` (built-in common podcasts + your own RSS feed).

@@ -18,6 +18,7 @@ build() {
   cmake -S "langplayer-desktop-$pkgver" -B build -G Ninja \
     -DCMAKE_BUILD_TYPE=None \
     -DCMAKE_INSTALL_PREFIX=/usr \
+    -DLANGPLAYER_PRODUCTION_BUILD=ON \
     -Wno-dev
   cmake --build build
 }
