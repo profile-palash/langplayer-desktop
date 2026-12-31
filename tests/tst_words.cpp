@@ -1451,6 +1451,24 @@ else:
         QCOMPARE(added, 1);
         QCOMPARE(store->rowsInRange(QStringLiteral("all")).first().word, QStringLiteral("hola"));
 
+        // A backup-shaped .tar without a words database inside fails
+        // plainly and keeps the words already saved.
+        const QString emptyTarPath = dir.filePath(QStringLiteral("no-words.tar"));
+        QVERIFY2(Archive::writeTar(emptyTarPath, {{QStringLiteral("settings.json"), QByteArray("{}")}}, &error),
+                 qPrintable(error));
+        QVERIFY(!store->loadWordsFromFile(emptyTarPath, &added, &error));
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(store->countInRange(QStringLiteral("all")), 1);
+
+        // The live words database itself is never a save/load target:
+        // saving over it would delete the file the app has open.
+        QVERIFY(!store->saveWordsToFile(AppPaths::wordsDatabasePath(), &error));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(!store->loadWordsFromFile(AppPaths::wordsDatabasePath(), &added, &error));
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(store->countInRange(QStringLiteral("all")), 1);
+        QCOMPARE(store->rowsInRange(QStringLiteral("all")).first().word, QStringLiteral("hola"));
+
         ProService::instance()->setActiveForTesting(true);
     }
 };
