@@ -1,4 +1,5 @@
 #include "addonhosts.h"
+#include "proservice.h"
 #include "appsettings.h"
 #include "dictionarypacks.h"
 #include "learning.h"
@@ -7,11 +8,13 @@
 #include "wordstore.h"
 
 #include <QColor>
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFont>
 #include <QGuiApplication>
+#include <QJsonObject>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -225,7 +228,7 @@ void themePluginsCheck(QQuickWindow *m_window, const QList<QQmlError> &m_warning
         const QString path = dir.filePath(fileName);
         if (!writeFile(path, makeZip(files)))
             return false;
-        return plugins->installFromFile(QUrl::fromLocalFile(path));
+        return plugins->installFromFileForTesting(QUrl::fromLocalFile(path));
     };
 
     QVERIFY(installZip(QStringLiteral("theme.zip"), {{QStringLiteral("plugin.json"), manifest},
@@ -480,6 +483,7 @@ private slots:
         QCoreApplication::setApplicationName(QStringLiteral("LangPlayerTestUi"));
         QStandardPaths::setTestModeEnabled(true);
         std::setlocale(LC_NUMERIC, "C");
+        ProService::instance()->setActiveForTesting(true);
         QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
         QQuickStyle::setStyle(QStringLiteral("Material"));
 
@@ -1741,17 +1745,181 @@ private slots:
                     .isEmpty());
         const QVariantList episodes = AddonHosts::validatedEpisodes(
             QJsonArray{QJsonObject{{QStringLiteral("title"), QStringLiteral("Good")},
-                                   {QStringLiteral("audioUrl"), QStringLiteral("https://example.com/a.mp3")}},
+                                   {QStringLiteral("audioUrl"), QStringLiteral("https://example.com/a.mp3")},
+                                   {QStringLiteral("subtitleUrl"), QStringLiteral("https://example.com/a.vtt")},
+                                   {QStringLiteral("duration"), 3723}},
                        QJsonObject{{QStringLiteral("title"), QStringLiteral("Bad")},
                                    {QStringLiteral("audioUrl"), QStringLiteral("file:///etc/passwd")}},
                        QJsonObject{{QStringLiteral("title"), QString()},
                                    {QStringLiteral("audioUrl"), QStringLiteral("https://example.com/b.mp3")}}});
         QCOMPARE(episodes.size(), 1);
         QCOMPARE(episodes.first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Good"));
+        // Duration arrives as a JSON number (seconds); it must not be
+        // dropped by reading it as a string.
+        QCOMPARE(episodes.first().toMap().value(QStringLiteral("duration")).toInt(), 3723);
+        QCOMPARE(episodes.first().toMap().value(QStringLiteral("subtitleUrl")).toString(),
+                 QStringLiteral("https://example.com/a.vtt"));
+        // Built-in podcast list validation: capped, de-duplicated,
+        // nameless entries dropped.
+        const QVariantList feeds = AddonHosts::validatedPodcastFeeds(
+            QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("send7")},
+                                   {QStringLiteral("name"), QStringLiteral("Simple English News Daily")},
+                                   {QStringLiteral("category"), QStringLiteral("Learn English")}},
+                       QJsonObject{{QStringLiteral("id"), QStringLiteral("send7")},
+                                   {QStringLiteral("name"), QStringLiteral("Duplicate")}},
+                       QJsonObject{{QStringLiteral("id"), QStringLiteral("noname")},
+                                   {QStringLiteral("name"), QString()}}});
+        QCOMPARE(feeds.size(), 1);
+        QCOMPARE(feeds.first().toMap().value(QStringLiteral("id")).toString(), QStringLiteral("send7"));
         // New types are installed-only: none installed in this profile.
         QVERIFY(!Plugins::instance()->dictionaryAvailable());
         QVERIFY(!Plugins::instance()->tutorAvailable());
         QVERIFY(!Plugins::instance()->podcastAvailable());
+    }
+
+    // Pro page subscription/account actions: cancel, keep Pro,
+    // manage billing, download my data, delete account. States are
+    // the server's plain summary via the test seam; screenshots are
+    // saved when LANGPLAYER_PRO_SCREENSHOT_DIR is set.
+    void proSubscriptionAndAccountUi()
+    {
+        ProService *pro = ProService::instance();
+        const QString shotDir = qEnvironmentVariable("LANGPLAYER_PRO_SCREENSHOT_DIR");
+        auto shot = [this, shotDir](const QString &name) {
+            QTest::qWait(150);
+            const QImage image = m_window->grabWindow();
+            QVERIFY(!image.isNull());
+            if (!shotDir.isEmpty()) {
+                QVERIFY(QDir().mkpath(shotDir));
+                QVERIFY(image.save(QDir(shotDir).filePath(name)));
+            }
+        };
+        auto item = [this](const QString &name) { return m_window->findChild<QQuickItem *>(name); };
+        auto scrollTo = [](QQuickItem *target) {
+            QQuickItem *flick = target;
+            while (flick && !flick->property("contentY").isValid())
+                flick = flick->parentItem();
+            // The ScrollView's Flickable is the ancestor carrying
+            // contentY/contentHeight; its contentItem holds the page.
+            while (flick && flick->property("contentHeight").toReal() <= 0)
+                flick = flick->parentItem();
+            QVERIFY(flick);
+            auto *content = flick->property("contentItem").value<QQuickItem *>();
+            QVERIFY(content);
+            const qreal y = target->mapToItem(content, QPointF(0, 0)).y();
+            const qreal maxY = qMax<qreal>(0, flick->property("contentHeight").toReal() - flick->height());
+            flick->setProperty("contentY", qBound<qreal>(0, y - 16, maxY));
+            QTest::qWait(100);
+        };
+        auto click = [](QQuickItem *target) {
+            QVERIFY(target);
+            QVERIFY(target->isVisible());
+            QVERIFY(target->property("enabled").toBool());
+            // Emit clicked directly: a synthetic mouse click at
+            // mapped coordinates flakes when the page layout shifts
+            // under it in the full suite.
+            QVERIFY(QMetaObject::invokeMethod(target, "clicked"));
+            QTest::qWait(100);
+        };
+
+        const QString periodEnd = QDateTime::currentDateTimeUtc().addDays(180).toString(Qt::ISODate);
+        QJsonObject activeSub{{QStringLiteral("has_subscription"), true},
+                              {QStringLiteral("status"), QStringLiteral("active")},
+                              {QStringLiteral("plan"), QStringLiteral("monthly")},
+                              {QStringLiteral("current_period_end"), periodEnd},
+                              {QStringLiteral("cancel_at_period_end"), false},
+                              {QStringLiteral("can_cancel"), true},
+                              {QStringLiteral("can_resume"), false},
+                              {QStringLiteral("manageable"), true},
+                              {QStringLiteral("note"),
+                               QStringLiteral("Subscription renews automatically. Cancel any time; "
+                                              "Pro stays on until the end of the paid period.")}};
+        QJsonObject cancelledSub = activeSub;
+        cancelledSub[QStringLiteral("cancel_at_period_end")] = true;
+        cancelledSub[QStringLiteral("scheduled_cancel_at")] = periodEnd;
+        cancelledSub[QStringLiteral("can_cancel")] = false;
+        cancelledSub[QStringLiteral("can_resume")] = true;
+        cancelledSub[QStringLiteral("note")] =
+            QStringLiteral("Cancelled: Pro stays on until the end of the paid period, then stops. "
+                           "You will not be charged again.");
+
+        pro->setActiveForTesting(true);
+        pro->setSubscriptionForTesting(activeSub);
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("pro"))));
+        QObject *dialog = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QQuickItem *card = item(QStringLiteral("proSubscriptionCard"));
+        QVERIFY(card);
+        QTRY_VERIFY(card->isVisible());
+        QQuickItem *cancelButton = item(QStringLiteral("proCancelButton"));
+        QQuickItem *manageButton = item(QStringLiteral("proManageButton"));
+        QQuickItem *resumeButton = item(QStringLiteral("proResumeButton"));
+        QVERIFY(cancelButton && manageButton && resumeButton);
+        QVERIFY(cancelButton->isVisible() && cancelButton->property("enabled").toBool());
+        QVERIFY(manageButton->isVisible() && manageButton->property("enabled").toBool());
+        QVERIFY(!resumeButton->isVisible());
+        scrollTo(card);
+        shot(QStringLiteral("01-pro-subscription.png"));
+
+        // Cancel asks first, in plain words; Keep Pro closes it.
+        click(cancelButton);
+        QObject *cancelDialog = m_window->findChild<QObject *>(QStringLiteral("proCancelDialog"));
+        QVERIFY(cancelDialog);
+        QTRY_VERIFY(cancelDialog->property("visible").toBool());
+        shot(QStringLiteral("02-pro-cancel-dialog.png"));
+        click(item(QStringLiteral("proCancelKeepButton")));
+        QTRY_VERIFY(!cancelDialog->property("visible").toBool());
+        QVERIFY(pro->canCancelSubscription()); // nothing was sent
+
+        // Cancelled state: Keep Pro instead of Cancel.
+        pro->setSubscriptionForTesting(cancelledSub);
+        QTRY_VERIFY(resumeButton->isVisible());
+        QVERIFY(!cancelButton->isVisible());
+        QVERIFY(manageButton->isVisible());
+        scrollTo(card);
+        shot(QStringLiteral("03-pro-cancelled.png"));
+
+        // Account card: download + delete, delete needs the email.
+        QQuickItem *accountCard = item(QStringLiteral("proAccountCard"));
+        QVERIFY(accountCard);
+        QTRY_VERIFY(accountCard->isVisible());
+        QQuickItem *exportButton = item(QStringLiteral("proExportButton"));
+        QQuickItem *deleteButton = item(QStringLiteral("proDeleteButton"));
+        QVERIFY(exportButton && deleteButton);
+        QVERIFY(exportButton->isVisible() && exportButton->property("enabled").toBool());
+        QVERIFY(m_window->findChild<QObject *>(QStringLiteral("proExportDialog")));
+        scrollTo(accountCard);
+        shot(QStringLiteral("04-pro-account.png"));
+        click(deleteButton);
+        QObject *deleteDialog = m_window->findChild<QObject *>(QStringLiteral("proDeleteDialog"));
+        QVERIFY(deleteDialog);
+        QTRY_VERIFY(deleteDialog->property("visible").toBool());
+        QQuickItem *emailField = item(QStringLiteral("proDeleteEmailField"));
+        QQuickItem *deleteConfirm = item(QStringLiteral("proDeleteConfirmButton"));
+        QVERIFY(emailField && deleteConfirm);
+        QVERIFY(!deleteConfirm->property("enabled").toBool());
+        QVERIFY(emailField->setProperty("text", QStringLiteral("test@example.com")));
+        QTRY_VERIFY(deleteConfirm->property("enabled").toBool());
+        shot(QStringLiteral("05-pro-delete-dialog.png"));
+        // A renewing subscription blocks delete in the dialog too.
+        pro->setSubscriptionForTesting(activeSub);
+        QTRY_VERIFY(!deleteConfirm->property("enabled").toBool());
+        click(item(QStringLiteral("proDeleteKeepButton")));
+        QTRY_VERIFY(!deleteDialog->property("visible").toBool());
+        QVERIFY(pro->signedIn());
+
+        // Free account: no subscription card, account actions stay.
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        QTRY_VERIFY(!card->isVisible());
+        QTRY_VERIFY(accountCard->isVisible());
+        QTest::qWait(250); // prices/code cards resize the page first
+        scrollTo(accountCard);
+        shot(QStringLiteral("06-pro-free-account.png"));
+
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        pro->setActiveForTesting(true);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
     void cleanupTestCase()

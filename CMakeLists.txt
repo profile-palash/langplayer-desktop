@@ -36,6 +36,7 @@ set(langplayer_qml
   qml/PlainComboBox.qml
   qml/TopBar.qml
   qml/HomeView.qml
+  qml/OnboardingView.qml
   qml/PlayerView.qml
   qml/VideoStage.qml
   qml/ControlBar.qml

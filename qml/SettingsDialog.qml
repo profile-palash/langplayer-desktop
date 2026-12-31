@@ -20,6 +20,14 @@ Dialog {
         confirmRestore.open()
     }
 
+    // Pro page account actions (dialogs at the end of this file).
+    function openProCancel() { proCancelDialog.open() }
+    function openProExport() { proExportDialog.open() }
+    function openProDelete() {
+        proDeleteEmailField.text = ""
+        proDeleteDialog.open()
+    }
+
     property string pendingSection: ""
     property int currentTab: 0
     function openPage(pageId) {
@@ -27,7 +35,7 @@ Dialog {
         // its install path is the Add-ons tab (#133).
         const shown = pages.some(page => page.id === pageId)
         pendingSection = shown ? pageId : ""
-        currentTab = pageId === "plugins" || !shown ? 1 : 0
+        currentTab = pageId === "pro" ? 2 : (pageId === "plugins" || !shown ? 1 : 0)
         open()
         if (currentTab === 0)
             scrollToSection(pageId)
@@ -44,7 +52,7 @@ Dialog {
     // downloaded language voices (#161) and the subtitle downloads-left
     // counter/Test connection (#165) are managed there. OpenSubtitles
     // asks for no key, so it has no settings field to show.
-    readonly property var installedSettingPlugins: Plugins.plugins.filter(pl =>
+    readonly property var installedSettingPlugins: !Pro.active ? [] : Plugins.plugins.filter(pl =>
         pl.enabled && ((pl.settings || []).length > 0 || pl.type === "voice"
                        || pl.type === "subtitle-search"))
     function pageMatches(page) {
@@ -137,7 +145,8 @@ Dialog {
                     spacing: 4
                     Repeater {
                         model: [{ name: qsTr("All settings"), tab: 0 },
-                                { name: qsTr("Add-ons"), tab: 1 }]
+                                { name: qsTr("Add-ons"), tab: 1 },
+                                { name: qsTr("Pro"), tab: 2 }]
                         delegate: AbstractButton {
                             id: settingsTab
                             required property var modelData
@@ -308,7 +317,18 @@ Dialog {
                     Info { help: qsTr("Extra features, one tap to install.") }
                     Item { Layout.fillWidth: true }
                 }
-                PluginsPage { Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.bottomMargin: 20 }
+                PluginsPage { host: dialog; Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.bottomMargin: 20 }
+            }
+        }
+        ScrollView {
+            id: proScroll
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ColumnLayout {
+                width: proScroll.availableWidth
+                spacing: 14
+                ProPage { host: dialog; Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.topMargin: 8; Layout.bottomMargin: 20 }
             }
         }
         }
@@ -328,6 +348,7 @@ Dialog {
                 implicitHeight: 22
             }
             Label {
+                objectName: "settingsAddonStatus"
                 Layout.fillWidth: true
                 visible: Plugins.status.length > 0 || DictionaryPacks.status.length > 0
                 text: Plugins.status.length > 0 ? Plugins.status : DictionaryPacks.status
@@ -355,7 +376,7 @@ Dialog {
     Component { id: subtitlesComp; SubtitlesPage { host: dialog } }
     Component { id: playbackComp; PlaybackPage { host: dialog } }
     Component { id: backupComp; BackupPage { host: dialog } }
-    Component { id: pluginsComp; PluginsPage {} }
+    Component { id: pluginsComp; PluginsPage { host: dialog } }
     Component { id: installedComp; InstalledPluginsPage { host: dialog } }
     Component { id: aboutComp; AboutPage {} }
 
@@ -480,7 +501,7 @@ Dialog {
         id: appearancePage
         // Installed-only theme picker (#150): no theme add-on installed
         // and switched on means no picker, just Light/Dark/System.
-        readonly property var themeAddons: Plugins.plugins.filter(pl => pl.type === "theme" && pl.enabled)
+        readonly property var themeAddons: !Pro.active ? [] : Plugins.plugins.filter(pl => pl.type === "theme" && pl.enabled)
         readonly property var activeAddon: themeAddons.find(pl => pl.id === Settings.activeThemeId) || null
         Label { text: qsTr("Light or dark"); color: Theme.muted }
         PlainComboBox {
@@ -647,7 +668,7 @@ Dialog {
 
         SectionTitle { text: qsTr("Offline dictionary packs") }
         Hint { text: qsTr("Dictionary packs are separate downloads with word meanings for one language. They contain data only — no code — and are not part of the app download. When a pack is installed, word lookups use it first. Unless offline dictionary only is on, an online dictionary add-on is asked if the word is not in the pack.") }
-        Button { text: qsTr("Install dictionary pack from file…"); focusPolicy: Qt.NoFocus; enabled: !DictionaryPacks.busy; onClicked: dictPackDialog.open() }
+        Hint { visible: !Pro.active; text: qsTr("Dictionary packs are part of Pro. Installed packs are paused until Pro is active; your saved words keep their meanings.") }
         Label { Layout.fillWidth: true; visible: DictionaryPacks.packs.length === 0; wrapMode: Text.Wrap; color: Theme.muted; text: Settings.offlineDictionary ? qsTr("No dictionary packs installed yet, so offline lookups will find nothing. Install a pack below or in Add-ons.") : Plugins.dictionaryAvailable ? qsTr("No dictionary packs installed yet. Online meanings come from the dictionary add-on.") : qsTr("No dictionary packs installed yet. Install an online dictionary add-on in Add-ons for online meanings.") }
         Repeater {
             model: DictionaryPacks.packs
@@ -659,14 +680,13 @@ Dialog {
                         Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12; text: packRow.modelData.language + (packRow.modelData.definitionLanguage ? " → " + packRow.modelData.definitionLanguage : "") + " · " + packRow.modelData.entryCount + qsTr(" words · ") + packRow.modelData.license }
                         Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12; text: packRow.modelData.attribution }
                     }
-                    Switch { checked: packRow.modelData.enabled; focusPolicy: Qt.NoFocus; onToggled: DictionaryPacks.setEnabled(packRow.modelData.id, checked) }
-                    Button { text: qsTr("Update"); flat: true; focusPolicy: Qt.NoFocus; visible: packRow.modelData.canUpdate; enabled: !DictionaryPacks.busy; onClicked: DictionaryPacks.checkUpdate(packRow.modelData.id) }
+                    Switch { checked: packRow.modelData.enabled; enabled: Pro.active; focusPolicy: Qt.NoFocus; onToggled: DictionaryPacks.setEnabled(packRow.modelData.id, checked) }
+                    Button { text: qsTr("Update"); flat: true; focusPolicy: Qt.NoFocus; visible: packRow.modelData.canUpdate && Pro.active; enabled: !DictionaryPacks.busy; onClicked: DictionaryPacks.checkUpdate(packRow.modelData.id) }
                     Button { text: qsTr("Remove"); flat: true; focusPolicy: Qt.NoFocus; enabled: !DictionaryPacks.busy; onClicked: DictionaryPacks.removePack(packRow.modelData.id) }
                 }
             }
         }
         Label { Layout.fillWidth: true; visible: DictionaryPacks.status.length > 0; wrapMode: Text.Wrap; color: Theme.muted; text: DictionaryPacks.status }
-        FileDialog { id: dictPackDialog; title: qsTr("Install a dictionary pack"); nameFilters: [qsTr("Dictionary packs (*.lpdpack *.zip)"), qsTr("All files (*)")]; onAccepted: DictionaryPacks.installFromFile(selectedFile) }
 
         SectionTitle { text: qsTr("Pronunciation") }
         // Who speaks a word (#161): the computer voice is always a
@@ -1431,9 +1451,766 @@ Dialog {
         }
     }
 
+    component ProPillButton: Button {
+        id: pill
+        property bool strong: false
+        implicitHeight: 40
+        leftPadding: 20
+        rightPadding: 20
+        font.pixelSize: 14
+        font.bold: true
+        focusPolicy: Qt.NoFocus
+        background: Rectangle {
+            radius: 20
+            color: pill.strong && pill.enabled ? Theme.accent
+                   : pill.hovered && pill.enabled ? Theme.glassStrong : Theme.glass
+            opacity: pill.down ? 0.8 : 1
+        }
+        contentItem: Label {
+            text: pill.text
+            font: pill.font
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            color: !pill.enabled ? Theme.muted
+                   : pill.strong ? Theme.bg : Theme.text
+        }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+    }
+
+    component ProStat: ColumnLayout {
+        property string label: ""
+        property string value: ""
+        Layout.fillWidth: true
+        spacing: 2
+        Label {
+            Layout.fillWidth: true
+            text: parent.label
+            color: Theme.muted
+            font.pixelSize: 11
+            font.bold: true
+            font.capitalization: Font.AllUppercase
+        }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: parent.value
+            color: Theme.text
+            font.pixelSize: 15
+            font.bold: true
+        }
+    }
+
+    component ProBenefit: RowLayout {
+        property string text: ""
+        Layout.fillWidth: true
+        spacing: 8
+        Icon { name: "check"; size: 17; color: Theme.text }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: parent.text
+            color: Theme.text
+            font.pixelSize: 13
+        }
+    }
+
+
+    // The one Pro page, beside Add-ons. Nothing about Pro lives in
+    // general Settings. It is drawn as a membership card the user
+    // owns: their name, what is theirs, until when, and their
+    // computers — not a settings form. States: signed out, signed
+    // in without Pro (Free), Pro active, Pro expired, and the
+    // 3-computer limit. Clean liquid glass, monochrome, plain words.
+    component ProPage: PageColumn {
+        id: proPage
+        objectName: "proPage"
+        property var host
+        spacing: 16
+
+        readonly property string displayName: Pro.name.length > 0 ? Pro.name
+            : Pro.email.length > 0 ? Pro.email.split("@")[0] : ""
+        readonly property string initial: displayName.length > 0
+            ? displayName.charAt(0).toUpperCase() : "L"
+
+        // ---- Membership card -------------------------------------
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: heroCol.implicitHeight + 44
+            radius: 22
+            clip: true
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Theme.panel2 }
+                GradientStop { position: 0.55; color: Theme.raised }
+                GradientStop { position: 1; color: Theme.panel }
+            }
+            // Soft glass light, top right. Decoration only.
+            Rectangle {
+                width: 340; height: 340; radius: 170
+                x: parent.width - 150; y: -210
+                color: Theme.glassHighlight
+            }
+            Rectangle {
+                width: 220; height: 220; radius: 110
+                x: parent.width - 60; y: -120
+                color: Theme.glass
+            }
+            ColumnLayout {
+                id: heroCol
+                anchors.fill: parent
+                anchors.margins: 22
+                spacing: 14
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Rectangle {
+                        implicitWidth: 46; implicitHeight: 46; radius: 23
+                        color: Theme.accent
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "spark"; size: 24; color: Theme.bg
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Label {
+                            text: qsTr("LangPlayer Pro")
+                            color: Theme.text
+                            font.pixelSize: 13
+                            font.bold: true
+                            font.capitalization: Font.AllUppercase
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: Theme.text
+                            font.pixelSize: 26
+                            font.bold: true
+                            text: Pro.active ? qsTr("Your Pro is ready")
+                                  : Pro.deviceLimitReached ? qsTr("Remove an old computer")
+                                  : Pro.expired ? qsTr("Your Pro has ended")
+                                  : Pro.signedIn ? qsTr("Make LangPlayer yours")
+                                  : qsTr("Your LangPlayer, unlocked")
+                        }
+                    }
+                    Rectangle {
+                        implicitWidth: statusLabel.implicitWidth + 24
+                        implicitHeight: 30
+                        radius: 15
+                        color: (Pro.active || Pro.deviceLimitReached) ? Theme.accent : Theme.glassStrong
+                        Label {
+                            id: statusLabel
+                            anchors.centerIn: parent
+                            text: (Pro.active || Pro.deviceLimitReached) ? qsTr("YOUR PRO")
+                                  : Pro.expired ? qsTr("ENDED")
+                                  : Pro.signedIn ? qsTr("FREE ACCOUNT")
+                                  : qsTr("PRO")
+                            color: (Pro.active || Pro.deviceLimitReached) ? Theme.bg : Theme.text
+                            font.pixelSize: 11
+                            font.bold: true
+                        }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.muted
+                    font.pixelSize: 14
+                    text: Pro.active
+                          ? qsTr("Every add-on is yours on this computer. Thank you for supporting LangPlayer.")
+                          : Pro.deviceLimitReached
+                          ? qsTr("Your Pro is used on %1 computers. Remove one old computer below, then Pro starts here.").arg(Pro.devicesMax)
+                          : Pro.expired
+                          ? qsTr("Add-ons are paused. Your saved words and history are safe, and the free player still works.")
+                          : qsTr("Every add-on in one place: video sources, subtitles, translation, dictionary, AI help, voices, games, themes and backup.")
+                }
+                // Who it belongs to.
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: Pro.signedIn || Pro.active
+                    Rectangle {
+                        implicitWidth: 44; implicitHeight: 44; radius: 22
+                        color: Theme.glassStrong
+                        Label {
+                            anchors.centerIn: parent
+                            text: proPage.initial
+                            color: Theme.text
+                            font.pixelSize: 19
+                            font.bold: true
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Label {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            text: proPage.displayName
+                            color: Theme.text
+                            font.pixelSize: 16
+                            font.bold: true
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            text: Pro.email
+                            color: Theme.muted
+                            font.pixelSize: 13
+                        }
+                    }
+                    ProPillButton {
+                        text: qsTr("Refresh")
+                        enabled: !Pro.busy && Pro.signedIn
+                        onClicked: Pro.refresh()
+                    }
+                    ProPillButton {
+                        text: qsTr("Sign out")
+                        onClicked: Pro.signOut()
+                    }
+                }
+                // Signed out: Google first.
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    visible: !Pro.signedIn && !Pro.active
+                    ProPillButton {
+                        strong: true
+                        text: qsTr("Continue with Google")
+                        enabled: !Pro.busy
+                        onClicked: Pro.signInWithGoogle()
+                    }
+                    ProPillButton {
+                        visible: Pro.busy
+                        text: qsTr("Cancel sign-in")
+                        onClicked: Pro.cancelSignIn()
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Theme.muted
+                        font.pixelSize: 13
+                        text: qsTr("We save your name and email address only.")
+                    }
+                }
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.glassStrong }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 18
+                    ProStat {
+                        label: Pro.active ? qsTr("Pro until") : qsTr("Every add-on")
+                        value: Pro.active ? Pro.expiresText : qsTr("Included")
+                    }
+                    ProStat {
+                        label: qsTr("Works offline")
+                        value: Pro.active ? qsTr("Until %1").arg(Pro.offlineUntilText)
+                                          : qsTr("Up to 30 days")
+                    }
+                    // Computers are Pro-only: Free accounts have no
+                    // limit and no list, so Free shows no count here.
+                    ProStat {
+                        label: (Pro.active || Pro.deviceLimitReached)
+                               ? qsTr("Your computers") : qsTr("Free player")
+                        value: (Pro.active || Pro.deviceLimitReached)
+                               ? qsTr("%1 of %2").arg(Math.max(Pro.devices.length, Pro.active ? 1 : 0)).arg(Pro.devicesMax)
+                               : qsTr("Always free")
+                    }
+                }
+            }
+        }
+
+        // ---- What is included ------------------------------------
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: includedCol.implicitHeight + 36
+            radius: 18
+            color: Theme.glass
+            visible: !Pro.deviceLimitReached
+            ColumnLayout {
+                id: includedCol
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 12
+                Label {
+                    text: Pro.active ? qsTr("Included in your Pro")
+                                     : qsTr("What Pro adds")
+                    color: Theme.text
+                    font.pixelSize: 16
+                    font.bold: true
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 4
+                    columnSpacing: 14
+                    rowSpacing: 10
+                    ProBenefit { text: qsTr("Video sources") }
+                    ProBenefit { text: qsTr("Subtitle search") }
+                    ProBenefit { text: qsTr("Make subtitles") }
+                    ProBenefit { text: qsTr("Translation") }
+                    ProBenefit { text: qsTr("Dictionary") }
+                    ProBenefit { text: qsTr("AI word help") }
+                    ProBenefit { text: qsTr("Voices") }
+                    ProBenefit { text: qsTr("Games, themes, backup") }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.muted
+                    font.pixelSize: 13
+                    text: qsTr("Watching videos, subtitles you add yourself, saved words, history and Practice word lists stay free.")
+                }
+            }
+        }
+
+        // ---- Your computers --------------------------------------
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: devicesCol.implicitHeight + 36
+            radius: 18
+            color: Theme.glass
+            // Device management is Pro-only (active, or the 4th
+            // computer waiting to remove an old one). Free and
+            // expired accounts never see a computer list.
+            visible: (Pro.active || Pro.deviceLimitReached) && Pro.devices.length > 0
+            ColumnLayout {
+                id: devicesCol
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 12
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Your computers")
+                        color: Theme.text
+                        font.pixelSize: 16
+                        font.bold: true
+                    }
+                    Label {
+                        text: qsTr("%1 of %2 used").arg(Pro.devices.length).arg(Pro.devicesMax)
+                        color: Theme.muted
+                        font.pixelSize: 13
+                    }
+                }
+                Repeater {
+                    model: Pro.devices
+                    delegate: Rectangle {
+                        id: deviceCard
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: 58
+                        radius: 14
+                        color: deviceCard.modelData.current ? Theme.glassStrong : Theme.glass
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 10
+                            spacing: 12
+                            Icon { name: "layout"; size: 22; color: Theme.text }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Label {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    color: Theme.text
+                                    font.bold: true
+                                    font.pixelSize: 14
+                                    text: deviceCard.modelData.name || qsTr("Computer")
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    color: Theme.muted
+                                    font.pixelSize: 12
+                                    text: deviceCard.modelData.platform || ""
+                                }
+                            }
+                            Rectangle {
+                                visible: !!deviceCard.modelData.current
+                                implicitWidth: thisLabel.implicitWidth + 20
+                                implicitHeight: 26
+                                radius: 13
+                                color: Theme.accent
+                                Label {
+                                    id: thisLabel
+                                    anchors.centerIn: parent
+                                    text: qsTr("THIS COMPUTER")
+                                    color: Theme.bg
+                                    font.pixelSize: 10
+                                    font.bold: true
+                                }
+                            }
+                            ProPillButton {
+                                text: qsTr("Remove")
+                                visible: !deviceCard.modelData.current
+                                enabled: !Pro.busy && Pro.signedIn
+                                onClicked: Pro.removeDevice(deviceCard.modelData.id)
+                            }
+                        }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.muted
+                    font.pixelSize: 13
+                    text: Pro.deviceLimitReached
+                          ? qsTr("Tap Remove on an old computer. Pro then starts on this computer.")
+                          : qsTr("Remove a computer you no longer use to make room for another one.")
+                }
+            }
+        }
+
+        // ---- Your subscription -----------------------------------
+        // Plain state from the server: renews, cancelled (Pro until
+        // the paid period ends), payment problem, paused, or Pro
+        // from a code with nothing to cancel. Hidden until the
+        // server has told us, and for the pending 4th computer
+        // (remove an old computer first).
+        Rectangle {
+            objectName: "proSubscriptionCard"
+            Layout.fillWidth: true
+            implicitHeight: subscriptionCol.implicitHeight + 36
+            radius: 18
+            color: Theme.glass
+            visible: Pro.signedIn && !Pro.deviceLimitReached && Pro.subscriptionKnown
+                     && (Pro.hasSubscription || Pro.active)
+            ColumnLayout {
+                id: subscriptionCol
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 10
+                Label {
+                    text: qsTr("Your subscription")
+                    color: Theme.text
+                    font.pixelSize: 16
+                    font.bold: true
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.text
+                    font.pixelSize: 15
+                    font.bold: true
+                    text: !Pro.hasSubscription ? qsTr("No subscription")
+                          : Pro.subscriptionPlan === "monthly" ? qsTr("Monthly — $3 a month")
+                          : Pro.subscriptionPlan === "yearly" ? qsTr("Yearly — $24 a year")
+                          : qsTr("Pro subscription")
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.muted
+                    font.pixelSize: 13
+                    text: Pro.subscriptionNote.length > 0 ? Pro.subscriptionNote
+                          : Pro.cancelAtPeriodEnd && Pro.subscriptionPeriodEndText.length > 0
+                            ? qsTr("Cancelled. Pro stays on until %1, then stops. You will not be charged again.").arg(Pro.subscriptionPeriodEndText)
+                          : Pro.hasSubscription && Pro.subscriptionPeriodEndText.length > 0
+                            ? qsTr("Renews on %1. Cancel any time; Pro stays on until the end of the paid period.").arg(Pro.subscriptionPeriodEndText)
+                          : qsTr("Nothing will renew or charge you.")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    visible: Pro.canResumeSubscription || Pro.canManageBilling || Pro.canCancelSubscription
+                    ProPillButton {
+                        objectName: "proResumeButton"
+                        strong: true
+                        text: qsTr("Keep Pro")
+                        visible: Pro.canResumeSubscription
+                        enabled: !Pro.busy
+                        onClicked: Pro.resumeSubscription()
+                    }
+                    ProPillButton {
+                        objectName: "proManageButton"
+                        text: qsTr("Manage billing")
+                        visible: Pro.canManageBilling
+                        enabled: !Pro.busy
+                        onClicked: Pro.manageBilling()
+                    }
+                    ProPillButton {
+                        objectName: "proCancelButton"
+                        text: qsTr("Cancel Pro")
+                        visible: Pro.canCancelSubscription
+                        enabled: !Pro.busy
+                        onClicked: proPage.host.openProCancel()
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    visible: Pro.canManageBilling
+                    color: Theme.muted
+                    font.pixelSize: 12
+                    text: qsTr("Manage billing opens Paddle in your browser for your payment method and invoices.")
+                }
+            }
+        }
+
+        // ---- Prices ----------------------------------------------
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 14
+            visible: !Pro.active && !Pro.deviceLimitReached
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: monthlyCol.implicitHeight + 40
+                radius: 18
+                color: Theme.glass
+                ColumnLayout {
+                    id: monthlyCol
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    spacing: 8
+                    Label {
+                        text: qsTr("MONTHLY")
+                        color: Theme.muted
+                        font.pixelSize: 11
+                        font.bold: true
+                    }
+                    RowLayout {
+                        spacing: 6
+                        Label {
+                            text: qsTr("$3")
+                            color: Theme.text
+                            font.pixelSize: 34
+                            font.bold: true
+                        }
+                        Label {
+                            text: qsTr("a month")
+                            color: Theme.muted
+                            font.pixelSize: 14
+                            Layout.alignment: Qt.AlignBottom
+                            Layout.bottomMargin: 6
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Theme.muted
+                        font.pixelSize: 13
+                        text: qsTr("Every add-on, on up to %1 computers. Cancel any time.").arg(Pro.devicesMax)
+                    }
+                    ProPillButton {
+                        Layout.fillWidth: true
+                        text: Pro.expired ? qsTr("Renew monthly") : qsTr("Choose monthly")
+                        enabled: !Pro.busy
+                        onClicked: Pro.signedIn ? Pro.checkout("monthly") : Pro.signInWithGoogle()
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: yearlyCol.implicitHeight + 40
+                radius: 18
+                color: Theme.glassStrong
+                ColumnLayout {
+                    id: yearlyCol
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    spacing: 8
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label {
+                            text: qsTr("YEARLY")
+                            color: Theme.muted
+                            font.pixelSize: 11
+                            font.bold: true
+                        }
+                        Item { Layout.fillWidth: true }
+                        Rectangle {
+                            implicitWidth: bestLabel.implicitWidth + 18
+                            implicitHeight: 24
+                            radius: 12
+                            color: Theme.accent
+                            Label {
+                                id: bestLabel
+                                anchors.centerIn: parent
+                                text: qsTr("BEST VALUE")
+                                color: Theme.bg
+                                font.pixelSize: 10
+                                font.bold: true
+                            }
+                        }
+                    }
+                    RowLayout {
+                        spacing: 6
+                        Label {
+                            text: qsTr("$24")
+                            color: Theme.text
+                            font.pixelSize: 34
+                            font.bold: true
+                        }
+                        Label {
+                            text: qsTr("a year")
+                            color: Theme.muted
+                            font.pixelSize: 14
+                            Layout.alignment: Qt.AlignBottom
+                            Layout.bottomMargin: 6
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Theme.muted
+                        font.pixelSize: 13
+                        text: qsTr("Every add-on, on up to %1 computers. Two months free.").arg(Pro.devicesMax)
+                    }
+                    ProPillButton {
+                        Layout.fillWidth: true
+                        strong: true
+                        text: Pro.expired ? qsTr("Renew yearly") : qsTr("Choose yearly")
+                        enabled: !Pro.busy
+                        onClicked: Pro.signedIn ? Pro.checkout("yearly") : Pro.signInWithGoogle()
+                    }
+                }
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            visible: !Pro.active && !Pro.deviceLimitReached
+            color: Theme.muted
+            font.pixelSize: 13
+            text: qsTr("Payment is handled by Paddle in your browser. After paying, come back here and tap Refresh.")
+        }
+
+        // ---- Code -------------------------------------------------
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: codeCol.implicitHeight + 36
+            radius: 18
+            color: Theme.glass
+            visible: !Pro.active && !Pro.deviceLimitReached
+            ColumnLayout {
+                id: codeCol
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 10
+                Label {
+                    text: qsTr("Have a code?")
+                    color: Theme.text
+                    font.pixelSize: 16
+                    font.bold: true
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.muted
+                    font.pixelSize: 13
+                    text: Pro.signedIn
+                          ? qsTr("Enter your code. It works once, gives 6 months of Pro, and must match %1.").arg(Pro.email)
+                          : qsTr("Sign in with Google first. A code works once, gives 6 months of Pro, and must match your Google email.")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    TextField {
+                        id: codeField
+                        Layout.fillWidth: true
+                        implicitHeight: 44
+                        leftPadding: 16
+                        placeholderText: qsTr("Enter code")
+                        placeholderTextColor: Theme.muted
+                        color: Theme.text
+                        enabled: Pro.signedIn && !Pro.busy
+                        background: Rectangle {
+                            radius: 22
+                            color: codeField.activeFocus ? Theme.glassStrong : Theme.glass
+                        }
+                    }
+                    ProPillButton {
+                        strong: true
+                        text: qsTr("Use code")
+                        enabled: Pro.signedIn && !Pro.busy && codeField.text.trim().length > 0
+                        onClicked: { Pro.redeemCode(codeField.text); codeField.text = "" }
+                    }
+                }
+            }
+        }
+
+        // ---- Your account ----------------------------------------
+        Rectangle {
+            objectName: "proAccountCard"
+            Layout.fillWidth: true
+            implicitHeight: accountCol.implicitHeight + 36
+            radius: 18
+            color: Theme.glass
+            visible: Pro.signedIn && !Pro.deviceLimitReached
+            ColumnLayout {
+                id: accountCol
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 10
+                Label {
+                    text: qsTr("Your account")
+                    color: Theme.text
+                    font.pixelSize: 16
+                    font.bold: true
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.muted
+                    font.pixelSize: 13
+                    text: qsTr("Download a copy of what we save about your account: your name, email, Pro and computers. Your saved words and history live in the app, so they are not in that file.")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    ProPillButton {
+                        objectName: "proExportButton"
+                        text: qsTr("Download my data")
+                        enabled: !Pro.busy
+                        onClicked: proPage.host.openProExport()
+                    }
+                    ProPillButton {
+                        objectName: "proDeleteButton"
+                        text: qsTr("Delete account")
+                        enabled: !Pro.busy
+                        onClicked: proPage.host.openProDelete()
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.muted
+                    font.pixelSize: 12
+                    text: qsTr("Deleting removes your account and Pro from our server. Words, history and settings in the app stay on this computer.")
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            visible: Pro.busy || Pro.status.length > 0
+            BusyIndicator {
+                visible: Pro.busy
+                running: visible
+                implicitWidth: 20
+                implicitHeight: 20
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                font.pixelSize: 13
+                text: Pro.status
+            }
+        }
+    }
+
     component PluginsPage: PageColumn {
         id: pluginsPage
         objectName: "addonsPage"
+        property var host
         property string query: ""
         property string typeFilter: ""
         // User-facing groups merge related add-on kinds under one plain
@@ -1526,7 +2303,26 @@ Dialog {
             return groupOrder.filter(g => present.includes(g))
                 .concat(present.filter(g => !groupOrder.includes(g)))
         }
-        Hint { text: qsTr("Extra features you can add. Only install add-ons you trust. Install, update, remove, and on/off live here; add-on settings are under All settings → Installed plugins.") }
+        Hint { text: Pro.active ? qsTr("Extra features you can add with Pro. Install, update, remove, and on/off live here; add-on settings are under All settings → Installed plugins.")
+                                 : qsTr("The player, subtitles you add yourself, saved words and history are free. Every add-on below is part of LangPlayer Pro.") }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: !Pro.active
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.text
+                font.bold: true
+                text: Pro.expired ? qsTr("Pro has ended, so add-ons are paused. Your saved words and history are safe.")
+                                  : qsTr("Add-ons are locked with Pro — $3/month or $24/year.")
+            }
+            Button {
+                text: Pro.expired ? qsTr("Renew Pro") : qsTr("See Pro")
+                focusPolicy: Qt.NoFocus
+                onClicked: if (pluginsPage.host) pluginsPage.host.currentTab = 2
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
@@ -1534,12 +2330,6 @@ Dialog {
                 Layout.fillWidth: true
                 placeholderText: qsTr("Search add-ons…")
                 onTextChanged: pluginsPage.query = text
-            }
-            Button {
-                text: qsTr("Install from a file…")
-                focusPolicy: Qt.NoFocus
-                enabled: !Plugins.busy
-                onClicked: pluginFileDialog.open()
             }
         }
         Flow {
@@ -1560,7 +2350,7 @@ Dialog {
             }
         }
         RowLayout { Layout.fillWidth: true
-            Hint { Layout.fillWidth: true; text: Plugins.registryLoaded ? qsTr("List from the community registry. Official = made by LangPlayer.") : qsTr("Loading add-on list…") }
+            Hint { Layout.fillWidth: true; text: Plugins.registryLoaded ? qsTr("Official LangPlayer add-ons.") : qsTr("Loading add-on list…") }
             Button { text: qsTr("Refresh"); flat: true; focusPolicy: Qt.NoFocus; onClicked: Plugins.refreshRegistry() } }
         Component.onCompleted: Plugins.refreshRegistry()
         Hint { visible: Plugins.registryLoaded && pluginsPage.groups.length === 0; text: qsTr("No add-ons match your search and type filter.") }
@@ -1591,7 +2381,7 @@ Dialog {
                 ColumnLayout { Layout.fillWidth: true; spacing: 2
                     RowLayout { spacing: 8
                         Label { text: addonRow.modelData.name; color: Theme.text; font.bold: true }
-                        Label { text: addonRow.modelData.official ? qsTr("Official") : qsTr("Community"); color: addonRow.modelData.official ? Theme.cyan : Theme.muted; font.pixelSize: 11 }
+                        Label { text: qsTr("Official"); color: Theme.cyan; font.pixelSize: 11 }
                         Label {
                             visible: addonRow.isInstalled
                             text: addonRow.plugin ? addonRow.plugin.version : (addonRow.pack ? addonRow.pack.version : "")
@@ -1609,8 +2399,14 @@ Dialog {
                     }
                 }
                 // Controls in line with the add-on they belong to.
+                Label {
+                    visible: addonRow.isInstalled && !Pro.active
+                    text: qsTr("Paused")
+                    color: Theme.muted
+                    font.pixelSize: 12
+                }
                 Switch {
-                    visible: addonRow.isInstalled
+                    visible: addonRow.isInstalled && Pro.active
                     checked: addonRow.plugin ? addonRow.plugin.enabled
                              : (addonRow.pack ? addonRow.pack.enabled : false)
                     focusPolicy: Qt.NoFocus
@@ -1619,21 +2415,34 @@ Dialog {
                         else if (addonRow.pack) DictionaryPacks.setEnabled(addonRow.pack.id, checked)
                     }
                 }
+                // One Install button for everyone, no Pro label or
+                // Pro button in the list. Without Pro the install
+                // call refuses (nothing is installed), its plain
+                // status naming Pro shows in the Settings bottom
+                // panel beside Close, and the flow continues to the
+                // Pro tab. With Pro it installs as normal.
                 Button {
+                    objectName: "addonInstallButton"
                     visible: !addonRow.isInstalled
                     text: qsTr("Install")
-                    enabled: !Plugins.busy && !DictionaryPacks.busy && addonRow.modelData.compatible !== false
+                    enabled: !Plugins.busy && !DictionaryPacks.busy
+                             && (!Pro.active || addonRow.modelData.compatible !== false)
                     focusPolicy: Qt.NoFocus
-                    onClicked: addonRow.modelData.kind === "dictionary" ? DictionaryPacks.installFromLatestUrl(addonRow.modelData.latestUrl)
-                                                                : Plugins.installFromRegistry(addonRow.modelData.key)
+                    onClicked: {
+                        if (addonRow.modelData.kind === "dictionary")
+                            DictionaryPacks.installPack(addonRow.modelData.id)
+                        else
+                            Plugins.installFromRegistry(addonRow.modelData.key)
+                        if (!Pro.active && pluginsPage.host)
+                            pluginsPage.host.currentTab = 2
+                    }
                 }
                 Button {
-                    visible: addonRow.isInstalled
+                    visible: addonRow.isInstalled && Pro.active
                     text: qsTr("Update")
                     enabled: !Plugins.busy && !DictionaryPacks.busy
                     focusPolicy: Qt.NoFocus
-                    onClicked: addonRow.pack ? (addonRow.pack.canUpdate ? DictionaryPacks.checkUpdate(addonRow.pack.id)
-                                                                         : DictionaryPacks.installFromLatestUrl(addonRow.modelData.latestUrl))
+                    onClicked: addonRow.pack ? DictionaryPacks.checkUpdate(addonRow.pack.id)
                                               : Plugins.checkUpdate(addonRow.plugin.id)
                 }
                 Button {
@@ -1647,7 +2456,7 @@ Dialog {
                 }
             } } } }
         // Plugins installed from a file that are not in the registry list.
-        SectionTitle { visible: pluginsPage.otherPlugins.length > 0; text: qsTr("Installed from a file") }
+        SectionTitle { visible: pluginsPage.otherPlugins.length > 0; text: qsTr("Installed") }
         Repeater {
             model: pluginsPage.otherPlugins
             delegate: ColumnLayout {
@@ -1667,7 +2476,14 @@ Dialog {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
+                    Label {
+                        visible: !Pro.active
+                        text: qsTr("Paused")
+                        color: Theme.muted
+                        font.pixelSize: 12
+                    }
                     Switch {
+                        visible: Pro.active
                         checked: pluginRow.modelData.enabled
                         focusPolicy: Qt.NoFocus
                         onToggled: Plugins.setEnabled(pluginRow.modelData.id, checked)
@@ -1680,7 +2496,7 @@ Dialog {
                     }
                     Button {
                         text: qsTr("Update")
-                        visible: pluginRow.modelData.canUpdate
+                        visible: false
                         enabled: !Plugins.busy
                         focusPolicy: Qt.NoFocus
                         onClicked: Plugins.checkUpdate(pluginRow.modelData.id)
@@ -1699,35 +2515,6 @@ Dialog {
                         .arg(pluginRow.modelData.permissions || qsTr("none"))
                 }
             }
-        }
-        FileDialog {
-            id: pluginFileDialog
-            title: qsTr("Install a source plugin")
-            nameFilters: [qsTr("Plugin packages (*.zip *.lpplugin)"), qsTr("All files (*)")]
-            onAccepted: confirmPluginInstall.ask(selectedFile)
-        }
-        Dialog {
-            id: confirmPluginInstall
-            property url file
-            parent: Overlay.overlay
-            anchors.centerIn: parent
-            modal: true
-            title: qsTr("Install add-on?")
-            standardButtons: Dialog.Yes | Dialog.Cancel
-            Overlay.modal: ModalDim {}
-            function ask(selected) {
-                file = selected
-                open()
-            }
-            Label {
-                width: 400
-                wrapMode: Text.Wrap
-                text: qsTr("Most add-ons are programs that run on your computer when LangPlayer uses them "
-                           + "— for example to open a link, speak a word, or translate a line. A theme add-on is "
-                           + "different: it only changes colours and font and cannot run code. Only install an "
-                           + "add-on if you trust who made it.")
-            }
-            onAccepted: Plugins.installFromFile(file)
         }
     }
 
@@ -1786,5 +2573,128 @@ Dialog {
         }
         onAccepted: BackupService.importFromFile(confirmImport.pluginId, confirmImport.file,
                                                 importSettingsHistory.checked)
+    }
+
+    Dialog {
+        id: proCancelDialog
+        objectName: "proCancelDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Cancel Pro?")
+        width: 440
+        standardButtons: Dialog.NoButton
+        Overlay.modal: ModalDim {}
+        background: Rectangle { color: Theme.bg; radius: 18; border.color: Theme.border }
+        ColumnLayout {
+            spacing: 16
+            Label {
+                Layout.preferredWidth: 380
+                wrapMode: Text.Wrap
+                color: Theme.text
+                text: Pro.subscriptionPeriodEndText.length > 0
+                      ? qsTr("Pro stays on until %1, then stops. You will not be charged again. Your saved words and history stay safe, and you can keep Pro any time before then.").arg(Pro.subscriptionPeriodEndText)
+                      : qsTr("Pro stays on until the end of the paid period, then stops. You will not be charged again. Your saved words and history stay safe, and you can keep Pro any time before then.")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Item { Layout.fillWidth: true }
+                ProPillButton {
+                    objectName: "proCancelKeepButton"
+                    strong: true
+                    text: qsTr("Keep Pro")
+                    onClicked: proCancelDialog.close()
+                }
+                ProPillButton {
+                    objectName: "proCancelConfirmButton"
+                    text: qsTr("Cancel Pro")
+                    enabled: !Pro.busy
+                    onClicked: { proCancelDialog.close(); Pro.cancelSubscription() }
+                }
+            }
+        }
+    }
+
+    FileDialog {
+        id: proExportDialog
+        objectName: "proExportDialog"
+        title: qsTr("Save your account data")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: [qsTr("Account data (*.json)")]
+        onAccepted: Pro.exportAccountData(selectedFile)
+    }
+
+    Dialog {
+        id: proDeleteDialog
+        objectName: "proDeleteDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Delete your account?")
+        width: 440
+        standardButtons: Dialog.NoButton
+        Overlay.modal: ModalDim {}
+        background: Rectangle { color: Theme.bg; radius: 18; border.color: Theme.border }
+        ColumnLayout {
+            spacing: 12
+            Label {
+                Layout.preferredWidth: 380
+                wrapMode: Text.Wrap
+                color: Theme.text
+                text: qsTr("This deletes your LangPlayer account and Pro from our server. It cannot be undone. Words, history and settings in the app stay on this computer.")
+            }
+            Label {
+                Layout.preferredWidth: 380
+                wrapMode: Text.Wrap
+                color: Theme.text
+                visible: Pro.subscriptionBlocksDelete
+                text: qsTr("First cancel your subscription above, so you are not charged again. You can delete right after cancelling; Pro stays on until the end of the paid period.")
+            }
+            Label {
+                Layout.preferredWidth: 380
+                wrapMode: Text.Wrap
+                color: Theme.text
+                text: qsTr("Type your email (%1) to confirm.").arg(Pro.email)
+            }
+            TextField {
+                id: proDeleteEmailField
+                objectName: "proDeleteEmailField"
+                Layout.fillWidth: true
+                implicitHeight: 44
+                leftPadding: 16
+                color: Theme.text
+                enabled: !Pro.busy
+                background: Rectangle {
+                    radius: 22
+                    color: proDeleteEmailField.activeFocus ? Theme.glassStrong : Theme.glass
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Item { Layout.fillWidth: true }
+                ProPillButton {
+                    objectName: "proDeleteKeepButton"
+                    strong: true
+                    text: qsTr("Keep my account")
+                    onClicked: proDeleteDialog.close()
+                }
+                ProPillButton {
+                    objectName: "proDeleteConfirmButton"
+                    text: qsTr("Delete account")
+                    enabled: !Pro.busy && !Pro.subscriptionBlocksDelete
+                             && proDeleteEmailField.text.trim().toLowerCase() === Pro.email.toLowerCase()
+                             && Pro.email.length > 0
+                    onClicked: {
+                        const email = proDeleteEmailField.text
+                        proDeleteDialog.close()
+                        proDeleteEmailField.text = ""
+                        Pro.deleteAccount(email)
+                    }
+                }
+            }
+        }
     }
 }
