@@ -1,0 +1,94 @@
+{
+  "body": {
+    "access_until": "2027-02-07T22:35:39Z",
+    "access_until_unix": 1802039739,
+    "account_plan": "pro",
+    "account_state": "paused_here",
+    "data_safety": {
+      "local_data_kept": true,
+      "note": "If Pro ends, your words, history and settings stay on your devices; only plugin use/downloads pause until you renew."
+    },
+    "device_limit": true,
+    "device_limit_applies": true,
+    "device_registered": false,
+    "device_removals": {
+      "device_removal_next_allowed_at": null,
+      "device_removals_max_30d": 3,
+      "device_removals_used_30d": 0
+    },
+    "devices": [
+      {
+        "current": false,
+        "device_id": "pc-1",
+        "first_seen": "2026-12-31T22:35:39Z",
+        "id": "pc-1",
+        "last_seen": "2026-12-31T22:35:39Z",
+        "last_seen_unix": 1798756539,
+        "name": "Fixture PC",
+        "platform": "Linux"
+      },
+      {
+        "current": false,
+        "device_id": "pc-2",
+        "first_seen": "2026-12-31T22:35:39Z",
+        "id": "pc-2",
+        "last_seen": "2026-12-31T22:35:39Z",
+        "last_seen_unix": 1798756539,
+        "name": "Fixture PC",
+        "platform": "Linux"
+      },
+      {
+        "current": false,
+        "device_id": "pc-3",
+        "first_seen": "2026-12-31T22:35:39Z",
+        "id": "pc-3",
+        "last_seen": "2026-12-31T22:35:39Z",
+        "last_seen_unix": 1798756539,
+        "name": "Fixture PC",
+        "platform": "Linux"
+      }
+    ],
+    "devices_max": 3,
+    "devices_used": 3,
+    "email": "paused@example.com",
+    "entitlement_paused": true,
+    "entitlement_token": null,
+    "error": "device_limit",
+    "licence_kid": "f6b563a6c40cdd84",
+    "licence_token": null,
+    "message": "Pro is already used on 3 computers, so Pro is paused on this computer. You are signed in and can keep using LangPlayer for free here, or remove one computer to use Pro here.",
+    "name": "paused",
+    "offline_cap_days": 30,
+    "paid_until": "2027-01-31T22:35:39Z",
+    "paid_until_unix": 1801434939,
+    "premium": true,
+    "premium_until": "2027-01-31T22:35:39Z",
+    "pro": true,
+    "pro_until": "2027-01-31T22:35:39Z",
+    "pro_until_unix": 1801434939,
+    "session_token": "eyJkZXZpY2VfaWQiOiJkZXNrdG9wLWZpeHR1cmUtcGMiLCJlbWFpbCI6InBhdXNlZEBleGFtcGxlLmNvbSIsImV4cCI6MTgwMTM0ODUzOSwianRpIjoiY2Q5OGVjMTI3MmI5Njk3MWUyZmE1Mjk3OGRkMWJlZDkiLCJzY29wZSI6ImRldmljZV9saW1pdCIsInN1YiI6NiwidHYiOjAsInR5cCI6InNlc3Npb24ifQ.660383c63f16736fa686c08bf906df2f7d5c68c429b8ee40563ac9d0a89d7c6c",
+    "signed_in": true,
+    "subscription": {
+      "can_cancel": true,
+      "can_resume": false,
+      "cancel_at_period_end": false,
+      "current_period_end": "2027-01-31T22:35:39Z",
+      "duplicate_subscriptions": 0,
+      "has_subscription": true,
+      "manageable": true,
+      "note": "Subscription renews automatically. Cancel any time; Pro stays on until the end of the paid period.",
+      "plan": "monthly",
+      "pro": true,
+      "pro_until": "2027-01-31T22:35:39Z",
+      "scheduled_cancel_at": null,
+      "status": "active"
+    },
+    "token": "eyJkZXZpY2VfaWQiOiJkZXNrdG9wLWZpeHR1cmUtcGMiLCJlbWFpbCI6InBhdXNlZEBleGFtcGxlLmNvbSIsImV4cCI6MTgwMTM0ODUzOSwianRpIjoiY2Q5OGVjMTI3MmI5Njk3MWUyZmE1Mjk3OGRkMWJlZDkiLCJzY29wZSI6ImRldmljZV9saW1pdCIsInN1YiI6NiwidHYiOjAsInR5cCI6InNlc3Npb24ifQ.660383c63f16736fa686c08bf906df2f7d5c68c429b8ee40563ac9d0a89d7c6c"
+  },
+  "http_status": 409,
+  "request": {
+    "method": "POST",
+    "path": "/api/sandbox/login"
+  },
+  "state": "paused-here"
+}

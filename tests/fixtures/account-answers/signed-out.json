@@ -1,0 +1,13 @@
+{
+  "body": {
+    "error": "sign_in_required",
+    "message": "Please sign in with Google again."
+  },
+  "http_status": 401,
+  "request": {
+    "auth": false,
+    "method": "GET",
+    "path": "/api/me"
+  },
+  "state": "signed-out"
+}

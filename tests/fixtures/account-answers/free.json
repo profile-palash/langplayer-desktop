@@ -1,0 +1,59 @@
+{
+  "body": {
+    "access_until": null,
+    "access_until_unix": null,
+    "account_plan": "free",
+    "account_state": "free",
+    "data_safety": {
+      "local_data_kept": true,
+      "note": "If Pro ends, your words, history and settings stay on your devices; only plugin use/downloads pause until you renew."
+    },
+    "device_limit": false,
+    "device_limit_applies": false,
+    "device_registered": true,
+    "device_removals": {
+      "device_removal_next_allowed_at": null,
+      "device_removals_max_30d": 3,
+      "device_removals_used_30d": 0
+    },
+    "devices": [],
+    "devices_max": 3,
+    "devices_used": 0,
+    "email": "free@example.com",
+    "entitlement_paused": false,
+    "entitlement_token": null,
+    "licence_kid": "f6b563a6c40cdd84",
+    "licence_token": null,
+    "name": "free",
+    "offline_cap_days": 30,
+    "paid_until": null,
+    "paid_until_unix": null,
+    "premium": false,
+    "premium_until": null,
+    "pro": false,
+    "pro_until": null,
+    "pro_until_unix": null,
+    "session_token": "eyJkZXZpY2VfaWQiOiJkZXNrdG9wLWZpeHR1cmUtcGMiLCJlbWFpbCI6ImZyZWVAZXhhbXBsZS5jb20iLCJleHAiOjE4MDEzNDg1MzksImp0aSI6ImZkMDY2YTA3YWMyMzlkNWEyNTVkYjkwYjY2MzE4NmFkIiwic2NvcGUiOiJmdWxsIiwic3ViIjoxLCJ0diI6MCwidHlwIjoic2Vzc2lvbiJ9.21988e9184c5818c5774d2ecfb221462628d702ef09b3bfe96949feb8ac7d1a9",
+    "signed_in": true,
+    "subscription": {
+      "can_cancel": false,
+      "can_resume": false,
+      "cancel_at_period_end": false,
+      "duplicate_subscriptions": 0,
+      "has_subscription": false,
+      "manageable": false,
+      "note": "No subscription. Pro is not active.",
+      "plan": null,
+      "pro": false,
+      "pro_until": null,
+      "status": "none"
+    },
+    "token": "eyJkZXZpY2VfaWQiOiJkZXNrdG9wLWZpeHR1cmUtcGMiLCJlbWFpbCI6ImZyZWVAZXhhbXBsZS5jb20iLCJleHAiOjE4MDEzNDg1MzksImp0aSI6ImZkMDY2YTA3YWMyMzlkNWEyNTVkYjkwYjY2MzE4NmFkIiwic2NvcGUiOiJmdWxsIiwic3ViIjoxLCJ0diI6MCwidHlwIjoic2Vzc2lvbiJ9.21988e9184c5818c5774d2ecfb221462628d702ef09b3bfe96949feb8ac7d1a9"
+  },
+  "http_status": 200,
+  "request": {
+    "method": "GET",
+    "path": "/api/me"
+  },
+  "state": "free"
+}
