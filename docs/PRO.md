@@ -1,7 +1,7 @@
 # LangPlayer Pro — desktop client contract
 
 Settled model: free core, every add-on is Pro, $3/month or $24/year via
-Paddle on all platforms, Google login only, Free has no computer limit, Pro max 3 computers, 30 days
+Paddle on all platforms, Google login only, Free has no computer limit, Pro max 3 computers, at most 3 self-service computer removals per rolling 30 days (support can reset), 30 days
 offline, no trial, no grandfathering, admin codes are one-time,
 email-matched, 6 months. No community plugin upload, no
 install-from-file, no example/template add-ons in the list.
@@ -92,7 +92,7 @@ All JSON. Authenticated calls send `Authorization: Bearer
 Account answer: `{name, email, pro, pro_until, pro_until_unix,
 session_token, entitlement_token, device_registered,
 device_limit_applies, devices:[{id,name,platform,last_seen,current}],
-devices_used, devices_max, subscription:{has_subscription, status,
+devices_used, devices_max, device_removals:{device_removals_used_30d, device_removals_max_30d, device_removal_next_allowed_at}, subscription:{has_subscription, status,
 plan, pro, pro_until, current_period_end, cancel_at_period_end,
 scheduled_cancel_at, can_cancel, can_resume, manageable, note}}`.
 The subscription summary is plain state only (no Paddle ids); the

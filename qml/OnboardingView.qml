@@ -284,12 +284,16 @@ Rectangle {
                         Button {
                             text: qsTr("Remove")
                             focusPolicy: Qt.NoFocus
-                            enabled: !Pro.busy && !deviceRow.modelData.current
+                            enabled: !Pro.busy && !deviceRow.modelData.current && !Pro.deviceRemovalLimitReached
                             visible: !deviceRow.modelData.current
                             onClicked: Pro.removeDevice(deviceRow.modelData.id)
                         }
                     }
                 }
+            }
+            PlainText {
+                visible: Pro.deviceRemovalNote.length > 0
+                text: Pro.deviceRemovalNote
             }
             BigButton {
                 text: qsTr("Check again")

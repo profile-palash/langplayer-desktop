@@ -425,6 +425,9 @@ void ProService::loadStored()
     m_name = settings.value(QStringLiteral("pro/name")).toString();
     m_devices = settings.value(QStringLiteral("pro/devices")).toList();
     m_devicesMax = qBound(1, settings.value(QStringLiteral("pro/devicesMax"), kDeviceLimit).toInt(), 20);
+    m_deviceRemovalsUsed = qBound(0, settings.value(QStringLiteral("pro/deviceRemovalsUsed"), 0).toInt(), 99);
+    m_deviceRemovalsMax = qBound(1, settings.value(QStringLiteral("pro/deviceRemovalsMax"), 3).toInt(), 99);
+    m_deviceRemovalNextText = settings.value(QStringLiteral("pro/deviceRemovalNextText")).toString();
     m_sessionToken =
         SecretStore::instance()->read(QStringLiteral("pro/sessionToken"), QStringLiteral("pro/sessionTokenPlain"));
     const QString token = SecretStore::instance()->read(QStringLiteral("pro/entitlementToken"),
@@ -530,8 +533,23 @@ void ProService::applyDevices(const QJsonObject &json)
                                : proAnswer;
     if (!m_deviceLimitApplies) {
         m_devices.clear();
+        m_deviceRemovalsUsed = 0;
+        m_deviceRemovalNextText.clear();
         QSettings().remove(QStringLiteral("pro/devices"));
+        QSettings().remove(QStringLiteral("pro/deviceRemovalsUsed"));
+        QSettings().remove(QStringLiteral("pro/deviceRemovalNextText"));
         return;
+    }
+    const QJsonObject removals = json.value(QStringLiteral("device_removals")).toObject();
+    if (!removals.isEmpty()) {
+        m_deviceRemovalsMax = qBound(1, removals.value(QStringLiteral("device_removals_max_30d")).toInt(3), 99);
+        m_deviceRemovalsUsed = qBound(0, removals.value(QStringLiteral("device_removals_used_30d")).toInt(0), 99);
+        const QDateTime next = QDateTime::fromString(
+            removals.value(QStringLiteral("device_removal_next_allowed_at")).toString(), Qt::ISODate);
+        m_deviceRemovalNextText = next.isValid() ? dateText(next.toSecsSinceEpoch()) : QString();
+        QSettings().setValue(QStringLiteral("pro/deviceRemovalsUsed"), m_deviceRemovalsUsed);
+        QSettings().setValue(QStringLiteral("pro/deviceRemovalsMax"), m_deviceRemovalsMax);
+        QSettings().setValue(QStringLiteral("pro/deviceRemovalNextText"), m_deviceRemovalNextText);
     }
     if (json.contains(QStringLiteral("devices_max"))) {
         m_devicesMax = qBound(1, json.value(QStringLiteral("devices_max")).toInt(kDeviceLimit), 20);
@@ -557,6 +575,25 @@ void ProService::applyDevices(const QJsonObject &json)
     }
     m_devices = out;
     QSettings().setValue(QStringLiteral("pro/devices"), m_devices);
+}
+
+QString ProService::deviceRemovalNote() const
+{
+    if (!m_deviceLimitApplies || m_deviceRemovalsUsed <= 0)
+        return QString();
+    if (deviceRemovalLimitReached()) {
+        return m_deviceRemovalNextText.isEmpty() ? tr("You have removed %1 computers in the last 30 days. "
+                                                      "If you need help sooner, contact support.")
+                                                       .arg(m_deviceRemovalsMax)
+                                                 : tr("You have removed %1 computers in the last 30 days. "
+                                                      "You can remove another computer after %2. "
+                                                      "If you need help sooner, contact support.")
+                                                       .arg(m_deviceRemovalsMax)
+                                                       .arg(m_deviceRemovalNextText);
+    }
+    return tr("You have removed %1 of %2 computers in the last 30 days.")
+        .arg(m_deviceRemovalsUsed)
+        .arg(m_deviceRemovalsMax);
 }
 
 void ProService::applySubscription(const QJsonObject &summary)
@@ -1005,6 +1042,8 @@ void ProService::clearLocalAccount(const QString &statusText, bool clearChoice)
     m_name.clear();
     m_devices.clear();
     m_devicesMax = kDeviceLimit;
+    m_deviceRemovalsUsed = 0;
+    m_deviceRemovalNextText.clear();
     m_hasClaims = false;
     m_claims = {};
     m_deviceLimitReached = false;
@@ -1018,6 +1057,9 @@ void ProService::clearLocalAccount(const QString &statusText, bool clearChoice)
     settings.remove(QStringLiteral("pro/name"));
     settings.remove(QStringLiteral("pro/devices"));
     settings.remove(QStringLiteral("pro/devicesMax"));
+    settings.remove(QStringLiteral("pro/deviceRemovalsUsed"));
+    settings.remove(QStringLiteral("pro/deviceRemovalsMax"));
+    settings.remove(QStringLiteral("pro/deviceRemovalNextText"));
     if (clearChoice) {
         m_accountChoice.clear();
         settings.remove(QStringLiteral("pro/accountChoice"));
@@ -1310,6 +1352,9 @@ void ProService::clearForTesting()
     m_sessionToken.clear();
     m_devices.clear();
     m_devicesMax = kDeviceLimit;
+    m_deviceRemovalsUsed = 0;
+    m_deviceRemovalsMax = 3;
+    m_deviceRemovalNextText.clear();
     m_deviceLimitReached = false;
     m_deviceLimitApplies = false;
     clearSubscription();
