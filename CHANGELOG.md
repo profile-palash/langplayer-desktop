@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The yearly Pro card now says four months free ($24 instead of $36),
+  matching the settled yearly price.
+
 ### Added
 
 - The Pro page now manages your subscription and account in plain
