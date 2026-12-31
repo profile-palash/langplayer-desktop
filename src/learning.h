@@ -54,8 +54,12 @@ class LearningGame : public QObject
     Q_PROPERTY(qint64 wrongMeaningId READ wrongMeaningId NOTIFY changed)
     Q_PROPERTY(QVariantList wrongMeaningIds READ wrongMeaningIds NOTIFY changed)
     Q_PROPERTY(int lastPoints READ lastPoints NOTIFY changed)
+    // First page of the Word List (newest first). The list itself pages
+    // through libraryPage() so 10,000 words never load at once (#177).
     Q_PROPERTY(QVariantList library READ library NOTIFY changed)
     Q_PROPERTY(QVariantList attemptHistory READ attemptHistory NOTIFY changed)
+    // Saved times in the selected range/language, for the Stats chart.
+    Q_PROPERTY(QStringList savedTimes READ savedTimes NOTIFY changed)
     Q_PROPERTY(bool recallActive READ recallActive NOTIFY changed)
     Q_PROPERTY(bool recallComplete READ recallComplete NOTIFY changed)
     Q_PROPERTY(bool recallRevealed READ recallRevealed NOTIFY changed)
@@ -121,6 +125,15 @@ public:
     int lastPoints() const { return m_lastPoints; }
     QVariantList library() const { return m_library; }
     QVariantList attemptHistory() const;
+    QStringList savedTimes() const;
+    // Word List paging/filtering in SQL (#177): one page of rows, the
+    // filtered total, every filtered id (delete dialog), and one row by
+    // id (detail page; empty when it fell out of the filters).
+    Q_INVOKABLE QVariantList libraryPage(const QString &query, const QString &status, const QString &sort, int offset,
+                                         int limit) const;
+    Q_INVOKABLE int libraryTotal(const QString &query, const QString &status) const;
+    Q_INVOKABLE QVariantList libraryIds(const QString &query, const QString &status, const QString &sort) const;
+    Q_INVOKABLE QVariantMap libraryRow(qint64 id) const;
 
     bool recallActive() const { return m_recallActive; }
     bool recallComplete() const { return m_recallComplete; }
@@ -189,8 +202,6 @@ private:
     // meaning id -> word id placed in that slot but not yet checked
     QHash<qint64, qint64> m_placed;
     void buildChoices();
-    QList<WordStore::Row> eligibleRows(const QString &mode) const;
-    QList<WordStore::Row> languageRows(const QString &rangeKey) const;
     bool inLanguage(const WordStore::Row &row) const;
     QVariantMap toVariant(const WordStore::Row &row) const;
 
@@ -223,6 +234,8 @@ private:
     QVariantList m_words;
     QVariantList m_meanings;
     QVariantList m_library;
+    mutable QVariantList m_attemptHistory;
+    mutable bool m_attemptHistoryDirty = true;
     QList<qint64> m_lastIds;
 
     bool m_recallActive = false;

@@ -16,6 +16,10 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 option(LANGPLAYER_BUILD_TESTS "Build the test suite" ON)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network OpenGL Qml Quick QuickControls2 TextToSpeech Concurrent Sql)
+if(UNIX AND NOT APPLE)
+  # Secret Service keychain on Linux (#188) talks over the session D-Bus.
+  find_package(Qt6 6.5 REQUIRED COMPONENTS DBus)
+endif()
 find_package(Mpv 2.0 REQUIRED)
 find_package(ZLIB REQUIRED)
 
@@ -68,6 +72,9 @@ qt_add_qml_module(langplayer_core
     src/appsettings.cpp src/appsettings.h
     src/archive.cpp src/archive.h
     src/addonhosts.cpp src/addonhosts.h
+    src/addonprocess.cpp src/addonprocess.h
+    src/network.cpp src/network.h
+    src/streamdownload.cpp src/streamdownload.h
     src/asr.cpp src/asr.h
     src/backup.cpp src/backup.h
     src/contextai.cpp src/contextai.h
@@ -79,6 +86,9 @@ qt_add_qml_module(langplayer_core
     src/dictionarypacks.cpp src/dictionarypacks.h
     src/bytesource.cpp src/bytesource.h
     src/cuemodel.cpp src/cuemodel.h
+    src/database.cpp src/database.h
+    src/secretstore.cpp src/secretstore.h
+    src/updatesignature.cpp src/updatesignature.h
     src/languages.cpp src/languages.h
     src/mkvtap.cpp src/mkvtap.h
     src/mpvitem.cpp src/mpvitem.h
@@ -101,6 +111,28 @@ target_link_libraries(langplayer_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::OpenGL Qt6::Qml Qt6::Quick Qt6::QuickControls2
   Qt6::TextToSpeech Qt6::Concurrent Qt6::Sql
   Mpv::Mpv ZLIB::ZLIB)
+# OS keychain backends (#188): system services only, no bundled library.
+if(WIN32)
+  target_link_libraries(langplayer_core PUBLIC advapi32) # Credential Manager
+elseif(APPLE)
+  target_link_libraries(langplayer_core PUBLIC "-framework Security" "-framework CoreFoundation")
+elseif(UNIX)
+  target_link_libraries(langplayer_core PUBLIC Qt6::DBus) # Secret Service
+endif()
+# Signed update metadata (#189): the Ed25519 public key, once Palash has
+# generated the pair and chosen where the private key lives
+# (docs/update-signing.md). Empty = verification inactive, as before.
+set(LANGPLAYER_UPDATE_PUBLIC_KEY_HEX "" CACHE STRING "Ed25519 public key (64 hex chars) for signed update metadata")
+if(NOT LANGPLAYER_UPDATE_PUBLIC_KEY_HEX STREQUAL "")
+  if(NOT LANGPLAYER_UPDATE_PUBLIC_KEY_HEX MATCHES "^[0-9a-fA-F]{64}$")
+    message(FATAL_ERROR "LANGPLAYER_UPDATE_PUBLIC_KEY_HEX must be 64 hex characters")
+  endif()
+  target_compile_definitions(langplayer_core PRIVATE
+    LANGPLAYER_UPDATE_PUBLIC_KEY_HEX="${LANGPLAYER_UPDATE_PUBLIC_KEY_HEX}")
+  message(STATUS "Update metadata signature: required (public key built in)")
+else()
+  message(STATUS "Update metadata signature: not configured yet (docs/update-signing.md)")
+endif()
 target_compile_definitions(langplayer_core PUBLIC LANGPLAYER_VERSION="${PROJECT_VERSION}")
 
 # Google Drive backup sign-in needs LangPlayer's Desktop OAuth client secret. It is not kept in the
@@ -170,7 +202,7 @@ endif()
 if(LANGPLAYER_BUILD_TESTS)
   enable_testing()
   find_package(Qt6 REQUIRED COMPONENTS Test)
-  foreach(name subtitles mkvtap httpsource session ui words updatechecker dictionarypacks)
+  foreach(name subtitles mkvtap httpsource session ui words updatechecker dictionarypacks downloads)
     qt_add_executable(tst_${name} tests/tst_${name}.cpp tests/mkvbuilder.h)
     target_include_directories(tst_${name} PRIVATE src tests)
     target_link_libraries(tst_${name} PRIVATE langplayer_core langplayer_coreplugin Qt6::Test)

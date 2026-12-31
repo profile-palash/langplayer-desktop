@@ -1991,30 +1991,37 @@ void Session::requestNextTranslationBatch()
 
     AppSettings *s = AppSettings::instance();
     const qint64 activeId = m_activeId;
-    m_translation.translateMany(texts, s->studyLang(), s->nativeLang(), this,
-                                [this, ids, activeId](const QStringList &results, const QString &error) {
-                                    for (qint64 id : ids)
-                                        m_translatingIds.remove(id);
-                                    for (int i = 0; i < ids.size() && i < results.size(); ++i) {
-                                        if (results[i].isEmpty())
-                                            continue;
-                                        m_translations.insert(ids[i], results[i]);
-                                        m_cueModel.setTranslation(ids[i], results[i]);
-                                    }
-                                    if (m_translationKey == u"auto" && m_translateEnabled && m_activeId == activeId) {
-                                        if (const auto it = m_translations.constFind(activeId);
-                                            it != m_translations.cend()) {
-                                            m_activeTranslation = *it;
-                                            emit activeTranslationChanged();
-                                        } else if (!error.isEmpty()) {
-                                            m_activeTranslation = error;
-                                            emit activeTranslationChanged();
-                                        }
-                                    }
-                                    // If playhead already moved 5+ during this batch, enqueue the next 10.
-                                    if (m_translateEnabled)
-                                        requestNextTranslationBatch();
-                                });
+    // Apply each line as it arrives (#175): the transcript row and, when
+    // it is the line on screen, the active translation update per line
+    // instead of after the whole lookahead batch.
+    const auto apply = [this, ids](const QStringList &results) {
+        for (int i = 0; i < ids.size() && i < results.size(); ++i) {
+            if (results[i].isEmpty() || m_translations.value(ids[i]) == results[i])
+                continue;
+            m_translations.insert(ids[i], results[i]);
+            m_cueModel.setTranslation(ids[i], results[i]);
+            if (m_translationKey == u"auto" && m_translateEnabled && ids[i] == m_activeId) {
+                m_activeTranslation = results[i];
+                emit activeTranslationChanged();
+            }
+        }
+    };
+    m_translation.translateMany(
+        texts, s->studyLang(), s->nativeLang(), this,
+        [this, ids, activeId, apply](const QStringList &results, const QString &error) {
+            for (qint64 id : ids)
+                m_translatingIds.remove(id);
+            apply(results);
+            if (m_translationKey == u"auto" && m_translateEnabled && m_activeId == activeId &&
+                !m_translations.contains(activeId) && !error.isEmpty()) {
+                m_activeTranslation = error;
+                emit activeTranslationChanged();
+            }
+            // If playhead already moved 5+ during this batch, enqueue the next 10.
+            if (m_translateEnabled)
+                requestNextTranslationBatch();
+        },
+        [apply](const QStringList &results, const QString &) { apply(results); });
 }
 
 void Session::retranslate()

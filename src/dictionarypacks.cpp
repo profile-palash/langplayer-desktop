@@ -2,15 +2,16 @@
 
 #include "apppaths.h"
 #include "archive.h"
+#include "network.h"
+#include "streamdownload.h"
 
 #include <QCoreApplication>
-#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QQmlEngine>
 #include <QRegularExpression>
@@ -18,11 +19,32 @@
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTimer>
+#include <QUuid>
 
 #include <algorithm>
 namespace {
 DictionaryPacks *g = nullptr;
 constexpr qint64 kMax = 256 * 1024 * 1024;
+// latest.json metadata is a few hundred bytes; cap it so a hostile or
+// broken server cannot stream unbounded JSON into memory.
+constexpr qint64 kMaxMetadataBytes = 4 * 1024 * 1024;
+
+void capMetadataReply(QNetworkReply *reply)
+{
+    QObject::connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 got, qint64) {
+        if (got > kMaxMetadataBytes)
+            reply->abort();
+    });
+}
+
+// Partial downloads live beside the installed packs (real disk, not a
+// possibly RAM-backed temp folder) and are removed on every outcome.
+QString partialDownloadPath()
+{
+    return QDir(DictionaryPacks::packsDir())
+        .filePath(QStringLiteral(".download-") + QUuid::createUuid().toString(QUuid::WithoutBraces) +
+                  QStringLiteral(".part"));
+}
 // Dictionary downloads must be HTTPS, like plugin downloads.
 bool isHttpsUrl(const QString &url)
 {
@@ -105,6 +127,7 @@ void DictionaryPacks::refresh()
             QFile::exists(p.dir + "/dictionary.db"))
             m_packs << p;
     }
+    closeStaleConnections();
     emit changed();
 }
 QVariantList DictionaryPacks::packs() const
@@ -151,13 +174,10 @@ DictionaryPacks::Result DictionaryPacks::lookup(const QString &word, const QStri
     for (auto &p : ordered) {
         if (!p.enabled || p.language.section('-', 0, 0) != base)
             continue;
-        QString conn = "dictpack-" + p.id;
         Result r;
         {
-            auto db = QSqlDatabase::addDatabase("QSQLITE", conn);
-            db.setDatabaseName(p.dir + "/dictionary.db");
-            db.setConnectOptions("QSQLITE_OPEN_READONLY");
-            if (db.open()) {
+            auto db = connectionFor(p);
+            if (db.isOpen()) {
                 QSqlQuery q(db);
                 q.prepare("SELECT phonetic,entries_json FROM entries WHERE word=?");
                 q.addBindValue(w);
@@ -180,9 +200,7 @@ DictionaryPacks::Result DictionaryPacks::lookup(const QString &word, const QStri
                     }
                 }
             }
-            db.close();
         }
-        QSqlDatabase::removeDatabase(conn);
         if (r.found())
             return r;
     }
@@ -198,29 +216,85 @@ QString DictionaryPacks::meaning(const QString &word, const QString &lang, const
         out = out.left(157) + QStringLiteral("…");
     return out;
 }
-bool DictionaryPacks::installPackage(const QByteArray &zip, const QString &sha, QString *error,
-                                     const QString &updateUrl, bool requireChecksum)
+QSqlDatabase DictionaryPacks::connectionFor(const Pack &pack) const
 {
-    if (zip.size() > kMax) {
+    const QString path = pack.dir + "/dictionary.db";
+    auto it = m_connections.find(pack.id);
+    if (it != m_connections.end() && it->databaseName() == path && it->isOpen())
+        return *it;
+    closeConnection(pack.id);
+    // Unique name per instance: tests (and a future second profile) can
+    // hold packs with the same id without sharing a connection.
+    const QString conn = QStringLiteral("dictpack-%1-%2").arg(pack.id, QString::number(quintptr(this), 16));
+    auto db = QSqlDatabase::addDatabase("QSQLITE", conn);
+    db.setDatabaseName(path);
+    db.setConnectOptions("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=5000");
+    if (!db.open()) {
+        QSqlDatabase::removeDatabase(conn);
+        return {};
+    }
+    m_connections.insert(pack.id, db);
+    return db;
+}
+void DictionaryPacks::closeConnection(const QString &id) const
+{
+    auto it = m_connections.find(id);
+    if (it == m_connections.end())
+        return;
+    const QString conn = it->connectionName();
+    it->close();
+    m_connections.erase(it);
+    QSqlDatabase::removeDatabase(conn);
+}
+void DictionaryPacks::closeStaleConnections() const
+{
+    const auto ids = m_connections.keys();
+    for (const QString &id : ids) {
+        bool current = false;
+        for (const Pack &pack : m_packs)
+            current = current || (pack.id == id && pack.enabled &&
+                                  m_connections.value(id).databaseName() == pack.dir + "/dictionary.db");
+        if (!current)
+            closeConnection(id);
+    }
+}
+bool DictionaryPacks::installPackageFile(const QString &path, const QString &downloadedSha256,
+                                         const QString &expectedSha256, QString *error, const QString &updateUrl,
+                                         bool requireChecksum)
+{
+    if (QFileInfo(path).size() > kMax) {
         *error = tr("Dictionary pack is too large.");
         return false;
     }
-    if (!Archive::checksumOk(zip, sha, requireChecksum)) {
-        *error = sha.trimmed().isEmpty() ? tr("That dictionary download has no checksum, so it was not installed.")
-                                         : tr("Dictionary pack download did not match its checksum; not installed.");
+    QString actualSha256 = downloadedSha256;
+    if (actualSha256.isEmpty() && !expectedSha256.trimmed().isEmpty())
+        actualSha256 = Archive::sha256OfFile(path);
+    if (!Archive::checksumMatches(actualSha256, expectedSha256, requireChecksum)) {
+        *error = expectedSha256.trimmed().isEmpty()
+                     ? tr("That dictionary download has no checksum, so it was not installed.")
+                     : tr("Dictionary pack download did not match its checksum; not installed.");
         return false;
     }
-    auto files = Archive::readZip(zip, error);
-    if (files.isEmpty())
+    QList<Archive::ZipEntry> entries;
+    if (!Archive::listZipEntries(path, &entries, error))
         return false;
+    const auto findEntry = [&entries](const QString &name) -> const Archive::ZipEntry * {
+        for (const Archive::ZipEntry &entry : entries)
+            if (entry.name == name)
+                return &entry;
+        return nullptr;
+    };
     QString prefix;
-    if (!files.contains("pack.json"))
-        for (auto &n : files.keys())
-            if (n.endsWith("/pack.json")) {
-                prefix = n.left(n.size() - 9);
+    if (!findEntry(QStringLiteral("pack.json")))
+        for (const Archive::ZipEntry &entry : entries)
+            if (entry.name.endsWith(QStringLiteral("/pack.json"))) {
+                prefix = entry.name.left(entry.name.size() - 9);
                 break;
             }
-    auto j = QJsonDocument::fromJson(files.value(prefix + "pack.json")).object();
+    const Archive::ZipEntry *manifestEntry = findEntry(prefix + QStringLiteral("pack.json"));
+    const QJsonObject j = manifestEntry
+                              ? QJsonDocument::fromJson(Archive::readZipEntry(path, *manifestEntry, error)).object()
+                              : QJsonObject{};
     QString id = j["id"].toString(), name = j["name"].toString();
     static QRegularExpression idRe("^[a-z0-9][a-z0-9._-]*$");
     if (j["apiVersion"].toInt() != 1 || !idRe.match(id).hasMatch() || name.isEmpty() ||
@@ -231,22 +305,23 @@ bool DictionaryPacks::installPackage(const QByteArray &zip, const QString &sha, 
         return false;
     }
     // Data only: reject code/executables and unknown payloads.
-    for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
-        if (!it.key().startsWith(prefix))
+    for (const Archive::ZipEntry &entry : entries) {
+        if (!entry.name.startsWith(prefix))
             continue;
-        QString rel = it.key().mid(prefix.size());
+        QString rel = entry.name.mid(prefix.size());
         if (!(rel == "pack.json" || rel == "dictionary.db" || rel == "ATTRIBUTION.md" || rel == "README.md" ||
               rel.startsWith("LICENSE"))) {
             *error = tr("Dictionary packs may contain data only; this package was rejected.");
             return false;
         }
     }
-    if (!files.contains(prefix + "dictionary.db") || !files.contains(prefix + "ATTRIBUTION.md")) {
+    if (!findEntry(prefix + QStringLiteral("dictionary.db")) || !findEntry(prefix + QStringLiteral("ATTRIBUTION.md"))) {
         *error = tr("Dictionary pack is missing its data or attribution file.");
         return false;
     }
     QString dest = QDir(packsDir()).filePath(id);
-    if (!Archive::stageAndSwap(files, prefix, dest, {}, error))
+    closeConnection(id);
+    if (!Archive::stageAndSwapZip(path, entries, prefix, dest, {}, error))
         return false;
     if (!updateUrl.isEmpty()) {
         QJsonObject stored = j;
@@ -268,7 +343,7 @@ bool DictionaryPacks::installFromFile(const QUrl &url)
         return false;
     }
     QString e;
-    bool ok = installPackage(f.readAll(), {}, &e);
+    bool ok = installPackageFile(f.fileName(), {}, {}, &e);
     if (!ok)
         setStatus(e);
     return ok;
@@ -286,12 +361,15 @@ void DictionaryPacks::setEnabled(const QString &id, bool enabled)
     for (auto &p : m_packs)
         if (p.id == id)
             p.enabled = enabled;
+    if (!enabled)
+        closeConnection(id);
     emit changed();
 }
 void DictionaryPacks::removePack(const QString &id)
 {
     for (auto &p : m_packs)
         if (p.id == id) {
+            closeConnection(id);
             QDir(p.dir).removeRecursively();
             setEnabled(id, true);
             setStatus(tr("Removed %1.").arg(p.name));
@@ -313,44 +391,39 @@ void DictionaryPacks::checkUpdate(const QString &id)
         return;
     }
     setStatus(tr("Checking %1 for updates…").arg(pack.name), true);
-    auto *nam = new QNetworkAccessManager(this);
     QNetworkRequest req{QUrl(pack.updateUrl)};
     req.setTransferTimeout(30000);
-    auto *reply = nam->get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, nam, reply, pack] {
+    auto *reply = Network::shared()->get(req);
+    capMetadataReply(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, pack] {
         reply->deleteLater();
-        auto info = QJsonDocument::fromJson(reply->readAll()).object();
+        auto info = reply->error() == QNetworkReply::NoError ? QJsonDocument::fromJson(reply->readAll()).object()
+                                                             : QJsonObject{};
         QString version = info["version"].toString(), download = info["downloadUrl"].toString(),
                 sha = info["sha256"].toString();
         if (reply->error() != QNetworkReply::NoError || version.isEmpty() || !isHttpsUrl(download)) {
             setStatus(tr("Could not check %1 for updates.").arg(pack.name));
-            nam->deleteLater();
             return;
         }
         if (!versionNewer(version, pack.version)) {
             setStatus(tr("%1 is up to date (%2).").arg(pack.name, pack.version));
-            nam->deleteLater();
             return;
         }
         setStatus(tr("Downloading %1 %2…").arg(pack.name, version), true);
         QNetworkRequest dr{QUrl(download)};
         dr.setTransferTimeout(120000);
-        auto *pkg = nam->get(dr);
-        connect(pkg, &QNetworkReply::downloadProgress, pkg, [pkg](qint64 got, qint64) {
-            if (got > kMax)
-                pkg->abort();
-        });
-        connect(pkg, &QNetworkReply::finished, this, [this, nam, pkg, pack, sha] {
-            pkg->deleteLater();
-            nam->deleteLater();
-            if (pkg->error() != QNetworkReply::NoError) {
-                setStatus(tr("Could not download the %1 update.").arg(pack.name));
-                return;
-            }
-            QString e;
-            if (!installPackage(pkg->readAll(), sha, &e, pack.updateUrl, true))
-                setStatus(e);
-        });
+        const QString partial = partialDownloadPath();
+        StreamDownload::Download::start(Network::shared(), dr, partial, kMax, this,
+                                        [this, pack, sha, partial](const StreamDownload::Result &result) {
+                                            QString e;
+                                            const bool ok = result.ok && installPackageFile(partial, result.sha256, sha,
+                                                                                            &e, pack.updateUrl, true);
+                                            QFile::remove(partial);
+                                            if (!result.ok)
+                                                setStatus(tr("Could not download the %1 update.").arg(pack.name));
+                                            else if (!ok)
+                                                setStatus(e);
+                                        });
     });
 }
 void DictionaryPacks::installFromLatestUrl(const QString &latestUrl)
@@ -362,33 +435,31 @@ void DictionaryPacks::installFromLatestUrl(const QString &latestUrl)
         return;
     }
     setStatus(tr("Downloading dictionary…"), true);
-    auto *nam = new QNetworkAccessManager(this);
     QUrl url(latestUrl);
     QNetworkRequest metaRequest{url};
     metaRequest.setTransferTimeout(30000);
-    auto *reply = nam->get(metaRequest);
-    connect(reply, &QNetworkReply::finished, this, [this, nam, reply, latestUrl] {
+    auto *reply = Network::shared()->get(metaRequest);
+    capMetadataReply(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, latestUrl] {
         reply->deleteLater();
-        auto info = QJsonDocument::fromJson(reply->readAll()).object();
+        auto info = reply->error() == QNetworkReply::NoError ? QJsonDocument::fromJson(reply->readAll()).object()
+                                                             : QJsonObject{};
         QString download = info["downloadUrl"].toString(), sha = info["sha256"].toString();
         if (reply->error() != QNetworkReply::NoError || !isHttpsUrl(download)) {
             setStatus(tr("This dictionary is not ready to download yet."));
-            nam->deleteLater();
             return;
         }
         QNetworkRequest packageRequest{QUrl(download)};
         packageRequest.setTransferTimeout(120000);
-        auto *pkg = nam->get(packageRequest);
-        connect(pkg, &QNetworkReply::downloadProgress, pkg, [pkg](qint64 got, qint64) {
-            if (got > kMax)
-                pkg->abort();
-        });
-        connect(pkg, &QNetworkReply::finished, this, [this, nam, pkg, sha, latestUrl] {
-            pkg->deleteLater();
-            nam->deleteLater();
-            QString e;
-            if (pkg->error() != QNetworkReply::NoError || !installPackage(pkg->readAll(), sha, &e, latestUrl, true))
-                setStatus(e.isEmpty() ? tr("Download failed. Try again.") : e);
-        });
+        const QString partial = partialDownloadPath();
+        StreamDownload::Download::start(Network::shared(), packageRequest, partial, kMax, this,
+                                        [this, sha, latestUrl, partial](const StreamDownload::Result &result) {
+                                            QString e;
+                                            const bool ok = result.ok && installPackageFile(partial, result.sha256, sha,
+                                                                                            &e, latestUrl, true);
+                                            QFile::remove(partial);
+                                            if (!ok)
+                                                setStatus(e.isEmpty() ? tr("Download failed. Try again.") : e);
+                                        });
     });
 }

@@ -20,77 +20,12 @@ struct MeaningText {
     QString source; // "ai" or "dictionary"
 };
 
-MeaningText meaningText(const WordStore::Row &row, const QString &mode)
-{
-    const QString ai = row.aiContextDefinition.trimmed();
-    const QString dict = row.dictDefinition.trimmed();
-    MeaningText out;
-    if (mode == u"ai") {
-        if (!ai.isEmpty()) {
-            out.text = ai;
-            out.source = QStringLiteral("ai");
-        }
-        return out;
-    }
-    if (mode == u"dictionary") {
-        if (!dict.isEmpty()) {
-            out.text = dict;
-            out.source = QStringLiteral("dictionary");
-        }
-        return out;
-    }
-    if (!ai.isEmpty()) {
-        out.text = ai;
-        out.source = QStringLiteral("ai");
-        return out;
-    }
-    if (!dict.isEmpty()) {
-        out.text = dict;
-        out.source = QStringLiteral("dictionary");
-    }
-    return out;
-}
-
 void shuffleList(QVariantList *list)
 {
     for (int i = list->size() - 1; i > 0; --i) {
         const int j = int(QRandomGenerator::global()->bounded(i + 1));
         list->swapItemsAt(i, j);
     }
-}
-
-void shuffleRows(QList<WordStore::Row> *list)
-{
-    for (int i = list->size() - 1; i > 0; --i) {
-        const int j = int(QRandomGenerator::global()->bounded(i + 1));
-        list->swapItemsAt(i, j);
-    }
-}
-
-QList<WordStore::Row> pickRows(const QList<WordStore::Row> &pool, const QList<qint64> &avoid, int count)
-{
-    QList<WordStore::Row> fresh;
-    QList<WordStore::Row> repeated;
-    for (const WordStore::Row &row : pool) {
-        if (avoid.contains(row.id))
-            repeated.append(row);
-        else
-            fresh.append(row);
-    }
-    shuffleRows(&fresh);
-    shuffleRows(&repeated);
-    QList<WordStore::Row> picked;
-    for (const WordStore::Row &row : fresh) {
-        if (picked.size() == count)
-            break;
-        picked.append(row);
-    }
-    for (const WordStore::Row &row : repeated) {
-        if (picked.size() == count)
-            break;
-        picked.append(row);
-    }
-    return picked;
 }
 
 QVariantMap wordCard(const WordStore::Row &row)
@@ -187,17 +122,6 @@ bool LearningGame::inLanguage(const WordStore::Row &row) const
     if (row.language.isEmpty())
         return true;
     return row.language.compare(m_languageFilter, Qt::CaseInsensitive) == 0;
-}
-
-QList<WordStore::Row> LearningGame::languageRows(const QString &rangeKey) const
-{
-    QList<WordStore::Row> out;
-    const QList<WordStore::Row> rows = WordStore::instance()->rowsInRange(rangeKey);
-    for (const WordStore::Row &row : rows) {
-        if (inLanguage(row))
-            out.append(row);
-    }
-    return out;
 }
 
 QVariantList LearningGame::languageChoices() const
@@ -319,45 +243,20 @@ QVariantMap LearningGame::toVariant(const WordStore::Row &row) const
     };
 }
 
-QList<WordStore::Row> LearningGame::eligibleRows(const QString &mode) const
-{
-    QList<WordStore::Row> out;
-    const QList<WordStore::Row> rows = languageRows(m_range);
-    for (const WordStore::Row &row : rows) {
-        if (!meaningText(row, mode).text.isEmpty())
-            out.append(row);
-    }
-    return out;
-}
-
 void LearningGame::refreshCounts()
 {
     // Counts follow the language and saved-time filters, so every Practice tab
     // counts exactly what it shows. allSavedCount stays all-time for the
-    // delete dialog and the "widen the filter" hints.
-    m_allSaved = int(languageRows(QStringLiteral("all")).size());
-    m_total = m_new = m_learning = m_mastered = 0;
-    const QList<WordStore::Row> ranged = languageRows(m_range);
-    for (const WordStore::Row &row : ranged) {
-        ++m_total;
-        if (row.status == u"learning")
-            ++m_learning;
-        else if (row.status == u"mastered")
-            ++m_mastered;
-        else
-            ++m_new;
-    }
+    // delete dialog and the "widen the filter" hints. SQL aggregates only:
+    // no word rows load to count them (#177).
+    const WordStore::PracticeCounts counts = WordStore::instance()->practiceCounts(m_range, m_languageFilter);
+    m_allSaved = counts.allSaved;
+    m_total = counts.total;
+    m_new = counts.countNew;
+    m_learning = counts.countLearning;
+    m_mastered = counts.countMastered;
+    m_pool = counts.total;
 
-    m_pool = int(ranged.size());
-    int mixed = 0;
-    QSet<QString> mixedTexts;
-    for (const WordStore::Row &row : ranged) {
-        const MeaningText any = meaningText(row, QStringLiteral("mixed"));
-        if (!any.text.isEmpty()) {
-            ++mixed;
-            mixedTexts.insert(any.text);
-        }
-    }
     // Games exist only while their add-on is installed+enabled (#135).
     bool hasMatch = false;
     bool hasRecall = false;
@@ -374,41 +273,82 @@ void LearningGame::refreshCounts()
     }
     m_matchAvailable = int(WordStore::instance()->matchRows(m_languageFilter, m_meaningSource, m_range, {}, 4).size());
     m_matchReady = hasMatch && m_matchAvailable >= 4;
-    m_recallReady = hasRecall && mixed >= 4 && mixedTexts.size() >= 3;
+    m_recallReady = hasRecall && counts.withMeaning >= 4 && counts.distinctMeanings >= 3;
 }
 
 void LearningGame::refreshLibrary()
 {
-    m_library.clear();
-    const QList<WordStore::Row> rows = languageRows(m_range);
+    // First Word List page only; the list pages the rest in on scroll
+    // and Stats reads savedTimes, so a reload never builds a variant
+    // map for every saved word (#177).
+    m_library = libraryPage(QString(), QStringLiteral("all"), QStringLiteral("saved"), 0, 100);
+}
+
+QVariantList LearningGame::libraryPage(const QString &query, const QString &status, const QString &sort, int offset,
+                                       int limit) const
+{
+    QVariantList out;
+    const QList<WordStore::Row> rows =
+        WordStore::instance()->libraryRows(m_range, m_languageFilter, query, status, sort, offset, limit);
     for (const WordStore::Row &row : rows)
-        m_library.append(toVariant(row));
+        out.append(toVariant(row));
+    return out;
+}
+
+int LearningGame::libraryTotal(const QString &query, const QString &status) const
+{
+    int total = 0;
+    WordStore::instance()->libraryRows(m_range, m_languageFilter, query, status, QStringLiteral("saved"), 0, 1, &total);
+    return total;
+}
+
+QVariantList LearningGame::libraryIds(const QString &query, const QString &status, const QString &sort) const
+{
+    QVariantList out;
+    for (const qint64 id : WordStore::instance()->libraryIds(m_range, m_languageFilter, query, status, sort))
+        out << id;
+    return out;
+}
+
+QVariantMap LearningGame::libraryRow(qint64 id) const
+{
+    WordStore::Row row;
+    if (!WordStore::instance()->rowById(id, &row) || !inLanguage(row) ||
+        !WordStore::inRange(row.savedAt, m_range, QDateTime::currentDateTime()))
+        return {};
+    return toVariant(row);
+}
+
+QStringList LearningGame::savedTimes() const
+{
+    return WordStore::instance()->savedTimes(m_range, m_languageFilter);
 }
 
 bool LearningGame::syncLive()
 {
-    QHash<qint64, WordStore::Row> byId;
-    const QList<WordStore::Row> ranged = languageRows(m_range);
-    for (const WordStore::Row &row : ranged)
-        byId.insert(row.id, row);
+    // Only the live round's own words are read back (by id), not the
+    // whole library (#177).
+    const auto liveRow = [this](qint64 id, WordStore::Row *row) {
+        return WordStore::instance()->rowById(id, row) && inLanguage(*row) &&
+               WordStore::inRange(row->savedAt, m_range, QDateTime::currentDateTime());
+    };
     // A live round whose words were deleted (or fell out of the filters) must not
     // keep playing with words that are no longer there.
     bool live = true;
+    WordStore::Row row;
     if (m_roundActive) {
         for (const QVariant &value : m_words)
-            live = live && byId.contains(value.toMap().value(QStringLiteral("id")).toLongLong());
+            live = live && liveRow(value.toMap().value(QStringLiteral("id")).toLongLong(), &row);
     }
     if (m_recallActive) {
-        for (const WordStore::Row &row : m_recallDeck)
-            live = live && byId.contains(row.id);
+        for (const WordStore::Row &deckRow : m_recallDeck)
+            live = live && liveRow(deckRow.id, &row);
     }
 
     for (int i = 0; i < m_words.size(); ++i) {
         QVariantMap map = m_words.at(i).toMap();
-        const qint64 id = map.value(QStringLiteral("id")).toLongLong();
-        if (!byId.contains(id))
+        if (!liveRow(map.value(QStringLiteral("id")).toLongLong(), &row))
             continue;
-        const WordStore::Row &row = byId.value(id);
         map.insert(QStringLiteral("status"), row.status);
         map.insert(QStringLiteral("correctCount"), row.correctCount);
         map.insert(QStringLiteral("wrongCount"), row.wrongCount);
@@ -416,13 +356,12 @@ bool LearningGame::syncLive()
         m_words[i] = map;
     }
     for (int i = 0; i < m_recallDeck.size(); ++i) {
-        if (!byId.contains(m_recallDeck.at(i).id))
+        if (!liveRow(m_recallDeck.at(i).id, &row))
             continue;
-        const WordStore::Row &fresh = byId.value(m_recallDeck.at(i).id);
-        m_recallDeck[i].correctCount = fresh.correctCount;
-        m_recallDeck[i].wrongCount = fresh.wrongCount;
-        m_recallDeck[i].consecutiveCorrect = fresh.consecutiveCorrect;
-        m_recallDeck[i].status = fresh.status;
+        m_recallDeck[i].correctCount = row.correctCount;
+        m_recallDeck[i].wrongCount = row.wrongCount;
+        m_recallDeck[i].consecutiveCorrect = row.consecutiveCorrect;
+        m_recallDeck[i].status = row.status;
     }
     return live;
 }
@@ -460,6 +399,7 @@ void LearningGame::clearRecall()
 
 void LearningGame::reload()
 {
+    m_attemptHistoryDirty = true;
     refreshCounts();
     refreshLibrary();
     const bool live = syncLive();
@@ -631,6 +571,8 @@ void LearningGame::gradePlacements()
     QList<qint64> wrongWords;
     QList<qint64> wrongMeanings;
     const auto placed = m_placed;
+    // Four answers, one reload at the end instead of four (#177).
+    WordStore::instance()->beginBatch();
     for (auto it = placed.cbegin(); it != placed.cend(); ++it) {
         const qint64 meaningId = it.key();
         const qint64 wordId = it.value();
@@ -667,6 +609,7 @@ void LearningGame::gradePlacements()
         m_wrongMeanings = wrongMeanings;
         m_wrongFlash = true;
     }
+    WordStore::instance()->endBatch(); // reloads counts/library once
     emit changed();
 }
 
@@ -730,8 +673,8 @@ void LearningGame::buildChoices()
 QVariantList LearningGame::allWordIds() const
 {
     QVariantList out;
-    for (const WordStore::Row &row : languageRows(QStringLiteral("all")))
-        out << row.id;
+    for (const qint64 id : WordStore::instance()->allIds(m_languageFilter))
+        out << id;
     return out;
 }
 
@@ -740,11 +683,9 @@ int LearningGame::deleteWords(const QVariantList &ids)
     QList<qint64> list;
     for (const QVariant &value : ids)
         list << value.toLongLong();
-    // WordStore emits wordsChanged, which reloads counts, library and live rounds.
-    const int deleted = WordStore::instance()->deleteWords(list);
-    if (deleted > 0)
-        reload();
-    return deleted;
+    // WordStore emits wordsChanged, which reloads counts, library and
+    // live rounds once (#177).
+    return WordStore::instance()->deleteWords(list);
 }
 
 void LearningGame::startRecall()
@@ -918,7 +859,9 @@ void LearningGame::requestRound(const QString &pluginId, const QList<qint64> &av
     if (!found || m_gameBusy)
         return;
     const Plugins::Plugin plugin = *found;
-    const QList<WordStore::Row> rows = languageRows(m_range);
+    // The add-on only ever receives the first 200 words, so only those
+    // load (#177); returned ids are validated against the same set.
+    const QList<WordStore::Row> rows = WordStore::instance()->rowsInRange(m_range, m_languageFilter, 200);
     QHash<qint64, WordStore::Row> byId;
     QJsonArray words;
     for (const WordStore::Row &row : rows) {
@@ -1195,5 +1138,11 @@ void LearningGame::answerGeneric(const QString &text)
 
 QVariantList LearningGame::attemptHistory() const
 {
-    return WordStore::instance()->attemptHistory();
+    // QML re-reads this on every changed(); cache until the next reload
+    // (an answer reloads, so the chart still follows answers) (#177).
+    if (m_attemptHistoryDirty) {
+        m_attemptHistory = WordStore::instance()->attemptHistory();
+        m_attemptHistoryDirty = false;
+    }
+    return m_attemptHistory;
 }

@@ -757,8 +757,8 @@ Dialog {
 
     // Generic add-on settings (issue #132): the add-on declares fields in
     // its manifest; core renders/stores them and passes values back to
-    // that add-on only. Password fields are masked and stored on this
-    // computer only.
+    // that add-on only. Password fields are masked and kept in the
+    // OS keychain when available (#188), on this computer only.
     component AddonSettings: ColumnLayout {
         id: addonSettings
         required property var plugin
@@ -833,6 +833,7 @@ Dialog {
             text: qsTr("These settings belong to the %1 add-on and are stored on this computer only.")
                 .arg(addonSettings.plugin ? addonSettings.plugin.name : "")
         }
+        Hint { text: Plugins.secretStorageText }
     }
 
     component AsrPage: PageColumn {

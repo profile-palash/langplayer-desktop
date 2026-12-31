@@ -22,6 +22,35 @@ and versions follow [Semantic Versioning](https://semver.org/).
   and add-on secrets never travel in a backup.
 - Quitting while subtitles are being made from speech now waits for
   that work to stop cleanly instead of risking a crash.
+- Large downloads use far less memory: speech models, dictionary
+  packs and add-ons are now saved to disk as they arrive and checked
+  along the way, instead of being held whole in memory first. A
+  cancelled or interrupted download leaves nothing half-installed
+  behind. Checking for add-on updates also reuses one connection
+  instead of opening a fresh one every time, and an add-on that
+  floods LangPlayer with output (or hangs) is now stopped together
+  with anything it started, with a plain message, instead of being
+  able to slow the whole app down.
+
+- LangPlayer starts faster and uses less memory: Practice, Settings
+  and the other panels are only built when you first open them, saved
+  words are loaded a page at a time instead of all at once, translated
+  lines appear as each one arrives instead of waiting for the whole
+  batch, and hovering a word no longer reopens the dictionary every
+  time the mouse moves.
+- The subtitle strip under the video redraws less often while playing,
+  and the transcript only rebuilds the lines that actually changed
+  when subtitles stream in, so long transcripts stay smooth.
+- Your saved words and watch history database is set up the same way
+  everywhere now, so saving a word while history is being written can
+  no longer fail with a "database is busy" error.
+- Add-on keys (like an AI provider key) and your Google sign-in are
+  kept in this computer's keychain when one is available — Windows
+  Credential Manager, the macOS Keychain, or the Linux keyring. Keys
+  stored by older versions move there automatically. If no keychain
+  is available they stay in LangPlayer's settings file on this
+  computer only, and Settings → Installed plugins says so plainly.
+  Either way they never go into a backup file.
 
 ### Added
 

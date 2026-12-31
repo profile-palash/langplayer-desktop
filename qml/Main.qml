@@ -25,10 +25,29 @@ ApplicationWindow {
     readonly property bool fullscreen: visibility === Window.FullScreen
     readonly property bool cinemaOverlay: appSession.hasMedia && !learningOpen && Settings.layout === "cinema" && !fullscreen
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
-    readonly property bool playerKeys: appSession.hasMedia && !typing && !settingsDialog.opened
-                                       && !historyDialog.opened
-                                       && !subtitleSearchDialog.opened && !asrDialog.opened
-                                       && !signInDialog.opened && !learningOpen
+    readonly property bool playerKeys: appSession.hasMedia && !typing && !settingsOpened
+                                       && !historyOpened
+                                       && !subtitleSearchOpened && !asrOpened
+                                       && !signInOpened && !learningOpen
+    // Practice, Settings and every dialog load on first use (#178), not
+    // at startup. Once loaded they stay loaded, so reopening is instant
+    // and state (scroll, tab, round) is kept exactly as before.
+    property bool learningLoaded: false
+    readonly property bool settingsOpened: (settingsLoader.item as Popup) ? (settingsLoader.item as Popup).opened : false
+    readonly property bool historyOpened: (historyLoader.item as Popup) ? (historyLoader.item as Popup).opened : false
+    readonly property bool dictionaryOpened: (dictionaryLoader.item as Popup) ? (dictionaryLoader.item as Popup).opened : false
+    readonly property bool shortcutsOpened: (shortcutsLoader.item as Popup) ? (shortcutsLoader.item as Popup).opened : false
+    readonly property bool signInOpened: (signInLoader.item as Popup) ? (signInLoader.item as Popup).opened : false
+    readonly property bool subtitleSearchOpened: (subtitleSearchLoader.item as Popup) ? (subtitleSearchLoader.item as Popup).opened : false
+    readonly property bool podcastOpened: (podcastLoader.item as Popup) ? (podcastLoader.item as Popup).opened : false
+    readonly property bool asrOpened: (asrLoader.item as Popup) ? (asrLoader.item as Popup).opened : false
+    function ensure(loader) {
+        loader.active = true
+        return loader.item
+    }
+    function openSettings() { ensure(settingsLoader).open() }
+    function openHistory() { ensure(historyLoader).open() }
+    function openShortcuts() { ensure(shortcutsLoader).open() }
     property bool subtitlesVisible: true
     property bool learningOpen: false
     property bool hadMedia: false
@@ -113,12 +132,12 @@ ApplicationWindow {
 
     // Screenshot helper (LANGPLAYER_SCREENSHOT_PAGE): open one Settings page.
     function openSettingsPage(page) {
-        settingsDialog.openPage(page)
+        ensure(settingsLoader).openPage(page)
     }
 
     function openWord(word, scenePos, cueIndex) {
         if (word.length > 0)
-            dictionary.openAt(word, scenePos, cueIndex === undefined ? -1 : cueIndex)
+            ensure(dictionaryLoader).openAt(word, scenePos, cueIndex === undefined ? -1 : cueIndex)
     }
 
     function toggleTranslate() {
@@ -138,9 +157,12 @@ ApplicationWindow {
     // Popups opened while studying close when playback continues, so Space / A / S / D stay on the
     // keyboard — no need to reach for the mouse.
     function dismissStudyPopups() {
-        dictionary.close()
-        shortcuts.close()
-        subtitleSearchDialog.close()
+        if (dictionaryLoader.item)
+            dictionaryLoader.item.close()
+        if (shortcutsLoader.item)
+            shortcutsLoader.item.close()
+        if (subtitleSearchLoader.item)
+            subtitleSearchLoader.item.close()
     }
 
     // Logo and Ctrl+W always land on the file-input home view.
@@ -154,8 +176,10 @@ ApplicationWindow {
     }
 
     onLearningOpenChanged: {
-        if (learningOpen)
+        if (learningOpen) {
+            learningLoaded = true
             return
+        }
         // A hidden search field would keep keyboard focus and swallow player shortcuts.
         if (appSession.hasMedia)
             playerView.forceActiveFocus()
@@ -185,13 +209,13 @@ ApplicationWindow {
         onPracticeRequested: practice => window.learningOpen = practice
         session: appSession
         onHomeRequested: window.goHome()
-        onOpenRequested: videoDialog.open()
+        onOpenRequested: ensure(videoDialogLoader).open()
         onCycleLayoutRequested: window.cycleLayout()
-        onSettingsRequested: settingsDialog.open()
-        onHistoryRequested: historyDialog.open()
+        onSettingsRequested: window.openSettings()
+        onHistoryRequested: window.openHistory()
         onLearningRequested: window.learningOpen = !window.learningOpen
         onTranslateRequested: window.toggleTranslate()
-        onShortcutsRequested: shortcuts.open()
+        onShortcutsRequested: window.openShortcuts()
     }
 
     // Glass main background: the background itself is a bit opaque
@@ -229,8 +253,8 @@ ApplicationWindow {
         visible: !appSession.hasMedia && !window.learningOpen
         session: appSession
         player: window.player
-        onOpenFileRequested: videoDialog.open()
-        onPodcastsRequested: podcastDialog.open()
+        onOpenFileRequested: ensure(videoDialogLoader).open()
+        onPodcastsRequested: ensure(podcastLoader).open()
     }
 
     PlayerView {
@@ -246,10 +270,10 @@ ApplicationWindow {
         subtitlesVisible: window.subtitlesVisible
         onWordClicked: (word, pos, cue) => window.openWord(word, pos, cue)
         onToggleFullscreenRequested: window.toggleFullscreen()
-        onLoadSubtitleRequested: subtitleDialog.open()
-        onLoadTranslationRequested: translationDialog.open()
-        onSubtitleSearchRequested: if (Plugins.subtitleSearchAvailable) subtitleSearchDialog.open()
-        onGenerateSubtitlesRequested: if (Plugins.speechAvailable) asrDialog.open()
+        onLoadSubtitleRequested: ensure(subtitleDialogLoader).open()
+        onLoadTranslationRequested: ensure(translationDialogLoader).open()
+        onSubtitleSearchRequested: if (Plugins.subtitleSearchAvailable) ensure(subtitleSearchLoader).open()
+        onGenerateSubtitlesRequested: if (Plugins.speechAvailable) ensure(asrLoader).open()
     }
 
     DropArea {
@@ -283,93 +307,153 @@ ApplicationWindow {
         }
     }
 
-    LearningView {
-        id: learningView
+    Loader {
+        id: learningLoader
         anchors.fill: parent
         anchors.topMargin: window.fullscreen ? 0 : 48
-        visible: window.learningOpen
-        session: appSession
-        onBackRequested: window.learningOpen = false
-        onSettingsRequested: settingsDialog.openPage("plugins")
+        active: window.learningLoaded
+        sourceComponent: Component {
+            LearningView {
+                anchors.fill: parent
+                visible: window.learningOpen
+                session: appSession
+                onBackRequested: window.learningOpen = false
+                onSettingsRequested: window.openSettingsPage("plugins")
+            }
+        }
     }
 
-    DictionaryPopup {
-        id: dictionary
-        session: appSession
-        player: window.player
+    Loader {
+        id: dictionaryLoader
+        active: false
+        sourceComponent: Component {
+            DictionaryPopup {
+                session: appSession
+                player: window.player
+            }
+        }
     }
 
-    SettingsDialog {
-        id: settingsDialog
-        session: appSession
-        onShortcutsRequested: shortcuts.open()
-        onSignInRequested: (purpose, key) => signInDialog.ask(purpose, key)
+    Loader {
+        id: settingsLoader
+        active: false
+        sourceComponent: Component {
+            SettingsDialog {
+                session: appSession
+                onShortcutsRequested: window.openShortcuts()
+                onSignInRequested: (purpose, key) => window.ensure(signInLoader).ask(purpose, key)
+            }
+        }
     }
 
-    HistoryDialog {
-        id: historyDialog
-        objectName: "historyDialog"
-        session: appSession
-        onPlayRequested: location => window.playFromHistory(location)
+    Loader {
+        id: historyLoader
+        active: false
+        sourceComponent: Component {
+            HistoryDialog {
+                objectName: "historyDialog"
+                session: appSession
+                onPlayRequested: location => window.playFromHistory(location)
+            }
+        }
     }
 
-    SignInDialog {
-        id: signInDialog
-        onAcceptedSignIn: window.applySignIn(purpose, pendingKey)
+    Loader {
+        id: signInLoader
+        active: false
+        sourceComponent: Component {
+            SignInDialog {
+                onAcceptedSignIn: window.applySignIn(purpose, pendingKey)
+            }
+        }
     }
 
-    ShortcutsOverlay {
-        id: shortcuts
+    Loader {
+        id: shortcutsLoader
+        active: false
+        sourceComponent: Component {
+            ShortcutsOverlay {}
+        }
     }
 
-    FileDialog {
-        id: videoDialog
-        title: qsTr("Open a video")
-        nameFilters: [qsTr("Videos (*.mkv *.mp4 *.webm *.mov *.m4v *.avi *.ts *.m2ts *.mka *.mp3 *.flac *.ogg *.opus)"),
-                      qsTr("All files (*)")]
-        onAccepted: appSession.openUrl(selectedFile)
+    Loader {
+        id: videoDialogLoader
+        active: false
+        sourceComponent: Component {
+            FileDialog {
+                title: qsTr("Open a video")
+                nameFilters: [qsTr("Videos (*.mkv *.mp4 *.webm *.mov *.m4v *.avi *.ts *.m2ts *.mka *.mp3 *.flac *.ogg *.opus)"),
+                              qsTr("All files (*)")]
+                onAccepted: appSession.openUrl(selectedFile)
+            }
+        }
     }
 
-    FileDialog {
-        id: subtitleDialog
-        title: qsTr("Load subtitles")
-        nameFilters: [qsTr("Subtitles (*.srt *.vtt *.ass *.ssa)"), qsTr("All files (*)")]
-        onAccepted: appSession.loadSubtitleFile(selectedFile)
+    Loader {
+        id: subtitleDialogLoader
+        active: false
+        sourceComponent: Component {
+            FileDialog {
+                title: qsTr("Load subtitles")
+                nameFilters: [qsTr("Subtitles (*.srt *.vtt *.ass *.ssa)"), qsTr("All files (*)")]
+                onAccepted: appSession.loadSubtitleFile(selectedFile)
+            }
+        }
     }
 
-    FileDialog {
-        id: translationDialog
-        title: qsTr("Load translation subtitles")
-        nameFilters: [qsTr("Subtitles (*.srt *.vtt *.ass *.ssa)"), qsTr("All files (*)")]
-        onAccepted: appSession.loadTranslationFile(selectedFile)
+    Loader {
+        id: translationDialogLoader
+        active: false
+        sourceComponent: Component {
+            FileDialog {
+                title: qsTr("Load translation subtitles")
+                nameFilters: [qsTr("Subtitles (*.srt *.vtt *.ass *.ssa)"), qsTr("All files (*)")]
+                onAccepted: appSession.loadTranslationFile(selectedFile)
+            }
+        }
     }
 
-    SubtitleSearchDialog {
-        id: subtitleSearchDialog
-        session: appSession
+    Loader {
+        id: subtitleSearchLoader
+        active: false
+        sourceComponent: Component {
+            SubtitleSearchDialog {
+                session: appSession
+            }
+        }
     }
 
-    PodcastDialog {
-        id: podcastDialog
-        session: appSession
+    Loader {
+        id: podcastLoader
+        active: false
+        sourceComponent: Component {
+            PodcastDialog {
+                session: appSession
+            }
+        }
     }
 
-    AsrDialog {
-        id: asrDialog
-        objectName: "asrDialog"
-        session: appSession
+    Loader {
+        id: asrLoader
+        active: false
+        sourceComponent: Component {
+            AsrDialog {
+                objectName: "asrDialog"
+                session: appSession
+            }
+        }
     }
     // Speech add-on removed/disabled while its dialog is open: the
     // feature surface goes away with it (#133).
     Connections {
         target: Plugins
         function onChanged() {
-            if (!Plugins.speechAvailable && asrDialog.opened)
-                asrDialog.close()
-            if (!Plugins.subtitleSearchAvailable && subtitleSearchDialog.opened)
-                subtitleSearchDialog.close()
-            if (!Plugins.podcastAvailable && podcastDialog.opened)
-                podcastDialog.close()
+            if (!Plugins.speechAvailable && window.asrOpened)
+                asrLoader.item.close()
+            if (!Plugins.subtitleSearchAvailable && window.subtitleSearchOpened)
+                subtitleSearchLoader.item.close()
+            if (!Plugins.podcastAvailable && window.podcastOpened)
+                podcastLoader.item.close()
         }
     }
 
@@ -380,7 +464,7 @@ ApplicationWindow {
         context: Qt.ApplicationShortcut
         enabled: window.playerKeys
         onActivated: {
-            const resume = dictionary.opened
+            const resume = window.dictionaryOpened
             window.dismissStudyPopups()
             if (resume)
                 window.player.paused = false
@@ -470,26 +554,26 @@ ApplicationWindow {
     Shortcut { sequence: "L"; enabled: window.playerKeys; onActivated: window.cycleLayout() }
     Shortcut {
         sequence: "Escape"
-        enabled: window.fullscreen && !dictionary.opened && !settingsDialog.opened && !historyDialog.opened && !shortcuts.opened
-                 && !subtitleSearchDialog.opened && !asrDialog.opened && !signInDialog.opened
-                 && !window.learningOpen
+        enabled: window.fullscreen && !window.dictionaryOpened && !window.settingsOpened && !window.historyOpened
+                 && !window.shortcutsOpened && !window.subtitleSearchOpened && !window.asrOpened
+                 && !window.signInOpened && !window.learningOpen
         onActivated: window.showNormal()
     }
-    Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; onActivated: videoDialog.open() }
+    Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; onActivated: ensure(videoDialogLoader).open() }
     Shortcut {
         sequence: "Ctrl+W"
         context: Qt.ApplicationShortcut
         enabled: appSession.hasMedia || window.learningOpen
         onActivated: window.goHome()
     }
-    Shortcut { sequence: "Ctrl+,"; context: Qt.ApplicationShortcut; onActivated: settingsDialog.open() }
+    Shortcut { sequence: "Ctrl+,"; context: Qt.ApplicationShortcut; onActivated: window.openSettings() }
     Shortcut {
         sequence: "H"
         context: Qt.ApplicationShortcut
-        enabled: !window.typing || historyDialog.opened
-        onActivated: historyDialog.opened ? historyDialog.close() : historyDialog.open()
+        enabled: !window.typing || window.historyOpened
+        onActivated: window.historyOpened ? historyLoader.item.close() : window.openHistory()
     }
-    Shortcut { sequences: ["?", "F1"]; enabled: !window.typing; onActivated: shortcuts.open() }
+    Shortcut { sequences: ["?", "F1"]; enabled: !window.typing; onActivated: window.openShortcuts() }
     Shortcut { sequence: "Ctrl+Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
 }
 

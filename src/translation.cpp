@@ -22,6 +22,7 @@
 #include <QVariant>
 #include <QVoice>
 
+#include <algorithm>
 #include <memory>
 
 namespace {
@@ -57,10 +58,12 @@ QString TranslationService::cacheKey(const QString &provider, const QString &fro
 }
 
 void TranslationService::translate(const QString &input, const QString &from, const QString &to, QObject *context,
-                                   TranslateCallback callback)
+                                   TranslateCallback callback, bool priority)
 {
-    translateMany({input}, from, to, context,
-                  [callback](const QStringList &results, const QString &error) { callback(results.value(0), error); });
+    translateMany(
+        {input}, from, to, context,
+        [callback](const QStringList &results, const QString &error) { callback(results.value(0), error); }, {},
+        priority);
 }
 
 QString TranslationService::cachedTranslation(const QString &text, const QString &from, const QString &to) const
@@ -72,22 +75,29 @@ QString TranslationService::cachedTranslation(const QString &text, const QString
         return trimmed;
     // A translation already shown stays usable offline and when saving,
     // whichever add-on (or older built-in provider) made it, even if that
-    // add-on was later removed. Cache keys end with "|from|to|text".
+    // add-on was later removed. Cache keys end with "|from|to|text";
+    // the suffix index (#180) finds them without scanning the cache.
     const QString suffix = u'|' + from + u'|' + to + u'|' + trimmed;
-    for (auto it = m_cache.constBegin(); it != m_cache.constEnd(); ++it) {
-        if (it.key().endsWith(suffix) && !it.value().isEmpty())
-            return it.value();
+    for (const QString &key : m_cacheBySuffix.value(suffix)) {
+        const QString value = m_cache.value(key);
+        if (!value.isEmpty())
+            return value;
     }
     return {};
 }
 
 void TranslationService::translateMany(const QStringList &texts, const QString &from, const QString &to,
-                                       QObject *context, TranslateManyCallback callback)
+                                       QObject *context, TranslateManyCallback callback, TranslateManyCallback progress,
+                                       bool priority)
 {
     QPointer<QObject> guard(context);
     auto deliver = [guard, callback](const QStringList &results, const QString &error) {
         if (guard)
             callback(results, error);
+    };
+    auto report = [guard, progress](const QStringList &results) {
+        if (guard && progress)
+            progress(results, QString());
     };
 
     QStringList trimmed;
@@ -128,7 +138,6 @@ void TranslationService::translateMany(const QStringList &texts, const QString &
     constexpr int limit = 10;           // Session sends batches of 10; keep the limit aligned.
     constexpr int maxBatchChars = 8000; // One provider call must stay a sane size.
     int offset = 0;
-    int jobsLeft = 0;
     auto shared = std::make_shared<QStringList>(results);
     auto errorShared = std::make_shared<QString>();
     auto remaining = std::make_shared<int>(0);
@@ -138,6 +147,9 @@ void TranslationService::translateMany(const QStringList &texts, const QString &
             return;
         deliver(*shared, *errorShared);
     };
+    // Lines already cached show at once, before the add-on answers (#175).
+    if (std::any_of(shared->cbegin(), shared->cend(), [](const QString &r) { return !r.isEmpty(); }))
+        report(*shared);
 
     while (offset < missing.size()) {
         int n = 0;
@@ -150,162 +162,222 @@ void TranslationService::translateMany(const QStringList &texts, const QString &
         QStringList chunk = missing.mid(offset, n);
         QList<int> chunkAt = missingAt.mid(offset, n);
         offset += n;
-        ++jobsLeft;
         ++(*remaining);
-        Job job;
-        job.texts = chunk;
-        job.from = from;
-        job.to = to;
-        job.context = context;
-        job.callback = [shared, errorShared, chunkAt, finishChunk](const QStringList &part, const QString &error) {
+        auto job = std::make_shared<Job>();
+        job->texts = chunk;
+        job->results = QStringList(chunk.size());
+        job->from = from;
+        job->to = to;
+        job->context = context;
+        job->priority = priority;
+        job->callback = [shared, errorShared, chunkAt, finishChunk](const QStringList &part, const QString &error) {
             for (int i = 0; i < chunkAt.size() && i < part.size(); ++i)
                 (*shared)[chunkAt[i]] = part[i];
             if (!error.isEmpty() && errorShared->isEmpty())
                 *errorShared = error;
             finishChunk();
         };
-        enqueue(std::move(job));
+        job->progress = [shared, chunkAt, report](const QStringList &part, const QString &) {
+            for (int i = 0; i < chunkAt.size() && i < part.size(); ++i)
+                if (!part[i].isEmpty())
+                    (*shared)[chunkAt[i]] = part[i];
+            report(*shared);
+        };
+        enqueue(job);
     }
-    Q_UNUSED(jobsLeft);
 }
 
-void TranslationService::enqueue(Job job)
+void TranslationService::enqueue(JobPtr job)
 {
-    m_queue.append(std::move(job));
+    if (job->priority) {
+        // Ahead of queued lookahead, behind words clicked earlier (#175).
+        qsizetype at = 0;
+        while (at < m_queue.size() && m_queue.at(at)->priority)
+            ++at;
+        m_queue.insert(at, job);
+    } else {
+        m_queue.append(job);
+    }
     pump();
 }
 
 void TranslationService::pump()
 {
-    if (m_busy || m_queue.isEmpty())
+    if (m_active || m_queue.isEmpty())
         return;
-    Job job = m_queue.takeFirst();
-    if (!job.context) {
+    JobPtr job = m_queue.takeFirst();
+    if (!job->context) {
         pump();
         return;
     }
-    m_busy = true;
-    dispatch(std::move(job));
+    m_active = job;
+    dispatch(job);
 }
 
-void TranslationService::completeJob(Job job, const QStringList &results, const QString &error)
+void TranslationService::completeJob(JobPtr job, const QString &error)
 {
-    m_busy = false;
-    if (job.context && job.callback)
-        job.callback(results, error);
+    if (m_active == job)
+        m_active.reset();
+    if (job->context && job->callback)
+        job->callback(job->results, error);
     pump();
 }
 
-void TranslationService::dispatch(Job job)
+void TranslationService::reportProgress(const JobPtr &job)
+{
+    if (job->context && job->progress)
+        job->progress(job->results, QString());
+}
+
+bool TranslationService::yieldToPriority(const JobPtr &job)
+{
+    if (job->priority)
+        return false;
+    bool waiting = false;
+    for (const JobPtr &queued : m_queue)
+        waiting = waiting || queued->priority;
+    if (!waiting)
+        return false;
+    // Pause this lookahead batch between lines; it resumes right after
+    // the clicked word, ahead of other queued lookahead, so playback
+    // translation is delayed by one word, never starved (#175).
+    if (m_active == job)
+        m_active.reset();
+    qsizetype at = 0;
+    while (at < m_queue.size() && m_queue.at(at)->priority)
+        ++at;
+    m_queue.insert(at, job);
+    pump();
+    return true;
+}
+
+void TranslationService::dispatch(JobPtr job)
 {
     // Add-on only (issue #131): provider fixes ship as an add-on update,
     // not a LangPlayer release, and there is no built-in provider behind
     // it. The add-on is looked up for every job, so installing or
     // updating one takes effect for new lines without restarting.
-    if (const Plugins::Plugin *addon = Plugins::instance()->translatePluginFor(job.from, job.to)) {
-        dispatchViaAddon(std::move(job), addon->id);
+    if (const Plugins::Plugin *addon = Plugins::instance()->translatePluginFor(job->from, job->to)) {
+        dispatchViaAddon(job, addon->id);
         return;
     }
-    completeJob(std::move(job), QStringList(job.texts.size(), QString()),
-                tr("Install a translation add-on in Settings → Add-ons to translate new lines."));
+    completeJob(job, tr("Install a translation add-on in Settings → Add-ons to translate new lines."));
 }
 
-void TranslationService::dispatchViaAddon(Job job, const QString &addonId)
+void TranslationService::dispatchViaAddon(JobPtr job, const QString &addonId)
 {
-    const Plugins::Plugin *found = Plugins::instance()->translatePluginFor(job.from, job.to);
+    const Plugins::Plugin *found = Plugins::instance()->translatePluginFor(job->from, job->to);
     if (!found || found->id != addonId) {
-        completeJob(std::move(job), QStringList(job.texts.size(), QString()),
-                    tr("Install a translation add-on in Settings → Add-ons to translate new lines."));
+        completeJob(job, tr("Install a translation add-on in Settings → Add-ons to translate new lines."));
         return;
     }
     // One line, or an older add-on with no batch support: the original
     // one-line-at-a-time contract, unchanged.
-    if (job.texts.size() <= 1 || !found->batchTranslate) {
-        dispatchViaAddonSequential(std::move(job), addonId);
+    if (job->texts.size() <= 1 || !found->batchTranslate) {
+        dispatchViaAddonSequential(job, addonId);
         return;
     }
     const Plugins::Plugin plugin = *found;
-    const QStringList texts = job.texts;
-    const QString from = job.from;
-    const QString to = job.to;
+    const QStringList texts = job->texts;
+    const QString from = job->from;
+    const QString to = job->to;
     // The active line is first in the batch, and one provider call for
     // ten lines answers about as fast as one call for the active line
-    // alone, so batching does not delay what is on screen.
+    // alone, so batching does not delay what is on screen. A clicked
+    // word queued during this one call runs next, ahead of lookahead.
     Plugins::instance()->translateMany(
-        plugin, texts, from, to,
-        [this, job = std::move(job), addonId](const QStringList &translated, const QString &error) mutable {
-            if (!error.isEmpty() || translated.size() != job.texts.size()) {
+        plugin, texts, from, to, [this, job, addonId](const QStringList &translated, const QString &error) {
+            if (!error.isEmpty() || translated.size() != job->texts.size()) {
                 // Mismatch, provider failure or an add-on that claimed
                 // batch support but cannot do it: same lines, one by
                 // one, exactly as before batching existed.
-                dispatchViaAddonSequential(std::move(job), addonId);
+                dispatchViaAddonSequential(job, addonId);
                 return;
             }
+            job->results = translated;
+            job->next = job->texts.size();
             for (qsizetype i = 0; i < translated.size(); ++i)
-                finishTranslation(cacheKey(QStringLiteral("addon:") + addonId, job.from, job.to, job.texts[i]),
+                finishTranslation(cacheKey(QStringLiteral("addon:") + addonId, job->from, job->to, job->texts[i]),
                                   translated[i]);
-            completeJob(std::move(job), translated, QString());
+            completeJob(job, QString());
         });
 }
 
-void TranslationService::dispatchViaAddonSequential(Job job, const QString &addonId)
+void TranslationService::dispatchViaAddonSequential(JobPtr job, const QString &addonId)
 {
-    struct State {
-        Job job;
-        QStringList results;
-        qsizetype at = 0;
-    };
-    auto state = std::make_shared<State>();
-    state->results = QStringList(job.texts.size());
-    state->job = std::move(job);
-    // One line at a time: the old contract is a single word or line per
-    // run, and lookahead batches must not spawn a process per line at
-    // once. Batch-capable add-ons take the one-run path above instead.
-    auto step = std::make_shared<std::function<void()>>();
-    *step = [this, state, step, addonId]() {
-        if (state->at >= state->job.texts.size()) {
-            completeJob(std::move(state->job), state->results, QString());
-            return;
-        }
-        const Plugins::Plugin *found = Plugins::instance()->translatePluginFor(state->job.from, state->job.to);
-        if (!found || found->id != addonId) {
-            // Removed or switched off mid-batch: lines already done stay
-            // cached, the rest get the plain install message.
-            completeJob(std::move(state->job), state->results,
-                        tr("Install a translation add-on in Settings → Add-ons to translate new lines."));
-            return;
-        }
-        const Plugins::Plugin plugin = *found;
-        const qsizetype at = state->at;
-        Plugins::instance()->translate(
-            plugin, state->job.texts[at], state->job.from, state->job.to,
-            [this, state, step, at, addonId](const QString &translated, const QString &error) {
-                if (!error.isEmpty() || translated.isEmpty()) {
-                    // Plain message only, never the provider's own words:
-                    // lines already done stay cached and shown.
-                    completeJob(std::move(state->job), state->results,
-                                tr("The translation add-on could not translate that. Check it in "
-                                   "Settings → Add-ons, or try again."));
-                    return;
-                }
-                state->results[at] = translated;
-                finishTranslation(
-                    cacheKey(QStringLiteral("addon:") + addonId, state->job.from, state->job.to, state->job.texts[at]),
-                    translated);
-                state->at = at + 1;
-                (*step)();
-            });
-    };
-    (*step)();
+    if (!job->context || job->next >= job->texts.size()) {
+        completeJob(job, QString());
+        return;
+    }
+    if (yieldToPriority(job))
+        return;
+    const Plugins::Plugin *found = Plugins::instance()->translatePluginFor(job->from, job->to);
+    if (!found || found->id != addonId) {
+        // Removed or switched off mid-batch: lines already done stay
+        // cached and shown, the rest get the plain install message.
+        completeJob(job, tr("Install a translation add-on in Settings → Add-ons to translate new lines."));
+        return;
+    }
+    const Plugins::Plugin plugin = *found;
+    const qsizetype at = job->next;
+    Plugins::instance()->translate(
+        plugin, job->texts[at], job->from, job->to,
+        [this, job, at, addonId](const QString &translated, const QString &error) {
+            if (!error.isEmpty() || translated.isEmpty()) {
+                // Plain message only, never the provider's own words:
+                // lines already done stay cached and shown.
+                completeJob(job, tr("The translation add-on could not translate that. Check it in "
+                                    "Settings → Add-ons, or try again."));
+                return;
+            }
+            job->results[at] = translated;
+            finishTranslation(cacheKey(QStringLiteral("addon:") + addonId, job->from, job->to, job->texts[at]),
+                              translated);
+            job->next = at + 1;
+            // Show this line now; do not wait for the rest (#175).
+            reportProgress(job);
+            dispatchViaAddonSequential(job, addonId);
+        });
+}
+
+// The indexable part of a cache key: everything from the first '|'
+// ("|from|to|text"). Providers never contain '|', and the text may.
+static QString cacheSuffix(const QString &key)
+{
+    const qsizetype at = key.indexOf(u'|');
+    return at < 0 ? QString() : key.mid(at);
+}
+
+void TranslationService::indexCacheEntry(const QString &key)
+{
+    const QString suffix = cacheSuffix(key);
+    if (!suffix.isEmpty() && !m_cacheBySuffix[suffix].contains(key))
+        m_cacheBySuffix[suffix] << key;
+}
+
+void TranslationService::unindexCacheEntry(const QString &key)
+{
+    const QString suffix = cacheSuffix(key);
+    auto it = m_cacheBySuffix.find(suffix);
+    if (it == m_cacheBySuffix.end())
+        return;
+    it->removeAll(key);
+    if (it->isEmpty())
+        m_cacheBySuffix.erase(it);
 }
 
 void TranslationService::finishTranslation(const QString &key, const QString &result)
 {
-    if (!m_cache.contains(key))
+    if (!m_cache.contains(key)) {
         m_cacheOrder << key;
+        indexCacheEntry(key);
+    }
     m_cache.insert(key, result);
-    while (m_cacheOrder.size() > kMaxCache)
-        m_cache.remove(m_cacheOrder.takeFirst());
+    while (m_cacheOrder.size() > kMaxCache) {
+        const QString evicted = m_cacheOrder.takeFirst();
+        m_cache.remove(evicted);
+        unindexCacheEntry(evicted);
+    }
     m_saveTimer.start();
 }
 
@@ -320,8 +392,10 @@ void TranslationService::loadCache()
         if (pair.size() != 2)
             continue;
         const QString key = pair[0].toString();
-        if (!m_cache.contains(key))
+        if (!m_cache.contains(key)) {
             m_cacheOrder << key;
+            indexCacheEntry(key);
+        }
         m_cache.insert(key, pair[1].toString());
     }
 }
@@ -450,7 +524,8 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
         emit changed();
     } else {
         m_service->translate(
-            word, studyLang, nativeLang, this, [this, serial](const QString &result, const QString &error) {
+            word, studyLang, nativeLang, this,
+            [this, serial](const QString &result, const QString &error) {
                 if (serial != m_serial)
                     return;
                 m_translation = result;
@@ -458,7 +533,8 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
                     result.isEmpty() ? (error.isEmpty() ? tr("(No translation available)") : error) : QString();
                 m_translating = false;
                 emit changed();
-            });
+            },
+            true); // clicked word jumps ahead of lookahead lines (#175)
     }
     m_service->lookup(word, studyLang, nativeLang, this, [this, serial](const TranslationService::DictResult &r) {
         if (serial != m_serial)

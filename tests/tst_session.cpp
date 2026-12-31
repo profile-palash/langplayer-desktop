@@ -1,7 +1,9 @@
 #include "appsettings.h"
 #include "backup.h"
 #include "contextai.h"
+#include "cuemodel.h"
 #include "plugins.h"
+#include "secretstore.h"
 #include "session.h"
 #include "subtitlesearch.h"
 #include "translation.h"
@@ -1172,6 +1174,90 @@ private slots:
         Plugins::instance()->refresh();
     }
 
+    // Issue #175: with a sequential (old) add-on, lookahead lines are
+    // reported as each arrives, and a clicked word jumps ahead of the
+    // queued lookahead lines instead of waiting for the whole batch.
+    void translatedLinesArrivePerLineAndClickedWordFirst()
+    {
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Translate plugin setup needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        const QString zipPath = dir.filePath(QStringLiteral("slow-translate.zip"));
+        QVERIFY(writeFile(
+            zipPath, makeZip({{QStringLiteral("plugin.json"),
+                               QByteArray(R"({"id":"test.slow","name":"Slow Translator","version":"1.0.0",)"
+                                          R"("apiVersion":1,"type":"translate","hosts":[],"languages":["en","bn"],)"
+                                          R"("entry":{"type":"python","file":"main.py"}})")},
+                              {QStringLiteral("main.py"),
+                               QByteArray("import json,os,sys,time\n"
+                                          "req=json.load(sys.stdin)\n"
+                                          "if req.get('action')=='translate':\n"
+                                          "    log=os.path.join(os.path.dirname(os.getcwd()),'slow-order.txt')\n"
+                                          "    f=open(log,'a');f.write(req['text']+'\\n');f.close()\n"
+                                          "    time.sleep(0.12)\n"
+                                          "    print(json.dumps({'ok':True,'text':'bn:'+req['text']}))\n"
+                                          "else:\n"
+                                          "    print(json.dumps({'ok':True}))\n")}})));
+        Plugins::instance()->refresh();
+        QVERIFY(Plugins::instance()->installFromFile(QUrl::fromLocalFile(zipPath)));
+        QTRY_VERIFY_WITH_TIMEOUT(!Plugins::instance()->busy(), 10000);
+
+        TranslationService service;
+        const QString tag = dir.path();
+        QStringList lines;
+        for (int i = 0; i < 5; ++i)
+            lines << QStringLiteral("slow line %1 %2").arg(i).arg(tag);
+        QList<QStringList> progress;
+        bool manyDone = false;
+        bool wordDone = false;
+        bool wordBeforeMany = false;
+        QStringList results;
+        service.translateMany(
+            lines, QStringLiteral("en"), QStringLiteral("bn"), &service,
+            [&](const QStringList &texts, const QString &error) {
+                QVERIFY(error.isEmpty());
+                results = texts;
+                manyDone = true;
+            },
+            [&](const QStringList &texts, const QString &) { progress << texts; });
+        // Clicked word while the first lookahead line is still running.
+        service.translate(
+            QStringLiteral("clicked %1").arg(tag), QStringLiteral("en"), QStringLiteral("bn"), &service,
+            [&](const QString &text, const QString &error) {
+                QVERIFY(error.isEmpty());
+                QCOMPARE(text, QStringLiteral("bn:clicked ") + tag);
+                wordDone = true;
+                wordBeforeMany = !manyDone;
+            },
+            true);
+        QTRY_VERIFY_WITH_TIMEOUT(manyDone && wordDone, 15000);
+        QVERIFY(wordBeforeMany);
+        QCOMPARE(results.size(), 5);
+        for (int i = 0; i < 5; ++i)
+            QCOMPARE(results.at(i), QStringLiteral("bn:") + lines.at(i));
+        // Per-line progress: first report has only line 0, later ones fill in.
+        QVERIFY(progress.size() >= 5);
+        QCOMPARE(progress.first().size(), 5);
+        QCOMPARE(progress.first().at(0), QStringLiteral("bn:") + lines.at(0));
+        QVERIFY(progress.first().at(1).isEmpty());
+        QCOMPARE(progress.last(), results);
+        // Add-on order: line 0, clicked word, then the rest of lookahead.
+        QFile log(dir.filePath(QStringLiteral("plugins/slow-order.txt")));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QStringList order = QString::fromUtf8(log.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        QCOMPARE(order.size(), 6);
+        QCOMPARE(order.at(0), lines.at(0));
+        QCOMPARE(order.at(1), QStringLiteral("clicked ") + tag);
+        QCOMPARE(order.at(2), lines.at(1));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
+    }
+
     // Issues #130/#131: translation and Context are add-on only. No
     // add-on gives a plain install message (no built-in fallback), an
     // updated add-on is used for new lines/words without restarting
@@ -1400,7 +1486,11 @@ private slots:
         settings->importJson(QJsonObject{}); // runs migration
         QCOMPARE(store.value(QStringLiteral("pluginSettings/context-ai/provider")).toString(),
                  QStringLiteral("anthropic"));
-        QCOMPARE(store.value(QStringLiteral("pluginSettings/context-ai/apiKey")).toString(),
+        // The key goes to the keychain when available (#188), else
+        // the plain settings fallback; either way it reads back here
+        // and never travels in the export below.
+        QCOMPARE(SecretStore::instance()->read(QStringLiteral("plugin/context-ai/apiKey"),
+                                               QStringLiteral("pluginSettings/context-ai/apiKey")),
                  QStringLiteral("migrated-key"));
         QCOMPARE(store.value(QStringLiteral("pluginSettings/context-ai/model")).toString(), QStringLiteral("m1"));
         QCOMPARE(store.value(QStringLiteral("pluginSettings/context-ai/prompt")).toString(),
@@ -1410,6 +1500,8 @@ private slots:
         const QJsonObject exported = settings->exportJson();
         for (auto it = exported.begin(); it != exported.end(); ++it)
             QVERIFY2(!it.key().startsWith(QStringLiteral("pluginSettings/")), qPrintable(it.key()));
+        SecretStore::instance()->remove(QStringLiteral("plugin/context-ai/apiKey"),
+                                        QStringLiteral("pluginSettings/context-ai/apiKey"));
         store.remove(QStringLiteral("pluginSettings/context-ai"));
         if (oldProvider.isValid())
             store.setValue(QStringLiteral("pluginSettings/context-ai/provider"), oldProvider);
@@ -1622,6 +1714,64 @@ private slots:
         const int timeRole = roles.key("timeLabel");
         QCOMPARE(m->data(m->index(1), textRole).toString(), QStringLiteral("How are you?"));
         QCOMPARE(m->data(m->index(3), timeRole).toString(), QStringLiteral("00:12"));
+    }
+
+    // #187: one cue inserted/removed/changed in the middle of a long
+    // transcript must touch only that row, not tear down and reinsert
+    // every delegate after it.
+    void cueModelSmallDiff()
+    {
+        CueModel model;
+        CueList cues;
+        for (int i = 0; i < 1500; ++i)
+            cues << Cue{i + 1, i * 2000, i * 2000 + 1000, QStringLiteral("Line %1").arg(i)};
+        model.setCues(cues);
+        QCOMPARE(model.count(), 1500);
+        model.setTranslation(1000, QStringLiteral("translated"));
+
+        QSignalSpy inserted(&model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(&model, &QAbstractItemModel::rowsRemoved);
+        CueList withInsert = cues;
+        withInsert.insert(750, Cue{9999, 750 * 2000 - 500, 750 * 2000 - 100, QStringLiteral("Inserted")});
+        model.setCues(withInsert);
+        QCOMPARE(model.count(), 1501);
+        QCOMPARE(removed.count(), 0);
+        QCOMPARE(inserted.count(), 1);
+        QCOMPARE(inserted.first().at(1).toInt(), 750);
+        QCOMPARE(inserted.first().at(2).toInt(), 750);
+        // Row index follows the insert: translation still lands on its cue.
+        const int translationRole = model.roleNames().key("translation");
+        QCOMPARE(model.data(model.index(1000), translationRole).toString(), QStringLiteral("translated"));
+
+        inserted.clear();
+        model.setCues(cues); // remove the inserted cue again
+        QCOMPARE(model.count(), 1500);
+        QCOMPARE(inserted.count(), 0);
+        QCOMPARE(removed.count(), 1);
+        QCOMPARE(removed.first().at(1).toInt(), 750);
+        QCOMPARE(removed.first().at(2).toInt(), 750);
+
+        // One cue's text changes in place: dataChanged for that row only.
+        QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+        CueList edited = cues;
+        edited[800].text = QStringLiteral("Edited line");
+        model.setCues(edited);
+        QCOMPARE(model.count(), 1500);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(changed.first().at(0).value<QModelIndex>().row(), 800);
+        QCOMPARE(changed.first().at(1).value<QModelIndex>().row(), 800);
+        const int textRole = model.roleNames().key("cueText");
+        QCOMPARE(model.data(model.index(800), textRole).toString(), QStringLiteral("Edited line"));
+
+        // Appending (cues streaming in) still inserts only the tail.
+        inserted.clear();
+        removed.clear();
+        CueList appended = edited;
+        appended << Cue{1501, 1500 * 2000, 1500 * 2000 + 1000, QStringLiteral("Tail")};
+        model.setCues(appended);
+        QCOMPARE(removed.count(), 0);
+        QCOMPARE(inserted.count(), 1);
+        QCOMPARE(inserted.first().at(1).toInt(), 1500);
     }
 
     void words()

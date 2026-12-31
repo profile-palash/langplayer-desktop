@@ -1,11 +1,13 @@
 #include "asr.h"
 
+#include "addonprocess.h"
 #include "appsettings.h"
 #include "mpvitem.h"
+#include "network.h"
 #include "plugins.h"
+#include "streamdownload.h"
 #include "streamregistry.h"
 
-#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -13,9 +15,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QProcess>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QStandardPaths>
 #include <QtConcurrent>
 #include <QTemporaryFile>
@@ -41,7 +43,6 @@ QString langCode(const QString &any)
 AsrEngine::AsrEngine(QObject *parent)
     : QObject(parent)
 {
-    m_nam.setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
     m_cancel = std::make_shared<std::atomic_bool>(false);
     m_bufferWaitTimer.setInterval(400);
     connect(&m_bufferWaitTimer, &QTimer::timeout, this, &AsrEngine::waitForBufferThenRun);
@@ -193,10 +194,8 @@ void AsrEngine::cancel()
     m_extractInFlight = false;
     ++m_chunkEpoch;
     m_bufferWaitTimer.stop();
-    if (m_reply) {
-        m_reply->abort();
-        m_reply.clear();
-    }
+    if (m_download)
+        m_download->abort();
 }
 
 void AsrEngine::downloadModel(const QString &id)
@@ -222,8 +221,10 @@ void AsrEngine::downloadModel(const QString &id)
 void AsrEngine::deleteModel(const QString &id)
 {
     const QString path = modelPath(id);
-    if (!path.isEmpty())
+    if (!path.isEmpty()) {
         QFile::remove(path);
+        QFile::remove(path + QStringLiteral(".part"));
+    }
     emit modelsChanged();
     setStatus(tr("Model removed."));
 }
@@ -237,53 +238,57 @@ void AsrEngine::startDownload(const ModelInfo &info)
     setStatus(tr("Downloading %1…").arg(info.label));
     QDir().mkpath(modelsDir());
 
+    // Stream the model to a partial file beside its destination,
+    // hashing as it arrives (#179): the medium model is ~514 MiB and
+    // must never be held whole in memory. The partial file only
+    // becomes the model after its size and SHA-256 verify; a
+    // cancelled or failed download removes it, so it can never be
+    // mistaken for an installed model.
+    const QString path = modelPath(info.id);
+    const QString partial = path + QStringLiteral(".part");
     QNetworkRequest req(QUrl(info.url));
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    m_reply = m_nam.get(req);
-    QNetworkReply *reply = m_reply;
-    connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64 total) {
-        if (total > 0)
-            setProgress(double(received) / double(total));
-    });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, info] {
-        reply->deleteLater();
-        if (m_reply == reply)
-            m_reply.clear();
-        setDownloading(false);
-        if (m_cancel->load() || reply->error() == QNetworkReply::OperationCanceledError) {
-            setStatus(tr("Download cancelled."));
-            setProgress(0);
-            return;
-        }
-        if (reply->error() != QNetworkReply::NoError) {
-            setError(reply->errorString());
-            emit failed(reply->errorString());
-            return;
-        }
-        const QByteArray bytes = reply->readAll();
-        if (bytes.size() != info.bytes ||
-            QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) != info.sha256) {
-            setError(tr("Model download did not match its checksum. Try again."));
-            emit failed(m_errorText);
-            return;
-        }
-        const QString path = modelPath(info.id);
-        QSaveFile file(path);
-        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) < 0 || !file.commit()) {
-            setError(tr("Couldn't save model to %1").arg(path));
-            emit failed(m_errorText);
-            return;
-        }
-        setProgress(1);
-        setStatus(tr("Downloaded %1.").arg(info.label));
-        setCurrentModel(info.id);
-        emit modelsChanged();
-        if (m_generateAfterDownload) {
-            m_generateAfterDownload = false;
-            startTranscription(m_pendingMedia, m_pendingStart, m_pendingDuration, m_pendingLang, modelPath(info.id),
-                               m_pendingAudioTrackId, m_pendingStreaming, m_pendingHeaders);
-        }
-    });
+    m_download = StreamDownload::Download::start(
+        Network::shared(), req, partial, info.bytes, this,
+        [this, info, path, partial](const StreamDownload::Result &result) {
+            m_download.clear();
+            setDownloading(false);
+            if (m_cancel->load() || result.cancelled) {
+                setStatus(tr("Download cancelled."));
+                setProgress(0);
+                return;
+            }
+            if (result.tooLarge || (result.ok && (result.bytes != info.bytes || result.sha256 != info.sha256))) {
+                QFile::remove(partial);
+                setError(tr("Model download did not match its checksum. Try again."));
+                emit failed(m_errorText);
+                return;
+            }
+            if (!result.ok) {
+                setError(result.errorString);
+                emit failed(result.errorString);
+                return;
+            }
+            QString saveError;
+            if (!StreamDownload::replaceFile(partial, path, &saveError)) {
+                setError(tr("Couldn't save model to %1").arg(path));
+                emit failed(m_errorText);
+                return;
+            }
+            setProgress(1);
+            setStatus(tr("Downloaded %1.").arg(info.label));
+            setCurrentModel(info.id);
+            emit modelsChanged();
+            if (m_generateAfterDownload) {
+                m_generateAfterDownload = false;
+                startTranscription(m_pendingMedia, m_pendingStart, m_pendingDuration, m_pendingLang, modelPath(info.id),
+                                   m_pendingAudioTrackId, m_pendingStreaming, m_pendingHeaders);
+            }
+        },
+        [this](qint64 received, qint64 total) {
+            if (total > 0)
+                setProgress(double(received) / double(total));
+        });
 }
 
 void AsrEngine::generate(const QString &mediaPath, double startSeconds, double durationSeconds, const QString &language,
@@ -867,25 +872,48 @@ CueList AsrEngine::runWhisper(const QString &modelFile, const QVector<float> &pc
     pcmFile.write(reinterpret_cast<const char *>(pcm.constData()), qint64(pcm.size()) * qint64(sizeof(float)));
     pcmFile.flush();
     QProcess proc;
+    AddonProcess::prepare(&proc);
     proc.start(plugin, {QStringLiteral("--model"), modelFile, QStringLiteral("--language"),
                         language.isEmpty() ? QStringLiteral("auto") : language, QStringLiteral("--offset"),
                         QString::number(offsetSec, 'f', 3), QStringLiteral("--pcm"), pcmFile.fileName()});
     if (!proc.waitForStarted(10000))
         return out;
-    // Chunks are at most 90s of audio; allow generous CPU time, honour cancel.
-    while (!proc.waitForFinished(500)) {
+    // Drain stdout/stderr while the add-on runs, capped (#184): a
+    // buggy speech add-on must not fill memory before anyone looks at
+    // its answer. Chunks are at most 90s of audio; allow generous CPU
+    // time, honour cancel, and kill the whole tree either way.
+    constexpr qint64 kMaxWhisperOutputBytes = 8 * 1024 * 1024;
+    QByteArray answer;
+    qint64 stderrBytes = 0;
+    bool tooLarge = false;
+    const auto drain = [&] {
+        const QByteArray chunk = proc.readAllStandardOutput();
+        if (answer.size() + chunk.size() > kMaxWhisperOutputBytes)
+            tooLarge = true;
+        else
+            answer += chunk;
+        stderrBytes += proc.readAllStandardError().size();
+        if (stderrBytes > kMaxWhisperOutputBytes)
+            tooLarge = true;
+    };
+    while (proc.state() != QProcess::NotRunning) {
         if (m_cancel && m_cancel->load()) {
-            proc.kill();
+            AddonProcess::killTree(&proc);
             proc.waitForFinished(2000);
             return out;
         }
-        if (proc.state() == QProcess::NotRunning)
-            break;
+        proc.waitForReadyRead(200);
+        drain();
+        if (tooLarge) {
+            AddonProcess::killTree(&proc);
+            proc.waitForFinished(2000);
+            return out;
+        }
     }
-    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+    drain();
+    if (tooLarge || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
         return out;
-    const QJsonArray cues =
-        QJsonDocument::fromJson(proc.readAllStandardOutput()).object().value(QStringLiteral("cues")).toArray();
+    const QJsonArray cues = QJsonDocument::fromJson(answer).object().value(QStringLiteral("cues")).toArray();
     int i = 0;
     for (const QJsonValue &v : cues) {
         const QJsonObject o = v.toObject();

@@ -3,7 +3,6 @@
 #include "subtitles.h"
 
 #include <QFuture>
-#include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
@@ -14,6 +13,10 @@
 #include <memory>
 
 class MpvItem;
+
+namespace StreamDownload {
+class Download;
+}
 
 // On-demand whisper.cpp models + progressive transcription. Models live under
 // AppDataLocation/models/whisper/ and are never bundled in the installer.
@@ -120,8 +123,8 @@ private:
         double b = 0;
     };
 
-    QNetworkAccessManager m_nam;
-    QPointer<QNetworkReply> m_reply;
+    // In-flight model download, streamed to a partial file (#179).
+    QPointer<StreamDownload::Download> m_download;
     QPointer<MpvItem> m_player;
     QTimer m_bufferWaitTimer;
     std::shared_ptr<std::atomic_bool> m_cancel;

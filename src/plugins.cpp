@@ -1,11 +1,14 @@
 #include "plugins.h"
 
+#include "addonprocess.h"
 #include "apppaths.h"
 #include "appsettings.h"
 #include "archive.h"
+#include "network.h"
+#include "secretstore.h"
+#include "streamdownload.h"
 
 #include <QCoreApplication>
-#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -14,7 +17,6 @@
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
@@ -25,8 +27,7 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QtMath>
-
-#include <zlib.h>
+#include <QUuid>
 
 #include <algorithm>
 
@@ -34,73 +35,31 @@ namespace {
 Plugins *g_instance = nullptr;
 constexpr int kApiVersion = 1;
 constexpr qint64 kMaxOutputBytes = 8 * 1024 * 1024;
+// stderr is drained while the add-on runs (#184): the first chunk is
+// kept for the plain failure detail, the rest is discarded, and an
+// add-on flooding past the same hard cap as stdout is killed.
+constexpr qint64 kMaxStderrBytes = 8 * 1024 * 1024;
+constexpr qint64 kKeptStderrBytes = 64 * 1024;
 constexpr qint64 kMaxPackageBytes = 64 * 1024 * 1024;
+// latest.json / registry metadata is small; cap it so a hostile or
+// broken server cannot stream unbounded JSON into memory.
+constexpr qint64 kMaxMetadataBytes = 4 * 1024 * 1024;
 
-quint16 le16(const QByteArray &b, qsizetype at)
+void capMetadataReply(QNetworkReply *reply)
 {
-    return quint16(quint8(b[at])) | quint16(quint16(quint8(b[at + 1])) << 8);
-}
-quint32 le32(const QByteArray &b, qsizetype at)
-{
-    return quint32(le16(b, at)) | (quint32(le16(b, at + 2)) << 16);
+    QObject::connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 got, qint64) {
+        if (got > kMaxMetadataBytes)
+            reply->abort();
+    });
 }
 
-// Minimal zip reader (stored + deflate) so plugin packages need no extra library.
-// Returns name -> contents; rejects absolute/parent-escaping names.
-QMap<QString, QByteArray> readZip(const QByteArray &zip, QString *error)
+// Partial downloads live beside the installed add-ons (real disk, not
+// a possibly RAM-backed temp folder) and are removed on every outcome.
+QString partialDownloadPath()
 {
-    QMap<QString, QByteArray> files;
-    qint64 totalPlain = 0;
-    qsizetype at = 0;
-    while (at + 30 <= zip.size() && le32(zip, at) == 0x04034b50) {
-        const quint16 method = le16(zip, at + 8);
-        const quint32 compressedSize = le32(zip, at + 18);
-        const quint32 plainSize = le32(zip, at + 22);
-        const quint16 nameLen = le16(zip, at + 26);
-        const quint16 extraLen = le16(zip, at + 28);
-        const qsizetype nameAt = at + 30;
-        const qsizetype dataAt = nameAt + nameLen + extraLen;
-        totalPlain += plainSize;
-        if (dataAt + compressedSize > zip.size() || plainSize > 512 * 1024 * 1024 || totalPlain > 512 * 1024 * 1024 ||
-            files.size() > 10000) {
-            *error = QStringLiteral("Package is damaged.");
-            return {};
-        }
-        const QString name = QString::fromUtf8(zip.mid(nameAt, nameLen));
-        const QByteArray data = zip.mid(dataAt, compressedSize);
-        at = dataAt + compressedSize;
-        if (name.isEmpty() || name.endsWith(u'/'))
-            continue;
-        const QString clean = QDir::cleanPath(name);
-        if (clean.startsWith(u'/') || clean == u".." || clean.startsWith(QStringLiteral("../"))) {
-            *error = QStringLiteral("Package contains an unsafe path.");
-            return {};
-        }
-        if (method == 0) {
-            files.insert(clean, data);
-        } else if (method == 8) {
-            QByteArray plain(plainSize, Qt::Uninitialized);
-            z_stream stream{};
-            stream.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(data.constData()));
-            stream.avail_in = uInt(data.size());
-            stream.next_out = reinterpret_cast<Bytef *>(plain.data());
-            stream.avail_out = uInt(plain.size());
-            if (inflateInit2(&stream, -MAX_WBITS) != Z_OK || inflate(&stream, Z_FINISH) != Z_STREAM_END ||
-                stream.total_out != plainSize) {
-                inflateEnd(&stream);
-                *error = QStringLiteral("Package is damaged.");
-                return {};
-            }
-            inflateEnd(&stream);
-            files.insert(clean, plain);
-        } else {
-            *error = QStringLiteral("Package uses an unsupported compression.");
-            return {};
-        }
-    }
-    if (files.isEmpty())
-        *error = QStringLiteral("That file is not a plugin package.");
-    return files;
+    return QDir(Plugins::pluginsDir())
+        .filePath(QStringLiteral(".download-") + QUuid::createUuid().toString(QUuid::WithoutBraces) +
+                  QStringLiteral(".part"));
 }
 
 QStringList jsonStrings(const QJsonArray &array)
@@ -1020,6 +979,11 @@ QJsonArray Plugins::validatedSettingsSchema(const QJsonValue &value)
     return out;
 }
 
+QString Plugins::secretStorageText() const
+{
+    return SecretStore::instance()->statusText();
+}
+
 QJsonObject Plugins::pluginSettings(const Plugin &plugin) const
 {
     QSettings settings;
@@ -1027,8 +991,18 @@ QJsonObject Plugins::pluginSettings(const Plugin &plugin) const
     for (const QJsonValue &item : plugin.settingsSchema) {
         const QJsonObject field = item.toObject();
         const QString key = field.value(QStringLiteral("key")).toString();
+        const QString type = field.value(QStringLiteral("type")).toString();
+        if (type == QStringLiteral("password")) {
+            // Keychain when available, plain fallback otherwise; an
+            // old plain copy migrates on first read (#188).
+            const QString secret =
+                SecretStore::instance()->read(QStringLiteral("plugin/%1/%2").arg(plugin.id, key),
+                                              QStringLiteral("pluginSettings/%1/%2").arg(plugin.id, key));
+            values.insert(key, secret.isEmpty() ? field.value(QStringLiteral("default")).toString() : secret);
+            continue;
+        }
         const QVariant stored = settings.value(QStringLiteral("pluginSettings/%1/%2").arg(plugin.id, key));
-        if (field.value(QStringLiteral("type")).toString() == QStringLiteral("switch"))
+        if (type == QStringLiteral("switch"))
             values.insert(key,
                           stored.isValid() ? stored.toBool() : field.value(QStringLiteral("default")).toBool(false));
         else
@@ -1049,11 +1023,17 @@ void Plugins::setPluginSetting(const QString &id, const QString &key, const QVar
                 continue;
             QSettings settings;
             const QString storageKey = QStringLiteral("pluginSettings/%1/%2").arg(id, key);
-            if (field.value(QStringLiteral("type")).toString() == QStringLiteral("switch"))
+            const QString type = field.value(QStringLiteral("type")).toString();
+            if (type == QStringLiteral("password")) {
+                SecretStore::instance()->write(QStringLiteral("plugin/%1/%2").arg(id, key), storageKey,
+                                               value.toString().left(8000));
+            } else if (type == QStringLiteral("switch")) {
                 settings.setValue(storageKey, value.toBool());
-            else
+                settings.sync();
+            } else {
                 settings.setValue(storageKey, value.toString().left(8000));
-            settings.sync();
+                settings.sync();
+            }
             // A theme variant switch applies at once, no restart (#150).
             if (plugin.type == QStringLiteral("theme"))
                 applyActiveThemeFont();
@@ -1138,9 +1118,8 @@ void Plugins::refresh()
             declaresApiKey =
                 declaresApiKey || item.toObject().value(QStringLiteral("key")).toString() == QStringLiteral("apiKey");
         if (!declaresApiKey) {
-            QSettings stored;
-            stored.remove(QStringLiteral("pluginSettings/%1/apiKey").arg(plugin.id));
-            stored.sync();
+            SecretStore::instance()->remove(QStringLiteral("plugin/%1/apiKey").arg(plugin.id),
+                                            QStringLiteral("pluginSettings/%1/apiKey").arg(plugin.id));
         }
     }
     // Install, update, remove, enable, and disable all land here, so the
@@ -1591,46 +1570,32 @@ void Plugins::runSetupAfterInstall(const Plugin &plugin, const QString &version)
         true);
 }
 
-bool Plugins::installDownloadedPython(const QByteArray &zipBytes, QString *error)
+bool Plugins::installDownloadedPython(const QString &path, const QString &downloadedSha256, QString *error)
 {
-    const QString sha = QString::fromLatin1(QCryptographicHash::hash(zipBytes, QCryptographicHash::Sha256).toHex());
-    if (sha.compare(pythonDownloadSha256(), Qt::CaseInsensitive) != 0) {
+    if (!Archive::checksumMatches(downloadedSha256, pythonDownloadSha256(), true)) {
         *error = tr("Could not download Python for add-ons. Check your internet and try again.");
         return false;
     }
-    const QMap<QString, QByteArray> files = readZip(zipBytes, error);
+    QList<Archive::ZipEntry> entries;
+    const auto hasEntry = [&entries](const QString &name) {
+        for (const Archive::ZipEntry &entry : entries)
+            if (entry.name == name)
+                return true;
+        return false;
+    };
     // The embeddable archive is flat; require its real pieces so a
     // truncated or wrong archive never leaves a half runtime behind.
     // (A test archive only has to provide python.exe.)
     const bool testArchive = !qEnvironmentVariable("LANGPLAYER_PYTHON_DOWNLOAD_URL").isEmpty();
-    if (files.isEmpty() || !files.contains(QStringLiteral("python.exe")) ||
-        (!testArchive &&
-         (!files.contains(QStringLiteral("python313.dll")) || !files.contains(QStringLiteral("python313.zip")) ||
-          !files.contains(QStringLiteral("LICENSE.txt"))))) {
+    if (!Archive::listZipEntries(path, &entries, error) || !hasEntry(QStringLiteral("python.exe")) ||
+        (!testArchive && (!hasEntry(QStringLiteral("python313.dll")) || !hasEntry(QStringLiteral("python313.zip")) ||
+                          !hasEntry(QStringLiteral("LICENSE.txt"))))) {
         *error = tr("Could not download Python for add-ons. Check your internet and try again.");
         return false;
     }
-    const QString dest = downloadedPythonDir();
-    const QString staging = dest + QStringLiteral(".staging");
-    QDir(staging).removeRecursively();
-    for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
-        const QString path = QDir(staging).filePath(it.key());
-        QDir().mkpath(QFileInfo(path).absolutePath());
-        QFile file(path);
-        if (!file.open(QIODevice::WriteOnly) || file.write(it.value()) != it.value().size()) {
-            QDir(staging).removeRecursively();
-            *error = tr("Could not download Python for add-ons. Check your internet and try again.");
-            return false;
-        }
-        file.close();
-        if (it.key() == QStringLiteral("python.exe"))
-            file.setPermissions(file.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeGroup |
-                                QFileDevice::ExeOther);
-    }
-    QDir(dest).removeRecursively();
-    QDir().mkpath(QFileInfo(dest).absolutePath());
-    if (!QDir().rename(staging, dest)) {
-        QDir(staging).removeRecursively();
+    // Staged beside the destination and swapped in only when complete,
+    // extracted streamed like every other package (#185).
+    if (!Archive::stageAndSwapZip(path, entries, {}, downloadedPythonDir(), QStringLiteral("python.exe"), error)) {
         *error = tr("Could not download Python for add-ons. Check your internet and try again.");
         return false;
     }
@@ -1666,34 +1631,29 @@ void Plugins::ensurePython(bool announce, std::function<void(const QString &, co
     m_pythonDownloading = true;
     if (announce)
         setStatus(tr("Downloading Python for add-ons (one time, about 11 MB)…"), true);
-    auto *nam = new QNetworkAccessManager(this);
     QNetworkRequest request{QUrl(pythonDownloadUrl())};
     request.setTransferTimeout(120000);
-    QNetworkReply *reply = nam->get(request);
-    connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 got, qint64) {
-        if (got > kMaxPythonBytes)
-            reply->abort();
-    });
-    connect(reply, &QNetworkReply::finished, this, [this, nam, reply] {
-        reply->deleteLater();
-        nam->deleteLater();
-        m_pythonDownloading = false;
-        const QList<std::function<void(const QString &, const QString &)>> waiters = m_pythonWaiters;
-        m_pythonWaiters.clear();
-        QString error;
-        const QByteArray bytes = reply->readAll();
-        if (reply->error() != QNetworkReply::NoError || bytes.size() > kMaxPythonBytes ||
-            !installDownloadedPython(bytes, &error)) {
-            if (error.isEmpty())
-                error = tr("Could not download Python for add-ons. Check your internet and try again.");
+    const QString partial = partialDownloadPath();
+    StreamDownload::Download::start(
+        Network::shared(), request, partial, kMaxPythonBytes, this,
+        [this, partial](const StreamDownload::Result &result) {
+            m_pythonDownloading = false;
+            const QList<std::function<void(const QString &, const QString &)>> waiters = m_pythonWaiters;
+            m_pythonWaiters.clear();
+            QString error;
+            const bool ok = result.ok && installDownloadedPython(partial, result.sha256, &error);
+            QFile::remove(partial);
+            if (!ok) {
+                if (error.isEmpty())
+                    error = tr("Could not download Python for add-ons. Check your internet and try again.");
+                for (const auto &waiter : waiters)
+                    waiter({}, error);
+                return;
+            }
+            const QString exe = downloadedPythonPath();
             for (const auto &waiter : waiters)
-                waiter({}, error);
-            return;
-        }
-        const QString exe = downloadedPythonPath();
-        for (const auto &waiter : waiters)
-            waiter(exe, exe.isEmpty() ? error : QString());
-    });
+                waiter(exe, exe.isEmpty() ? error : QString());
+        });
 }
 
 void Plugins::runPlugin(const Plugin &plugin, const QJsonObject &requestIn, int timeoutMs,
@@ -1748,7 +1708,6 @@ void Plugins::runPluginWithProgram(const Plugin &plugin, const QJsonObject &requ
                                    const QString &program, const QStringList &args,
                                    std::function<void(const QJsonObject &, const QString &)> done)
 {
-
     auto *process = new QProcess(this);
     process->setProgram(program);
     process->setArguments(args);
@@ -1762,37 +1721,97 @@ void Plugins::runPluginWithProgram(const Plugin &plugin, const QJsonObject &requ
             env.remove(key);
     }
     process->setProcessEnvironment(env);
+    // Own process group/session, so a timeout or output flood can
+    // stop the add-on's children too (#184).
+    AddonProcess::prepare(process);
 
-    auto finished = std::make_shared<bool>(false);
-    auto finish = [process, done, finished](const QJsonObject &json, const QString &error) {
-        if (*finished)
+    // Output is accumulated incrementally while the add-on runs and
+    // capped there (#184): a buggy or hostile add-on emitting
+    // gigabytes is killed at the cap instead of filling memory until
+    // it exits. stderr keeps only its first chunk for the plain
+    // failure detail; the rest is drained and discarded, with the
+    // same hard cap as stdout.
+    struct Output {
+        QByteArray out;
+        QByteArray err;
+        qint64 errBytes = 0;
+        bool finished = false;
+    };
+    auto output = std::make_shared<Output>();
+    auto finish = [process, done, output](const QJsonObject &json, const QString &error) {
+        if (output->finished)
             return;
-        *finished = true;
-        process->deleteLater();
+        output->finished = true;
+        if (process->state() == QProcess::NotRunning)
+            process->deleteLater();
+        else
+            connect(process, &QProcess::finished, process, &QObject::deleteLater);
         done(json, error);
     };
-    QTimer::singleShot(timeoutMs, process, [process, finish, name = plugin.name] {
-        process->kill();
-        finish({}, tr("The %1 plugin took too long.").arg(name));
-    });
-    connect(process, &QProcess::finished, this, [process, finish, name = plugin.name](int code, QProcess::ExitStatus) {
-        const QByteArray out = process->readAllStandardOutput().left(kMaxOutputBytes);
-        const QJsonObject json = QJsonDocument::fromJson(out).object();
-        if (!json.isEmpty()) {
-            const QString error = json.value(QStringLiteral("message")).toString();
-            if (json.contains(QStringLiteral("error")))
-                // Keep the answer beside the error: a quota refusal
-                // carries its remaining-downloads counter there (#165).
-                // Callers check the error first, as before.
-                finish(json, error.isEmpty() ? tr("The %1 plugin could not do that.").arg(name) : error);
-            else
-                finish(json, {});
+    const auto stopRunaway = [process, finish, output, name = plugin.name] {
+        if (output->finished)
+            return;
+        AddonProcess::killTree(process);
+        finish({}, tr("The %1 plugin sent too much data, so it was stopped.").arg(name));
+    };
+    connect(process, &QProcess::readyReadStandardOutput, this, [process, output, stopRunaway] {
+        const QByteArray chunk = process->readAllStandardOutput();
+        if (output->out.size() + chunk.size() > kMaxOutputBytes) {
+            stopRunaway();
             return;
         }
-        const QString detail = QString::fromUtf8(process->readAllStandardError()).trimmed().left(200);
-        finish({}, detail.isEmpty() ? tr("The %1 plugin failed.").arg(name)
-                                    : tr("The %1 plugin failed: %2").arg(name, detail));
+        output->out += chunk;
     });
+    connect(process, &QProcess::readyReadStandardError, this, [process, output, stopRunaway] {
+        const QByteArray chunk = process->readAllStandardError();
+        output->errBytes += chunk.size();
+        if (output->errBytes > kMaxStderrBytes) {
+            stopRunaway();
+            return;
+        }
+        if (output->err.size() < kKeptStderrBytes)
+            output->err += chunk.left(kKeptStderrBytes - output->err.size());
+    });
+    QTimer::singleShot(timeoutMs, process, [process, finish, output, name = plugin.name] {
+        if (output->finished)
+            return;
+        AddonProcess::killTree(process);
+        finish({}, tr("The %1 plugin took too long.").arg(name));
+    });
+    connect(process, &QProcess::finished, this,
+            [process, finish, output, stopRunaway, name = plugin.name](int, QProcess::ExitStatus) {
+                // Anything that arrived with the final packet still
+                // counts against the caps.
+                const QByteArray rest = process->readAllStandardOutput();
+                if (output->out.size() + rest.size() > kMaxOutputBytes) {
+                    stopRunaway();
+                    return;
+                }
+                output->out += rest;
+                const QByteArray restErr = process->readAllStandardError();
+                output->errBytes += restErr.size();
+                if (output->errBytes > kMaxStderrBytes) {
+                    stopRunaway();
+                    return;
+                }
+                if (output->err.size() < kKeptStderrBytes)
+                    output->err += restErr.left(kKeptStderrBytes - output->err.size());
+                const QJsonObject json = QJsonDocument::fromJson(output->out).object();
+                if (!json.isEmpty()) {
+                    const QString error = json.value(QStringLiteral("message")).toString();
+                    if (json.contains(QStringLiteral("error")))
+                        // Keep the answer beside the error: a quota refusal
+                        // carries its remaining-downloads counter there (#165).
+                        // Callers check the error first, as before.
+                        finish(json, error.isEmpty() ? tr("The %1 plugin could not do that.").arg(name) : error);
+                    else
+                        finish(json, {});
+                    return;
+                }
+                const QString detail = QString::fromUtf8(output->err).trimmed().left(200);
+                finish({}, detail.isEmpty() ? tr("The %1 plugin failed.").arg(name)
+                                            : tr("The %1 plugin failed: %2").arg(name, detail));
+            });
     connect(process, &QProcess::errorOccurred, this, [finish, name = plugin.name](QProcess::ProcessError) {
         finish({}, tr("The %1 plugin could not start.").arg(name));
     });
@@ -1802,33 +1821,48 @@ void Plugins::runPluginWithProgram(const Plugin &plugin, const QJsonObject &requ
     process->closeWriteChannel();
 }
 
-bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expectedSha256, QString *error,
-                             bool requireChecksum)
+bool Plugins::installPackageFile(const QString &path, const QString &downloadedSha256, const QString &expectedSha256,
+                                 QString *error, bool requireChecksum)
 {
-    if (zipBytes.size() > kMaxPackageBytes) {
+    if (QFileInfo(path).size() > kMaxPackageBytes) {
         *error = tr("Plugin package is too large.");
         return false;
     }
-    if (!Archive::checksumOk(zipBytes, expectedSha256, requireChecksum)) {
+    QString actualSha256 = downloadedSha256;
+    if (actualSha256.isEmpty() && !expectedSha256.trimmed().isEmpty())
+        actualSha256 = Archive::sha256OfFile(path);
+    if (!Archive::checksumMatches(actualSha256, expectedSha256, requireChecksum)) {
         *error = expectedSha256.trimmed().isEmpty()
                      ? tr("That add-on download has no checksum, so it was not installed.")
                      : tr("Plugin download did not match its checksum; not installed.");
         return false;
     }
-    const QMap<QString, QByteArray> files = readZip(zipBytes, error);
-    if (files.isEmpty())
+    QList<Archive::ZipEntry> entries;
+    if (!Archive::listZipEntries(path, &entries, error)) {
+        // The archive reader's generic wording, in plugin terms.
+        if (*error == QStringLiteral("That file is not a package."))
+            *error = QStringLiteral("That file is not a plugin package.");
         return false;
+    }
+    const auto findEntry = [&entries](const QString &name) -> const Archive::ZipEntry * {
+        for (const Archive::ZipEntry &entry : entries)
+            if (entry.name == name)
+                return &entry;
+        return nullptr;
+    };
     // Manifest may sit at the root or inside one top folder.
     QString prefix;
-    if (!files.contains(QStringLiteral("plugin.json"))) {
-        for (const QString &name : files.keys()) {
-            if (name.endsWith(QStringLiteral("/plugin.json"))) {
-                prefix = name.left(name.size() - QStringLiteral("plugin.json").size());
+    if (!findEntry(QStringLiteral("plugin.json"))) {
+        for (const Archive::ZipEntry &entry : entries) {
+            if (entry.name.endsWith(QStringLiteral("/plugin.json"))) {
+                prefix = entry.name.left(entry.name.size() - QStringLiteral("plugin.json").size());
                 break;
             }
         }
     }
-    const QJsonObject manifest = QJsonDocument::fromJson(files.value(prefix + QStringLiteral("plugin.json"))).object();
+    const Archive::ZipEntry *manifestEntry = findEntry(prefix + QStringLiteral("plugin.json"));
+    const QByteArray manifestBytes = manifestEntry ? Archive::readZipEntry(path, *manifestEntry, error) : QByteArray{};
+    const QJsonObject manifest = QJsonDocument::fromJson(manifestBytes).object();
     const QString id = manifest.value(QStringLiteral("id")).toString();
     const QString name = manifest.value(QStringLiteral("name")).toString();
     if (id.isEmpty() || name.isEmpty() || manifest.value(QStringLiteral("apiVersion")).toInt() != kApiVersion) {
@@ -1844,20 +1878,19 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
         // markup files, no permissions, capped counts and sizes (#150).
         // Anything else is refused whole, before a file is written.
         if (manifest.contains(QStringLiteral("entry")) ||
-            !manifest.value(QStringLiteral("permissions")).toArray().isEmpty() ||
-            files.value(prefix + QStringLiteral("plugin.json")).size() > 256 * 1024) {
+            !manifest.value(QStringLiteral("permissions")).toArray().isEmpty() || manifestBytes.size() > 256 * 1024) {
             *error = tr("That theme package is not colours and font only, so it was not installed.");
             return false;
         }
         qint64 totalBytes = 0;
         int fileCount = 0;
-        for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
-            if (!it.key().startsWith(prefix))
+        for (const Archive::ZipEntry &entry : entries) {
+            if (!entry.name.startsWith(prefix))
                 continue;
-            const QString relative = it.key().mid(prefix.size());
+            const QString relative = entry.name.mid(prefix.size());
             if (relative.isEmpty())
                 continue;
-            totalBytes += it.value().size();
+            totalBytes += entry.plainSize;
             if (++fileCount > 32 || totalBytes > 16 * 1024 * 1024 || !themePackageFileAllowed(relative)) {
                 *error = tr("That theme package is not colours and font only, so it was not installed.");
                 return false;
@@ -1872,9 +1905,10 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
         if (!font.isEmpty()) {
             const QString fontFile = QDir::cleanPath(font.value(QStringLiteral("file")).toString().trimmed());
             const QString suffix = QFileInfo(fontFile).suffix().toLower();
-            const QByteArray fontBytes = files.value(prefix + fontFile);
+            const Archive::ZipEntry *fontEntry = findEntry(prefix + fontFile);
+            const qint64 fontSize = fontEntry ? fontEntry->plainSize : 0;
             if (!safeEntryFile(fontFile) || (suffix != QStringLiteral("ttf") && suffix != QStringLiteral("otf")) ||
-                fontBytes.size() < 1024 || fontBytes.size() > 8 * 1024 * 1024) {
+                fontSize < 1024 || fontSize > 8 * 1024 * 1024) {
                 *error = tr("That theme's font file is missing or unsafe, so it was not installed.");
                 return false;
             }
@@ -1885,14 +1919,14 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
         return false;
     }
     const QString dest = QDir(pluginsDir()).filePath(id);
-    if (!Archive::stageAndSwap(
-            files, prefix, dest,
+    if (!Archive::stageAndSwapZip(
+            path, entries, prefix, dest,
             manifest.value(QStringLiteral("entry")).toObject().value(QStringLiteral("file")).toString(), error))
         return false;
     refresh();
     const QString version = manifest.value(QStringLiteral("version")).toString();
     // Source, voice, translate and context plugins get a setup run right away, whether this was
-    // a first install (registry or file) or an update: installPackage is
+    // a first install (registry or file) or an update: installPackageFile is
     // the one path all three share. The speech add-on speaks a different
     // protocol and has no setup step, so it is done as soon as installed.
     for (const Plugin &installed : m_plugins) {
@@ -1926,7 +1960,7 @@ bool Plugins::installFromFile(const QUrl &url)
         return false;
     }
     QString error;
-    const bool ok = installPackage(file.readAll(), {}, &error);
+    const bool ok = installPackageFile(file.fileName(), {}, {}, &error);
     if (!ok)
         setStatus(error);
     return ok;
@@ -1972,13 +2006,15 @@ void Plugins::checkUpdate(const QString &id)
         return;
     }
     setStatus(tr("Checking %1 for updates…").arg(plugin.name), true);
-    auto *nam = new QNetworkAccessManager(this);
     QNetworkRequest request{QUrl(plugin.updateUrl)};
     request.setTransferTimeout(30000);
-    QNetworkReply *reply = nam->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, nam, reply, plugin] {
+    QNetworkReply *reply = Network::shared()->get(request);
+    capMetadataReply(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, plugin] {
         reply->deleteLater();
-        const QJsonObject info = QJsonDocument::fromJson(reply->readAll()).object();
+        const QJsonObject info = reply->error() == QNetworkReply::NoError
+                                     ? QJsonDocument::fromJson(reply->readAll()).object()
+                                     : QJsonObject{};
         const QString version = info.value(QStringLiteral("version")).toString();
         QString download = info.value(QStringLiteral("downloadUrl")).toString();
         if (download.isEmpty())
@@ -1986,33 +2022,27 @@ void Plugins::checkUpdate(const QString &id)
         const QString sha = shaForPlatform(info);
         if (reply->error() != QNetworkReply::NoError || version.isEmpty() || !isHttpsUrl(download)) {
             setStatus(tr("Could not check %1 for updates.").arg(plugin.name));
-            nam->deleteLater();
             return;
         }
         if (!versionNewer(version, plugin.version)) {
             setStatus(tr("%1 is up to date (%2).").arg(plugin.name, plugin.version));
-            nam->deleteLater();
             return;
         }
         setStatus(tr("Downloading %1 %2…").arg(plugin.name, version), true);
         QNetworkRequest downloadRequest{QUrl(download)};
         downloadRequest.setTransferTimeout(60000);
-        QNetworkReply *package = nam->get(downloadRequest);
-        connect(package, &QNetworkReply::downloadProgress, package, [package](qint64 got, qint64) {
-            if (got > kMaxPackageBytes)
-                package->abort();
-        });
-        connect(package, &QNetworkReply::finished, this, [this, nam, package, plugin, sha] {
-            package->deleteLater();
-            nam->deleteLater();
-            if (package->error() != QNetworkReply::NoError) {
-                setStatus(tr("Could not download the %1 update.").arg(plugin.name));
-                return;
-            }
-            QString error;
-            if (!installPackage(package->readAll(), sha, &error, true))
-                setStatus(error);
-        });
+        const QString partial = partialDownloadPath();
+        StreamDownload::Download::start(Network::shared(), downloadRequest, partial, kMaxPackageBytes, this,
+                                        [this, plugin, sha, partial](const StreamDownload::Result &result) {
+                                            QString error;
+                                            const bool ok = result.ok && installPackageFile(partial, result.sha256, sha,
+                                                                                            &error, true);
+                                            QFile::remove(partial);
+                                            if (!result.ok)
+                                                setStatus(tr("Could not download the %1 update.").arg(plugin.name));
+                                            else if (!ok)
+                                                setStatus(error);
+                                        });
     });
 }
 
@@ -2035,18 +2065,19 @@ QVariantList Plugins::registry() const
 // registry repo; anyone can propose an add-on there by pull request.
 void Plugins::refreshRegistry()
 {
-    auto *nam = new QNetworkAccessManager(this);
     const QString registryUrl = qEnvironmentVariable(
         "LANGPLAYER_REGISTRY_URL",
         QStringLiteral("https://raw.githubusercontent.com/profile-palash/langplayer-plugins/main/registry.json"));
     QNetworkRequest req{QUrl(registryUrl)};
     req.setTransferTimeout(30000);
-    QNetworkReply *reply = nam->get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, nam, reply] {
+    QNetworkReply *reply = Network::shared()->get(req);
+    capMetadataReply(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
-        nam->deleteLater();
         const QJsonArray entries =
-            QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("plugins")).toArray();
+            reply->error() == QNetworkReply::NoError
+                ? QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("plugins")).toArray()
+                : QJsonArray{};
         if (reply->error() != QNetworkReply::NoError || entries.isEmpty()) {
             // Never clobber an install/setup status that is still running.
             if (!m_registryLoaded && !m_busy)
@@ -2104,38 +2135,36 @@ void Plugins::installFromRegistry(const QString &key)
     }
     setStatus(tr("Downloading…"), true);
 
-    auto *nam = new QNetworkAccessManager(this);
     QNetworkRequest metaRequest{QUrl(url)};
     metaRequest.setTransferTimeout(30000);
-    QNetworkReply *reply = nam->get(metaRequest);
-    connect(reply, &QNetworkReply::finished, this, [this, nam, reply] {
+    QNetworkReply *reply = Network::shared()->get(metaRequest);
+    capMetadataReply(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
-        const QJsonObject info = QJsonDocument::fromJson(reply->readAll()).object();
+        const QJsonObject info = reply->error() == QNetworkReply::NoError
+                                     ? QJsonDocument::fromJson(reply->readAll()).object()
+                                     : QJsonObject{};
         QString download = info.value(QStringLiteral("downloadUrl")).toString();
         if (download.isEmpty())
             download = info.value(QStringLiteral("downloads")).toObject().value(platformKey()).toString();
         if (reply->error() != QNetworkReply::NoError || !isHttpsUrl(download)) {
             setStatus(tr("Could not download. Check your internet and try again."));
-            nam->deleteLater();
             return;
         }
         QNetworkRequest packageRequest{QUrl(download)};
         packageRequest.setTransferTimeout(120000);
-        QNetworkReply *package = nam->get(packageRequest);
-        connect(package, &QNetworkReply::downloadProgress, package, [package](qint64 got, qint64) {
-            if (got > kMaxPackageBytes)
-                package->abort();
-        });
-        connect(package, &QNetworkReply::finished, this, [this, nam, package, info] {
-            package->deleteLater();
-            nam->deleteLater();
-            if (package->error() != QNetworkReply::NoError) {
-                setStatus(tr("Download failed. Try again."));
-                return;
-            }
-            QString error;
-            if (!installPackage(package->readAll(), shaForPlatform(info), &error, true))
-                setStatus(error);
-        });
+        const QString partial = partialDownloadPath();
+        StreamDownload::Download::start(Network::shared(), packageRequest, partial, kMaxPackageBytes, this,
+                                        [this, info, partial](const StreamDownload::Result &result) {
+                                            QString error;
+                                            const bool ok =
+                                                result.ok && installPackageFile(partial, result.sha256,
+                                                                                shaForPlatform(info), &error, true);
+                                            QFile::remove(partial);
+                                            if (!result.ok)
+                                                setStatus(tr("Download failed. Try again."));
+                                            else if (!ok)
+                                                setStatus(error);
+                                        });
     });
 }

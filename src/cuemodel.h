@@ -39,4 +39,5 @@ signals:
 private:
     CueList m_cues;
     QHash<qint64, QString> m_translations;
+    QHash<qint64, int> m_rowById; // cue id -> transcript row, for per-line updates (#175)
 };

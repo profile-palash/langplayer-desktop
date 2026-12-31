@@ -506,6 +506,12 @@ private slots:
 
     void homeLoadsCleanly()
     {
+        // Issue #178: Practice, Settings and dialogs are not built at
+        // startup; they load on first use (covered by the tests below).
+        QVERIFY(!m_window->findChild<QQuickItem *>(QStringLiteral("learningRoot")));
+        QVERIFY(!m_window->findChild<QObject *>(QStringLiteral("settingsDialog")));
+        QVERIFY(!m_window->findChild<QObject *>(QStringLiteral("historyDialog")));
+        QVERIFY(!m_window->property("learningLoaded").toBool());
         QVERIFY(!m_window->grabWindow().isNull());
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
@@ -744,13 +750,14 @@ private slots:
         QTRY_VERIFY(!m_session->hasMedia());
         QTRY_VERIFY(m_window->property("typing").toBool());
 
-        QObject *dialog = m_window->findChild<QObject *>(QStringLiteral("historyDialog"));
-        QVERIFY(dialog);
         // From home the link field has focus, so history opens from its
-        // top-bar button (H is for when not typing).
+        // top-bar button (H is for when not typing). The dialog itself
+        // loads on this first open (#178).
         QQuickItem *historyButton = m_window->findChild<QQuickItem *>(QStringLiteral("historyButton"));
         QVERIFY(historyButton);
         QVERIFY(QMetaObject::invokeMethod(historyButton, "clicked"));
+        QObject *dialog = m_window->findChild<QObject *>(QStringLiteral("historyDialog"));
+        QVERIFY(dialog);
         QTRY_VERIFY(dialog->property("visible").toBool());
 
         // Search typing still works while the popup is open.
@@ -899,12 +906,13 @@ private slots:
             QVERIFY(store->save(word, cues, QStringLiteral("dict %1").arg(word), QStringLiteral("ai %1").arg(word)) >=
                     0);
         }
+        // Practice loads on first open (#178).
+        m_window->setProperty("learningOpen", true);
         QQuickItem *learning = m_window->findChild<QQuickItem *>(QStringLiteral("learningRoot"));
         QVERIFY(learning);
         LearningGame *game = learning->findChild<LearningGame *>();
         QVERIFY(game);
         QTRY_VERIFY(game->games().size() == 3);
-        m_window->setProperty("learningOpen", true);
         QVERIFY(learning->setProperty("tab", QStringLiteral("match")));
         QTRY_VERIFY(game->roundActive());
         QCOMPARE(game->words().size(), 4);
@@ -1019,11 +1027,21 @@ private slots:
                 !plugins->subtitleSearchAvailable());
 
         QQuickItem *translateRow = m_window->findChild<QQuickItem *>(QStringLiteral("translateSwitchRow"));
+        // Settings and the dictionary popup load on first use (#178).
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettings"));
         QObject *settings = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
+        QVERIFY(settings);
+        QVERIFY(QMetaObject::invokeMethod(settings, "close"));
+        QTest::qWait(300);
         QObject *subtitleMenu = m_window->findChild<QObject *>(QStringLiteral("subtitleMenu"));
         QObject *translationMenu = m_window->findChild<QObject *>(QStringLiteral("translationMenu"));
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openWord", Q_ARG(QVariant, QStringLiteral("Hello")),
+                                          Q_ARG(QVariant, QPointF(400, 400)), Q_ARG(QVariant, -1)));
+        QTRY_VERIFY(m_session->dictionaryOpen());
         QQuickItem *contextSection = m_window->findChild<QQuickItem *>(QStringLiteral("dictionaryContext"));
-        QVERIFY(translateRow && settings && subtitleMenu && translationMenu && contextSection);
+        QVERIFY(translateRow && subtitleMenu && translationMenu && contextSection);
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!m_session->dictionaryOpen());
         const auto pageIds = [&] {
             QStringList ids;
             for (const QVariant &page : settings->property("pages").toList())

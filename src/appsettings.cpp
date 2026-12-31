@@ -1,7 +1,9 @@
 #include "appsettings.h"
 
 #include "apppaths.h"
+#include "database.h"
 #include "languages.h"
+#include "secretstore.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -108,8 +110,15 @@ void AppSettings::migrate()
     }
     const auto moveValue = [this](const QString &field, const QString &value) {
         const QString storageKey = QStringLiteral("pluginSettings/context-ai/%1").arg(field);
-        if (!value.trimmed().isEmpty() && m_settings.value(storageKey).toString().isEmpty())
+        if (value.trimmed().isEmpty())
+            return;
+        if (field == QStringLiteral("apiKey")) {
+            // A key, not a plain setting: keychain/fallback (#188).
+            if (SecretStore::instance()->read(QStringLiteral("plugin/context-ai/apiKey"), storageKey).isEmpty())
+                SecretStore::instance()->write(QStringLiteral("plugin/context-ai/apiKey"), storageKey, value.trimmed());
+        } else if (m_settings.value(storageKey).toString().isEmpty()) {
             m_settings.setValue(storageKey, value.trimmed());
+        }
     };
     if (!entry.isEmpty()) {
         QString model = entry.value(QStringLiteral("model")).toString();
@@ -312,11 +321,16 @@ void AppSettings::setGoogleEmail(const QString &v)
 
 QString AppSettings::googleRefreshToken() const
 {
-    return m_settings.value("google/refreshToken").toString();
+    // Keychain when available, plain settings fallback otherwise
+    // (#188); an old plain copy migrates on first read.
+    return SecretStore::instance()->read(QStringLiteral("google/refreshToken"), QStringLiteral("google/refreshToken"));
 }
 void AppSettings::setGoogleRefreshToken(const QString &v)
 {
-    store("google/refreshToken", v, &AppSettings::googleRefreshTokenChanged);
+    if (googleRefreshToken() == v)
+        return;
+    SecretStore::instance()->write(QStringLiteral("google/refreshToken"), QStringLiteral("google/refreshToken"), v);
+    emit googleRefreshTokenChanged();
 }
 
 QString AppSettings::backupSchedule() const
@@ -377,18 +391,14 @@ QSqlDatabase historyDb()
     static QSqlDatabase db;
     if (db.isOpen())
         return db;
-    // Same database file as the word list, its own table.
-    const QString path = AppPaths::wordsDatabasePath();
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("langplayer-history"));
-    db.setDatabaseName(path);
-    if (!db.open()) {
+    // Same database file as the word list, its own table, and the
+    // same shared setup as the word-list connection (#186).
+    db = Database::open(AppPaths::wordsDatabasePath(), QStringLiteral("langplayer-history"));
+    if (!db.isOpen()) {
         qWarning() << "Watch history database could not be opened:" << db.lastError().text();
         return db;
     }
     QSqlQuery q(db);
-    q.exec(QStringLiteral("PRAGMA journal_mode = WAL"));
-    q.exec(QStringLiteral("PRAGMA synchronous = NORMAL"));
     if (!q.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS watch_history ("
                                "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                                "location TEXT NOT NULL UNIQUE,"
@@ -396,6 +406,8 @@ QSqlDatabase historyDb()
                                "source TEXT NOT NULL DEFAULT '',"
                                "played_at INTEGER NOT NULL DEFAULT 0)")))
         qWarning() << "Watch history table could not be created:" << q.lastError().text();
+    q.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS watch_history_played_at "
+                          "ON watch_history(played_at DESC, id DESC)"));
     // Per-video "use as translation" choices, keyed by the same source
     // link/path as watch history. Its own table so replaying a video (which
     // rewrites its history row) never loses the choice.

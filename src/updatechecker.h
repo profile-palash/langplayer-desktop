@@ -5,12 +5,13 @@
 #include <QtQml/qqmlregistration.h>
 
 class QJSEngine;
-class QNetworkAccessManager;
 class QQmlEngine;
 
 // In-app update check: asks the LangPlayer website which version is latest and
 // tells the user if it is newer than this build. It never downloads or installs
-// anything by itself; the user opens the download page and chooses.
+// anything by itself; the user opens the download page and chooses. When a
+// signing public key is built in (#189), the metadata must carry a valid
+// detached Ed25519 signature or nothing in it is trusted.
 class UpdateChecker : public QObject
 {
     Q_OBJECT
@@ -46,8 +47,8 @@ signals:
 
 private:
     void setStatus(const QString &status);
+    void finishCheck(const QByteArray &metadata);
 
-    QNetworkAccessManager *m_nam = nullptr;
     bool m_checking = false;
     bool m_updateAvailable = false;
     QString m_latestVersion;
