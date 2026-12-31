@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-31
+
 ### Fixed
 
 - Looking up a new word no longer writes its meaning or translation
@@ -623,7 +625,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.14...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.15...HEAD
+[0.1.15]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.15
 [0.1.14]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.14
 [0.1.13]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.13
 [0.1.12]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.12

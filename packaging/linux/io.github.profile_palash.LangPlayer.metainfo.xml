@@ -65,6 +65,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.15" date="2026-12-31">
+      <description>
+        <p>Faster start and smoother subtitles, safer add-on updates and downloads, keys kept in the system keychain, signed update checks, batch subtitle translation, Piper voices on demand, a separate readable Glass theme, simpler add-on groups, and OpenSubtitles downloads-left with no key asked from you. The .deb now needs Qt 6.8 or newer.</p>
+      </description>
+    </release>
     <release version="0.1.14" date="2026-12-30">
       <description>
         <p>Theme add-ons with Glass variants, OpenSubtitles and online dictionary as add-ons, bilingual offline dictionary packs, add-on type filter, plugin settings under Installed plugins, and new AI tutor, podcast, source, subtitle and backup add-on kinds.</p>
