@@ -2,6 +2,7 @@
 
 #include "apppaths.h"
 #include "appsettings.h"
+#include "archive.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -1801,18 +1802,18 @@ void Plugins::runPluginWithProgram(const Plugin &plugin, const QJsonObject &requ
     process->closeWriteChannel();
 }
 
-bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expectedSha256, QString *error)
+bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expectedSha256, QString *error,
+                             bool requireChecksum)
 {
     if (zipBytes.size() > kMaxPackageBytes) {
         *error = tr("Plugin package is too large.");
         return false;
     }
-    if (!expectedSha256.isEmpty()) {
-        const QString sha = QString::fromLatin1(QCryptographicHash::hash(zipBytes, QCryptographicHash::Sha256).toHex());
-        if (sha.compare(expectedSha256, Qt::CaseInsensitive) != 0) {
-            *error = tr("Plugin download did not match its checksum; not installed.");
-            return false;
-        }
+    if (!Archive::checksumOk(zipBytes, expectedSha256, requireChecksum)) {
+        *error = expectedSha256.trimmed().isEmpty()
+                     ? tr("That add-on download has no checksum, so it was not installed.")
+                     : tr("Plugin download did not match its checksum; not installed.");
+        return false;
     }
     const QMap<QString, QByteArray> files = readZip(zipBytes, error);
     if (files.isEmpty())
@@ -1884,24 +1885,10 @@ bool Plugins::installPackage(const QByteArray &zipBytes, const QString &expected
         return false;
     }
     const QString dest = QDir(pluginsDir()).filePath(id);
-    QDir(dest).removeRecursively();
-    for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
-        if (!it.key().startsWith(prefix))
-            continue;
-        const QString relative = it.key().mid(prefix.size());
-        if (relative.isEmpty())
-            continue;
-        const QString path = QDir(dest).filePath(relative);
-        QDir().mkpath(QFileInfo(path).absolutePath());
-        QFile file(path);
-        if (!file.open(QIODevice::WriteOnly) || file.write(it.value()) != it.value().size()) {
-            *error = tr("Could not write the plugin files.");
-            return false;
-        }
-        if (relative == manifest.value(QStringLiteral("entry")).toObject().value(QStringLiteral("file")).toString())
-            file.setPermissions(file.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeGroup |
-                                QFileDevice::ExeOther);
-    }
+    if (!Archive::stageAndSwap(
+            files, prefix, dest,
+            manifest.value(QStringLiteral("entry")).toObject().value(QStringLiteral("file")).toString(), error))
+        return false;
     refresh();
     const QString version = manifest.value(QStringLiteral("version")).toString();
     // Source, voice, translate and context plugins get a setup run right away, whether this was
@@ -2023,7 +2010,7 @@ void Plugins::checkUpdate(const QString &id)
                 return;
             }
             QString error;
-            if (!installPackage(package->readAll(), sha, &error))
+            if (!installPackage(package->readAll(), sha, &error, true))
                 setStatus(error);
         });
     });
@@ -2118,7 +2105,9 @@ void Plugins::installFromRegistry(const QString &key)
     setStatus(tr("Downloading…"), true);
 
     auto *nam = new QNetworkAccessManager(this);
-    QNetworkReply *reply = nam->get(QNetworkRequest{QUrl(url)});
+    QNetworkRequest metaRequest{QUrl(url)};
+    metaRequest.setTransferTimeout(30000);
+    QNetworkReply *reply = nam->get(metaRequest);
     connect(reply, &QNetworkReply::finished, this, [this, nam, reply] {
         reply->deleteLater();
         const QJsonObject info = QJsonDocument::fromJson(reply->readAll()).object();
@@ -2130,7 +2119,9 @@ void Plugins::installFromRegistry(const QString &key)
             nam->deleteLater();
             return;
         }
-        QNetworkReply *package = nam->get(QNetworkRequest{QUrl(download)});
+        QNetworkRequest packageRequest{QUrl(download)};
+        packageRequest.setTransferTimeout(120000);
+        QNetworkReply *package = nam->get(packageRequest);
         connect(package, &QNetworkReply::downloadProgress, package, [package](qint64 got, qint64) {
             if (got > kMaxPackageBytes)
                 package->abort();
@@ -2143,7 +2134,7 @@ void Plugins::installFromRegistry(const QString &key)
                 return;
             }
             QString error;
-            if (!installPackage(package->readAll(), shaForPlatform(info), &error))
+            if (!installPackage(package->readAll(), shaForPlatform(info), &error, true))
                 setStatus(error);
         });
     });

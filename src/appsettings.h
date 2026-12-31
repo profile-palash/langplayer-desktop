@@ -126,7 +126,8 @@ public:
     QString backupState(const QString &pluginId, const QString &field) const;
     void setBackupState(const QString &pluginId, const QString &field, const QString &value);
     QJsonObject exportJson() const;
-    void importJson(const QJsonObject &object);
+    // mergeHistory: keep this computer's history and merge the backup's in (#173).
+    void importJson(const QJsonObject &object, bool mergeHistory = false);
     QStringList recent() const;
     QVariantList languages() const;
 

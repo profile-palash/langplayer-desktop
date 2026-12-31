@@ -421,7 +421,8 @@ private:
     QString m_resolvedThemeFontFamily;
     QString m_defaultFontFamily;
     bool m_defaultFontCaptured = false;
-    bool installPackage(const QByteArray &zipBytes, const QString &expectedSha256, QString *error);
+    bool installPackage(const QByteArray &zipBytes, const QString &expectedSha256, QString *error,
+                        bool requireChecksum = false);
     // Run one JSON request against a plugin. Callback gets the answer JSON,
     // or an error; the process is killed after timeoutMs.
     void runPlugin(const Plugin &plugin, const QJsonObject &request, int timeoutMs,

@@ -137,6 +137,35 @@ private slots:
         std::setlocale(LC_NUMERIC, "C");
     }
 
+    // #170: a failed update write must keep the working add-on.
+    void failedPluginUpdateKeepsWorkingInstall()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins plugins(nullptr);
+        const QString zipPath = dir.filePath(QStringLiteral("good.zip"));
+        QVERIFY(writeFile(zipPath, makeZip({{QStringLiteral("plugin.json"),
+                                             pluginManifest(QStringLiteral("test.keep"), QStringLiteral("Keep"),
+                                                            QStringLiteral("1.0.0"), QStringLiteral("example.com"))},
+                                            {QStringLiteral("main.py"), QByteArray("print(1)")}})));
+        QVERIFY(plugins.installFromFile(QUrl::fromLocalFile(zipPath)));
+        QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
+        // Same id, but a file/dir clash makes the write fail midway.
+        const QString badPath = dir.filePath(QStringLiteral("bad.zip"));
+        QVERIFY(writeFile(badPath, makeZip({{QStringLiteral("plugin.json"),
+                                             pluginManifest(QStringLiteral("test.keep"), QStringLiteral("Keep"),
+                                                            QStringLiteral("2.0.0"), QStringLiteral("example.com"))},
+                                            {QStringLiteral("main.py"), QByteArray("print(2)")},
+                                            {QStringLiteral("clash"), QByteArray("x")},
+                                            {QStringLiteral("clash/inner.txt"), QByteArray("y")}})));
+        QVERIFY(!plugins.installFromFile(QUrl::fromLocalFile(badPath)));
+        QFile kept(dir.filePath(QStringLiteral("test.keep/main.py")));
+        QVERIFY(kept.open(QIODevice::ReadOnly));
+        QCOMPARE(kept.readAll(), QByteArray("print(1)"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
     void pluginHostMatch()
     {
         QVERIFY(Plugins::hostMatches(QStringLiteral("youtube.com"), QStringLiteral("youtube.com")));

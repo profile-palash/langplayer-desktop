@@ -433,6 +433,7 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
     m_lang = studyLang;
     m_phonetic.clear();
     m_translation.clear();
+    m_translationError.clear();
     m_source.clear();
     m_offline = false;
     m_entries.clear();
@@ -452,8 +453,9 @@ void WordLookup::lookup(const QString &word, const QString &studyLang, const QSt
             word, studyLang, nativeLang, this, [this, serial](const QString &result, const QString &error) {
                 if (serial != m_serial)
                     return;
-                m_translation =
-                    result.isEmpty() ? (error.isEmpty() ? tr("(No translation available)") : error) : result;
+                m_translation = result;
+                m_translationError =
+                    result.isEmpty() ? (error.isEmpty() ? tr("(No translation available)") : error) : QString();
                 m_translating = false;
                 emit changed();
             });

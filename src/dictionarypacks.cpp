@@ -199,15 +199,15 @@ QString DictionaryPacks::meaning(const QString &word, const QString &lang, const
     return out;
 }
 bool DictionaryPacks::installPackage(const QByteArray &zip, const QString &sha, QString *error,
-                                     const QString &updateUrl)
+                                     const QString &updateUrl, bool requireChecksum)
 {
     if (zip.size() > kMax) {
         *error = tr("Dictionary pack is too large.");
         return false;
     }
-    if (!sha.isEmpty() && QString::fromLatin1(QCryptographicHash::hash(zip, QCryptographicHash::Sha256).toHex())
-                              .compare(sha, Qt::CaseInsensitive)) {
-        *error = tr("Dictionary pack download did not match its checksum; not installed.");
+    if (!Archive::checksumOk(zip, sha, requireChecksum)) {
+        *error = sha.trimmed().isEmpty() ? tr("That dictionary download has no checksum, so it was not installed.")
+                                         : tr("Dictionary pack download did not match its checksum; not installed.");
         return false;
     }
     auto files = Archive::readZip(zip, error);
@@ -246,19 +246,8 @@ bool DictionaryPacks::installPackage(const QByteArray &zip, const QString &sha, 
         return false;
     }
     QString dest = QDir(packsDir()).filePath(id);
-    QDir(dest).removeRecursively();
-    for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
-        if (!it.key().startsWith(prefix))
-            continue;
-        QString rel = it.key().mid(prefix.size());
-        QString path = QDir(dest).filePath(rel);
-        QDir().mkpath(QFileInfo(path).absolutePath());
-        QFile f(path);
-        if (!f.open(QIODevice::WriteOnly) || f.write(it.value()) != it.value().size()) {
-            *error = tr("Could not write the dictionary pack files.");
-            return false;
-        }
-    }
+    if (!Archive::stageAndSwap(files, prefix, dest, {}, error))
+        return false;
     if (!updateUrl.isEmpty()) {
         QJsonObject stored = j;
         stored["updateUrl"] = updateUrl;
@@ -347,6 +336,10 @@ void DictionaryPacks::checkUpdate(const QString &id)
         QNetworkRequest dr{QUrl(download)};
         dr.setTransferTimeout(120000);
         auto *pkg = nam->get(dr);
+        connect(pkg, &QNetworkReply::downloadProgress, pkg, [pkg](qint64 got, qint64) {
+            if (got > kMax)
+                pkg->abort();
+        });
         connect(pkg, &QNetworkReply::finished, this, [this, nam, pkg, pack, sha] {
             pkg->deleteLater();
             nam->deleteLater();
@@ -355,7 +348,7 @@ void DictionaryPacks::checkUpdate(const QString &id)
                 return;
             }
             QString e;
-            if (!installPackage(pkg->readAll(), sha, &e, pack.updateUrl))
+            if (!installPackage(pkg->readAll(), sha, &e, pack.updateUrl, true))
                 setStatus(e);
         });
     });
@@ -371,7 +364,9 @@ void DictionaryPacks::installFromLatestUrl(const QString &latestUrl)
     setStatus(tr("Downloading dictionary…"), true);
     auto *nam = new QNetworkAccessManager(this);
     QUrl url(latestUrl);
-    auto *reply = nam->get(QNetworkRequest{url});
+    QNetworkRequest metaRequest{url};
+    metaRequest.setTransferTimeout(30000);
+    auto *reply = nam->get(metaRequest);
     connect(reply, &QNetworkReply::finished, this, [this, nam, reply, latestUrl] {
         reply->deleteLater();
         auto info = QJsonDocument::fromJson(reply->readAll()).object();
@@ -381,12 +376,18 @@ void DictionaryPacks::installFromLatestUrl(const QString &latestUrl)
             nam->deleteLater();
             return;
         }
-        auto *pkg = nam->get(QNetworkRequest{QUrl(download)});
+        QNetworkRequest packageRequest{QUrl(download)};
+        packageRequest.setTransferTimeout(120000);
+        auto *pkg = nam->get(packageRequest);
+        connect(pkg, &QNetworkReply::downloadProgress, pkg, [pkg](qint64 got, qint64) {
+            if (got > kMax)
+                pkg->abort();
+        });
         connect(pkg, &QNetworkReply::finished, this, [this, nam, pkg, sha, latestUrl] {
             pkg->deleteLater();
             nam->deleteLater();
             QString e;
-            if (pkg->error() != QNetworkReply::NoError || !installPackage(pkg->readAll(), sha, &e, latestUrl))
+            if (pkg->error() != QNetworkReply::NoError || !installPackage(pkg->readAll(), sha, &e, latestUrl, true))
                 setStatus(e.isEmpty() ? tr("Download failed. Try again.") : e);
         });
     });

@@ -58,12 +58,13 @@ public:
     Q_INVOKABLE void checkSchedule();
     Q_INVOKABLE void backupNow(const QString &pluginId);
     Q_INVOKABLE void refreshArchives(const QString &pluginId);
-    Q_INVOKABLE void restoreArchive(const QString &pluginId, const QString &archiveId);
+    Q_INVOKABLE void restoreArchive(const QString &pluginId, const QString &archiveId,
+                                    bool alsoSettingsHistory = false);
     Q_INVOKABLE void deleteArchive(const QString &pluginId, const QString &archiveId);
     // Export/Import are the Local backup add-on's job (installed-only):
     // core builds/applies the archive, the add-on copies the file.
     Q_INVOKABLE void exportToFile(const QString &pluginId, const QUrl &file);
-    Q_INVOKABLE void importFromFile(const QString &pluginId, const QUrl &file);
+    Q_INVOKABLE void importFromFile(const QString &pluginId, const QUrl &file, bool alsoSettingsHistory = false);
 
 signals:
     void changed();
@@ -73,7 +74,7 @@ private:
     void setStatus(const QString &text);
     void setError(const QString &text);
     bool buildArchive(const QString &path, QString *error);
-    bool applyArchive(const QString &path, QString *error);
+    bool applyArchive(const QString &path, QString *error, bool alsoSettingsHistory = false);
     QString tempArchivePath(const QString &name) const;
     // One contract request through an add-on, adding a short-lived
     // Google access token when the add-on declares auth "google", with

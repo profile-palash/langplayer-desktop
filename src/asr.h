@@ -2,6 +2,7 @@
 
 #include "subtitles.h"
 
+#include <QFuture>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointer>
@@ -124,6 +125,9 @@ private:
     QPointer<MpvItem> m_player;
     QTimer m_bufferWaitTimer;
     std::shared_ptr<std::atomic_bool> m_cancel;
+    // The in-flight transcription chunk; the destructor cancels and
+    // waits for it so the job never outlives this object (#174).
+    QFuture<void> m_chunkFuture;
 
     bool m_downloading = false;
     bool m_transcribing = false;

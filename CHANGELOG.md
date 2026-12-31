@@ -5,6 +5,24 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Looking up a new word no longer writes its meaning or translation
+  onto a word you saved earlier, and a message like "install a
+  translation add-on" is never saved as a word's translation (old
+  saved copies of those messages are cleaned up).
+- Updating an add-on or dictionary pack is safer: the new version is
+  prepared beside the old one and only swapped in when complete, so a
+  failed update keeps the working version. Downloads from the add-on
+  list must now carry a checksum, and a stalled download times out
+  with a plain message instead of leaving buttons stuck.
+- Restoring a backup can also bring back your settings and watch
+  history: tick "Also restore settings and history" in the restore or
+  import dialog. History is merged with this computer's, and sign-in
+  and add-on secrets never travel in a backup.
+- Quitting while subtitles are being made from speech now waits for
+  that work to stop cleanly instead of risking a crash.
+
 ### Added
 
 - Subtitle translation is faster: when the translation add-on supports

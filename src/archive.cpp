@@ -1,8 +1,12 @@
 #include "archive.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
 #include <QSaveFile>
+#include <QUuid>
 
 #include <zlib.h>
 
@@ -195,6 +199,59 @@ QMap<QString, QByteArray> readZip(const QByteArray &zip, QString *error)
     if (files.isEmpty() && error)
         *error = QStringLiteral("That file is not a package.");
     return files;
+}
+
+bool checksumOk(const QByteArray &bytes, const QString &expectedSha256, bool required)
+{
+    const QString expected = expectedSha256.trimmed();
+    if (expected.isEmpty())
+        return !required;
+    static const QRegularExpression hex(QStringLiteral("^[0-9a-fA-F]{64}$"));
+    if (!hex.match(expected).hasMatch())
+        return false;
+    const QString sha = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    return sha.compare(expected, Qt::CaseInsensitive) == 0;
+}
+
+bool stageAndSwap(const QMap<QString, QByteArray> &files, const QString &prefix, const QString &dest,
+                  const QString &entryFile, QString *error)
+{
+    const QString staging = dest + QStringLiteral(".staging-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto fail = [&](const QString &message) {
+        QDir(staging).removeRecursively();
+        if (error)
+            *error = message;
+        return false;
+    };
+    for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
+        if (!it.key().startsWith(prefix))
+            continue;
+        const QString relative = it.key().mid(prefix.size());
+        if (relative.isEmpty() || relative.endsWith(u'/'))
+            continue;
+        const QString path = QDir(staging).filePath(relative);
+        if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+            return fail(QStringLiteral("Could not write the package files."));
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(it.value()) != it.value().size())
+            return fail(QStringLiteral("Could not write the package files."));
+        if (relative == entryFile)
+            file.setPermissions(file.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeGroup |
+                                QFileDevice::ExeOther);
+    }
+    QDir().mkpath(QFileInfo(dest).absolutePath());
+    const QString backup = dest + QStringLiteral(".old-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const bool hadDest = QFileInfo::exists(dest);
+    if (hadDest && !QDir().rename(dest, backup))
+        return fail(QStringLiteral("Could not replace the previous install."));
+    if (!QDir().rename(staging, dest)) {
+        if (hadDest)
+            QDir().rename(backup, dest); // roll back
+        return fail(QStringLiteral("Could not replace the previous install."));
+    }
+    if (hadDest)
+        QDir(backup).removeRecursively();
+    return true;
 }
 
 } // namespace Archive

@@ -2208,6 +2208,15 @@ void Session::lookupWord(const QString &word, int cueIndex)
         emit osd(tr("Paused \u00b7 press Space to resume"));
     }
     AppSettings *s = AppSettings::instance();
+    // Clear the previous word's saved id first (#168): an immediate
+    // offline/cached answer emits changed() synchronously, and
+    // rememberSavedDetails() must not write this word's details onto
+    // the previously saved word.
+    m_savedId = -1;
+    if (m_wordSaved) {
+        m_wordSaved = false;
+        emit wordSavedChanged();
+    }
     m_lookup.lookup(word, s->studyLang(), s->nativeLang());
     if (Plugins::instance()->contextAvailable())
         m_context.explain(word, m_contextLines, s->studyLang(), s->nativeLang());
@@ -2219,6 +2228,8 @@ void Session::lookupWord(const QString &word, int cueIndex)
         m_wordSaved = saved;
         emit wordSavedChanged();
     }
+    if (saved)
+        rememberSavedDetails();
 }
 
 void Session::closeDictionary()

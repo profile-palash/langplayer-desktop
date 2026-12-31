@@ -1181,7 +1181,11 @@ Dialog {
             title: qsTr("Import backup")
             fileMode: FileDialog.OpenFile
             nameFilters: [qsTr("LangPlayer backup (*.tar)"), qsTr("All files (*)")]
-            onAccepted: BackupService.importFromFile(pluginId, selectedFile)
+            onAccepted: {
+                confirmImport.pluginId = pluginId
+                confirmImport.file = selectedFile
+                confirmImport.open()
+            }
         }
     }
 
@@ -1735,13 +1739,51 @@ Dialog {
         anchors.centerIn: parent
         modal: true
         title: qsTr("Restore backup")
+        width: 440
         standardButtons: Dialog.Yes | Dialog.Cancel
         Overlay.modal: ModalDim {}
-        Label {
-            width: 380
-            wrapMode: Text.Wrap
-            text: qsTr("Merge the saved words from %1 with the words saved on this computer? Words on this computer are kept.").arg(confirmRestore.fileName)
+        ColumnLayout {
+            Label {
+                Layout.preferredWidth: 380
+                wrapMode: Text.Wrap
+                text: qsTr("Merge the saved words from %1 with the words saved on this computer? Words on this computer are kept.").arg(confirmRestore.fileName)
+            }
+            CheckBox {
+                id: restoreSettingsHistory
+                text: qsTr("Also restore settings and history")
+                checked: false
+                focusPolicy: Qt.NoFocus
+            }
         }
-        onAccepted: BackupService.restoreArchive(confirmRestore.pluginId, confirmRestore.fileId)
+        onAccepted: BackupService.restoreArchive(confirmRestore.pluginId, confirmRestore.fileId,
+                                                 restoreSettingsHistory.checked)
+    }
+
+    Dialog {
+        id: confirmImport
+        property string pluginId
+        property url file
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: qsTr("Import backup")
+        width: 440
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        Overlay.modal: ModalDim {}
+        ColumnLayout {
+            Label {
+                Layout.preferredWidth: 380
+                wrapMode: Text.Wrap
+                text: qsTr("Merge the saved words from this file with the words saved on this computer? Words on this computer are kept.")
+            }
+            CheckBox {
+                id: importSettingsHistory
+                text: qsTr("Also restore settings and history")
+                checked: false
+                focusPolicy: Qt.NoFocus
+            }
+        }
+        onAccepted: BackupService.importFromFile(confirmImport.pluginId, confirmImport.file,
+                                                importSettingsHistory.checked)
     }
 }

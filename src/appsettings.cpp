@@ -734,7 +734,7 @@ QJsonObject AppSettings::exportJson() const
     return object;
 }
 
-void AppSettings::importJson(const QJsonObject &object)
+void AppSettings::importJson(const QJsonObject &object, bool mergeHistory)
 {
     for (auto it = object.begin(); it != object.end(); ++it) {
         // Backups from older versions may carry speech-source settings and API keys; ignore them.
@@ -747,6 +747,9 @@ void AppSettings::importJson(const QJsonObject &object)
             continue;
         if (it.key().startsWith(QStringLiteral("backupState/")) || it.key().startsWith(QStringLiteral("backup/")))
             continue;
+        if (it.key().startsWith(QStringLiteral("ai/")) || it.key().startsWith(QStringLiteral("contextAi/")) ||
+            it.key().startsWith(QStringLiteral("translation/")))
+            continue;
         if (it.key() == QStringLiteral("watchHistory"))
             continue;
         m_settings.setValue(it.key(), it.value().toVariant());
@@ -755,8 +758,10 @@ void AppSettings::importJson(const QJsonObject &object)
         QSqlDatabase db = historyDb();
         if (db.isOpen()) {
             db.transaction();
-            QSqlQuery clear(db);
-            clear.exec(QStringLiteral("DELETE FROM watch_history"));
+            if (!mergeHistory) {
+                QSqlQuery clear(db);
+                clear.exec(QStringLiteral("DELETE FROM watch_history"));
+            }
             for (const QJsonValue &value : object.value(QStringLiteral("watchHistory")).toArray()) {
                 const QJsonObject entry = value.toObject();
                 const QString location = entry.value(QStringLiteral("location")).toString().trimmed();

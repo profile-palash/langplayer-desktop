@@ -7,10 +7,12 @@
 #include "googleauth.h"
 #include "learning.h"
 #include "plugins.h"
+#include "session.h"
 #include "translation.h"
 #include "wordstore.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -219,6 +221,85 @@ else:
         QVERIFY(context.error().contains(QStringLiteral("Offline")));
 
         settings->setOfflineDictionary(false);
+    }
+
+    // #168: looking up a new word must not write its details onto the
+    // previously saved word (immediate cached answer).
+    void lookupNewWordDoesNotOverwriteSavedWord()
+    {
+        AppSettings *settings = AppSettings::instance();
+        settings->setStudyLang(QStringLiteral("en"));
+        settings->setNativeLang(QStringLiteral("bn"));
+        settings->setOfflineDictionary(true);
+        const QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        QVERIFY(QDir().mkpath(cacheDir));
+        QFile cache(cacheDir + QStringLiteral("/translations.json"));
+        QVERIFY(cache.open(QIODevice::WriteOnly));
+        cache.write(R"([["addon:x|en|bn|banana","banana-tr"]])");
+        cache.close();
+
+        const QStringList cues{QString(), QString(), QStringLiteral("apple and banana"), QString(), QString()};
+        const qint64 appleId = WordStore::instance()->save(QStringLiteral("apple"), cues, QStringLiteral("fruit"), {},
+                                                           QStringLiteral("apple-tr"), {}, QStringLiteral("en"));
+        QVERIFY(appleId >= 0);
+        Session session;
+        session.setCuesForTesting(CueList{Cue{1, 0, 1000, QStringLiteral("apple and banana")}});
+        session.lookupWord(QStringLiteral("apple"), 0);
+        QVERIFY(session.wordSaved());
+        session.lookupWord(QStringLiteral("banana"), 0);
+        const auto rows = WordStore::instance()->rowsInRange(QStringLiteral("all"));
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().translation, QStringLiteral("apple-tr"));
+        settings->setOfflineDictionary(false);
+    }
+
+    // #169: an install/error message is not a translation.
+    void lookupErrorIsNotATranslation()
+    {
+        AppSettings::instance()->setOfflineDictionary(false);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins::instance()->refresh();
+        TranslationService service;
+        WordLookup lookup(&service);
+        lookup.lookup(QStringLiteral("hello"), QStringLiteral("en"), QStringLiteral("bn"));
+        QVERIFY(lookup.translation().isEmpty());
+        QVERIFY(lookup.translationError().contains(QStringLiteral("Install a translation add-on")));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
+    }
+
+    // #171: registry downloads require a valid checksum; file installs do not.
+    void checksumRequirement()
+    {
+        const QByteArray bytes("package");
+        const QString sha = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+        QVERIFY(Archive::checksumOk(bytes, sha, true));
+        QVERIFY(!Archive::checksumOk(bytes, QString(), true));
+        QVERIFY(!Archive::checksumOk(bytes, QStringLiteral("not-a-hash"), true));
+        QVERIFY(!Archive::checksumOk(bytes, QString(64, u'0'), true));
+        QVERIFY(Archive::checksumOk(bytes, QString(), false));
+    }
+
+    // #173: importing settings merges history and never imports secrets.
+    void importSettingsMergesHistory()
+    {
+        AppSettings *settings = AppSettings::instance();
+        settings->addRecent(QStringLiteral("/tmp/keep.mkv"));
+        QJsonObject object;
+        object.insert(QStringLiteral("google/refreshToken"), QStringLiteral("secret"));
+        object.insert(QStringLiteral("pluginSettings/x/key"), QStringLiteral("secret"));
+        object.insert(QStringLiteral("watchHistory"),
+                      QJsonArray{QJsonObject{{QStringLiteral("location"), QStringLiteral("/tmp/from-backup.mkv")},
+                                             {QStringLiteral("name"), QStringLiteral("from-backup.mkv")},
+                                             {QStringLiteral("source"), QStringLiteral("Local")},
+                                             {QStringLiteral("playedAt"), 1}}});
+        settings->importJson(object, true);
+        const QStringList history = settings->recent();
+        QVERIFY(history.contains(QStringLiteral("/tmp/keep.mkv")));
+        QVERIFY(history.contains(QStringLiteral("/tmp/from-backup.mkv")));
+        QVERIFY(settings->exportJson().value(QStringLiteral("google/refreshToken")).isUndefined());
     }
 
     void differentCueIsAnotherRow()
