@@ -100,6 +100,8 @@ class WordLookup : public QObject
     Q_PROPERTY(QString word READ word NOTIFY changed)
     Q_PROPERTY(QString phonetic READ phonetic NOTIFY changed)
     Q_PROPERTY(QString translation READ translation NOTIFY changed)
+    // Plain message when translation failed; never saved as a translation (#169).
+    Q_PROPERTY(QString translationError READ translationError NOTIFY changed)
     Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
     Q_PROPERTY(bool translating READ translating NOTIFY changed)
     // True when the shown translation was already cached, so the popup
@@ -122,6 +124,7 @@ public:
     QString word() const { return m_word; }
     QString phonetic() const { return m_phonetic; }
     QString translation() const { return m_translation; }
+    QString translationError() const { return m_translationError; }
     QVariantList entries() const { return m_entries; }
     QString definitionText() const;
     QString source() const { return m_source; }
@@ -159,6 +162,7 @@ private:
     QString m_phonetic;
     QString m_speechError;
     QString m_translation;
+    QString m_translationError;
     QString m_source;
     bool m_offline = false;
     QVariantList m_entries;

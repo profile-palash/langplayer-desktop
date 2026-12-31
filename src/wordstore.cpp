@@ -210,6 +210,14 @@ bool WordStore::ensureSchema()
     }
     if (!foldCueColumns())
         return false;
+    // #169: error/install messages were once saved as translations.
+    // Clear the known ones; real translations are untouched.
+    {
+        QSqlQuery clean(m_db);
+        clean.exec(QStringLiteral("UPDATE saved_words SET translation = '' WHERE translation IN "
+                                  "('(No translation available)') OR translation LIKE 'Install a translation add-on%' "
+                                  "OR translation LIKE 'The translation add-on could not translate%'"));
+    }
     // Words saved before the language column existed have no language. Give them the study
     // language chosen now, once, so they keep showing under the default Learning filter.
     // Rows are never removed here.

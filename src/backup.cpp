@@ -257,7 +257,7 @@ bool BackupService::buildArchive(const QString &path, QString *error)
     return Archive::writeTar(path, files, error);
 }
 
-bool BackupService::applyArchive(const QString &path, QString *error)
+bool BackupService::applyArchive(const QString &path, QString *error, bool alsoSettingsHistory)
 {
     if (QFileInfo(path).size() > kMaxArchiveBytes) {
         if (error)
@@ -268,9 +268,12 @@ bool BackupService::applyArchive(const QString &path, QString *error)
     if (files.isEmpty() && error && !error->isEmpty())
         return false;
     QByteArray dbBytes;
+    QByteArray settingsBytes;
     for (const Archive::File &file : files) {
         if (file.first == u"words.sqlite")
             dbBytes = file.second;
+        else if (file.first == u"settings.json")
+            settingsBytes = file.second;
     }
     if (dbBytes.isEmpty()) {
         if (error)
@@ -289,6 +292,12 @@ bool BackupService::applyArchive(const QString &path, QString *error)
     // Merge instead of replace: words on this computer stay.
     const bool ok = WordStore::instance()->mergeDatabase(snapshot, nullptr, error);
     QFile::remove(snapshot);
+    if (ok && alsoSettingsHistory && !settingsBytes.isEmpty()) {
+        // #173: only when the user asked. importJson still refuses
+        // google/*, pluginSettings/* and backup state, and history is
+        // merged (newest 200 kept), never replaced.
+        AppSettings::instance()->importJson(QJsonDocument::fromJson(settingsBytes).object(), true);
+    }
     return ok;
 }
 
@@ -435,7 +444,7 @@ void BackupService::refreshArchives(const QString &pluginId)
               });
 }
 
-void BackupService::restoreArchive(const QString &pluginId, const QString &archiveId)
+void BackupService::restoreArchive(const QString &pluginId, const QString &archiveId, bool alsoSettingsHistory)
 {
     if (m_busy || archiveId.isEmpty())
         return;
@@ -447,14 +456,14 @@ void BackupService::restoreArchive(const QString &pluginId, const QString &archi
     const QJsonObject request{{QStringLiteral("action"), QStringLiteral("download")},
                               {QStringLiteral("id"), archiveId},
                               {QStringLiteral("archivePath"), path}};
-    runBackup(pluginId, request, [this, path](const QJsonObject &json, const QString &error) {
+    runBackup(pluginId, request, [this, path, alsoSettingsHistory](const QJsonObject &json, const QString &error) {
         if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
             QFile::remove(path);
             finishWithError(plainError(json, error, tr("Couldn't download the backup.")));
             return;
         }
         QString applyError;
-        const bool ok = applyArchive(path, &applyError);
+        const bool ok = applyArchive(path, &applyError, alsoSettingsHistory);
         QFile::remove(path);
         if (!ok) {
             finishWithError(applyError.isEmpty() ? tr("Couldn't restore that backup.") : applyError);
@@ -519,7 +528,7 @@ void BackupService::exportToFile(const QString &pluginId, const QUrl &file)
     });
 }
 
-void BackupService::importFromFile(const QString &pluginId, const QUrl &file)
+void BackupService::importFromFile(const QString &pluginId, const QUrl &file, bool alsoSettingsHistory)
 {
     if (m_busy)
         return;
@@ -533,14 +542,14 @@ void BackupService::importFromFile(const QString &pluginId, const QUrl &file)
     const QJsonObject request{{QStringLiteral("action"), QStringLiteral("import")},
                               {QStringLiteral("path"), source},
                               {QStringLiteral("archivePath"), path}};
-    runBackup(pluginId, request, [this, path](const QJsonObject &json, const QString &error) {
+    runBackup(pluginId, request, [this, path, alsoSettingsHistory](const QJsonObject &json, const QString &error) {
         if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
             QFile::remove(path);
             finishWithError(plainError(json, error, tr("Import failed.")));
             return;
         }
         QString applyError;
-        const bool ok = applyArchive(path, &applyError);
+        const bool ok = applyArchive(path, &applyError, alsoSettingsHistory);
         QFile::remove(path);
         if (!ok) {
             finishWithError(applyError.isEmpty() ? tr("Couldn't import that file.") : applyError);

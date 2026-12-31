@@ -51,6 +51,10 @@ AsrEngine::AsrEngine(QObject *parent)
 AsrEngine::~AsrEngine()
 {
     cancel();
+    // The chunk job captures this; wait for it to notice the cancel
+    // flag and finish before members are destroyed (#174).
+    if (m_chunkFuture.isRunning())
+        m_chunkFuture.waitForFinished();
 }
 
 void AsrEngine::setPlayer(MpvItem *player)
@@ -595,7 +599,7 @@ void AsrEngine::runChunk(double chunkStart, double span)
     m_extractInFlight = true;
     setStatus(tr("Transcribing %1–%2 s…").arg(int(chunkStart)).arg(int(chunkStart + span)));
 
-    (void)QtConcurrent::run([this, media, model, lang, aid, headers, chunkStart, span, cancel, epoch] {
+    m_chunkFuture = QtConcurrent::run([this, media, model, lang, aid, headers, chunkStart, span, cancel, epoch] {
         if (cancel->load())
             return;
         const QVector<float> pcm = extractPcm(media, chunkStart, span, aid, headers);

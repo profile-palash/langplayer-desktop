@@ -206,6 +206,7 @@ Popup {
                     text: !popup.lookup ? ""
                           : popup.lookup.translating ? qsTr("Translating…")
                           : popup.lookup.translation.length > 0 ? popup.lookup.translation
+                          : popup.lookup.translationError.length > 0 ? popup.lookup.translationError
                           : qsTr("No translation")
                     color: Theme.translation
                     font.pixelSize: 16
