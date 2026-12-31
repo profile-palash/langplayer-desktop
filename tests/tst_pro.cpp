@@ -458,16 +458,21 @@ private slots:
             devices.append(QJsonObject{{QStringLiteral("id"), QStringLiteral("dev%1").arg(i)},
                                        {QStringLiteral("name"), QStringLiteral("PC %1").arg(i)},
                                        {QStringLiteral("platform"), QStringLiteral("Linux")}});
-        fake.queue(409, {{QStringLiteral("error"), QStringLiteral("device_limit")},
-                         {QStringLiteral("message"), QStringLiteral("Remove one computer.")},
-                         {QStringLiteral("email"), QStringLiteral("test@example.com")},
-                         {QStringLiteral("pro"), true},
-                         {QStringLiteral("device_registered"), false},
-                         {QStringLiteral("session_token"), QStringLiteral("pending-session")},
-                         {QStringLiteral("entitlement_token"), QJsonValue()},
-                         {QStringLiteral("devices"), devices},
-                         {QStringLiteral("device_limit_applies"), true},
-                         {QStringLiteral("devices_max"), 3}});
+        fake.queue(409,
+                   {{QStringLiteral("error"), QStringLiteral("device_limit")},
+                    {QStringLiteral("message"), QStringLiteral("Remove one computer.")},
+                    {QStringLiteral("email"), QStringLiteral("test@example.com")},
+                    {QStringLiteral("pro"), true},
+                    {QStringLiteral("device_registered"), false},
+                    {QStringLiteral("session_token"), QStringLiteral("pending-session")},
+                    {QStringLiteral("entitlement_token"), QJsonValue()},
+                    {QStringLiteral("devices"), devices},
+                    {QStringLiteral("device_limit_applies"), true},
+                    {QStringLiteral("devices_max"), 3},
+                    {QStringLiteral("device_removals"), QJsonObject{{QStringLiteral("device_removals_used_30d"), 3},
+                                                                    {QStringLiteral("device_removals_max_30d"), 3},
+                                                                    {QStringLiteral("device_removal_next_allowed_at"),
+                                                                     QStringLiteral("2027-01-30T00:00:00Z")}}}});
         pro->refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(pro->deviceLimitReached());
@@ -480,18 +485,36 @@ private slots:
         QVERIFY(!pro->isActive());
         QCOMPARE(pro->devices().size(), 3);
         QCOMPARE(pro->devicesMax(), 3);
+        // Removal cap reached: plain note, Remove disabled in UI.
+        QCOMPARE(pro->deviceRemovalsUsed(), 3);
+        QVERIFY(pro->deviceRemovalLimitReached());
+        QVERIFY(pro->deviceRemovalNote().contains(QStringLiteral("contact support")));
+        // Server refusal is plain and keeps the pending session.
+        fake.queue(429,
+                   {{QStringLiteral("error"), QStringLiteral("device_removal_limit")},
+                    {QStringLiteral("message"), QStringLiteral("You have removed 3 computers in the last 30 days.")}});
+        pro->removeDevice(QStringLiteral("dev3"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->status().contains(QStringLiteral("last 30 days")));
+        QVERIFY(pro->deviceLimitReached());
 
         // Removing one computer registers this one (server answer).
-        fake.queue(200, {{QStringLiteral("email"), QStringLiteral("test@example.com")},
-                         {QStringLiteral("pro"), true},
-                         {QStringLiteral("device_registered"), true},
-                         {QStringLiteral("session_token"), QStringLiteral("session-3")},
-                         {QStringLiteral("devices"), devices}});
+        fake.queue(200,
+                   {{QStringLiteral("email"), QStringLiteral("test@example.com")},
+                    {QStringLiteral("pro"), true},
+                    {QStringLiteral("device_registered"), true},
+                    {QStringLiteral("session_token"), QStringLiteral("session-3")},
+                    {QStringLiteral("device_removals"), QJsonObject{{QStringLiteral("device_removals_used_30d"), 0},
+                                                                    {QStringLiteral("device_removals_max_30d"), 3}}},
+                    {QStringLiteral("devices"), devices}});
         pro->removeDevice(QStringLiteral("dev3"));
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(!pro->deviceLimitReached());
         QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/devices/remove")));
         QVERIFY(fake.requests.last().contains(QStringLiteral("\"device_id\":\"dev3\"")));
+        QCOMPARE(pro->deviceRemovalsUsed(), 0);
+        QVERIFY(!pro->deviceRemovalLimitReached());
+        QVERIFY(pro->deviceRemovalNote().isEmpty());
 
         // Signed plugin download: signature + kid verified with the
         // plugin key list before the URL is used.

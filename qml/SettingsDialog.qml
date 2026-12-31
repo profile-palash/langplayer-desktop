@@ -1846,7 +1846,7 @@ Dialog {
                             ProPillButton {
                                 text: qsTr("Remove")
                                 visible: !deviceCard.modelData.current
-                                enabled: !Pro.busy && Pro.signedIn
+                                enabled: !Pro.busy && Pro.signedIn && !Pro.deviceRemovalLimitReached
                                 onClicked: Pro.removeDevice(deviceCard.modelData.id)
                             }
                         }
@@ -1860,6 +1860,14 @@ Dialog {
                     text: Pro.deviceLimitReached
                           ? qsTr("Tap Remove on an old computer. Pro then starts on this computer.")
                           : qsTr("Remove a computer you no longer use to make room for another one.")
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.muted
+                    font.pixelSize: 13
+                    visible: Pro.deviceRemovalNote.length > 0
+                    text: Pro.deviceRemovalNote
                 }
             }
         }

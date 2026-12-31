@@ -82,6 +82,13 @@ class ProService : public QObject
     Q_PROPERTY(bool deviceLimitReached READ deviceLimitReached NOTIFY changed)
     // Device management/limit is Pro-only. False for Free/expired.
     Q_PROPERTY(bool deviceLimitApplies READ deviceLimitApplies NOTIFY changed)
+    // Self-service removals: at most 3 in any rolling 30 days
+    // (server-enforced; support can reset). Plain note for the
+    // computers card, empty when nothing used yet.
+    Q_PROPERTY(int deviceRemovalsUsed READ deviceRemovalsUsed NOTIFY changed)
+    Q_PROPERTY(int deviceRemovalsMax READ deviceRemovalsMax NOTIFY changed)
+    Q_PROPERTY(bool deviceRemovalLimitReached READ deviceRemovalLimitReached NOTIFY changed)
+    Q_PROPERTY(QString deviceRemovalNote READ deviceRemovalNote NOTIFY changed)
     // First-run account gate (#207): no other screen until Google
     // sign-in succeeds; then a short guide once. Existing signed-in
     // users skip both.
@@ -154,6 +161,13 @@ public:
     int devicesMax() const { return m_devicesMax; }
     bool deviceLimitReached() const { return m_deviceLimitReached; }
     bool deviceLimitApplies() const { return m_deviceLimitApplies; }
+    int deviceRemovalsUsed() const { return m_deviceRemovalsUsed; }
+    int deviceRemovalsMax() const { return m_deviceRemovalsMax; }
+    bool deviceRemovalLimitReached() const
+    {
+        return m_deviceLimitApplies && m_deviceRemovalsMax > 0 && m_deviceRemovalsUsed >= m_deviceRemovalsMax;
+    }
+    QString deviceRemovalNote() const;
     QString serverUrl() const { return m_serverUrl; }
     bool onboardingRequired() const;
     bool guideRequired() const;
@@ -319,6 +333,9 @@ private:
     QString m_status;
     QVariantList m_devices;
     int m_devicesMax = kDeviceLimit;
+    int m_deviceRemovalsUsed = 0;
+    int m_deviceRemovalsMax = 3;
+    QString m_deviceRemovalNextText;
     Claims m_claims;
     bool m_hasClaims = false;
     bool m_busy = false;
