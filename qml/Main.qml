@@ -26,6 +26,9 @@ ApplicationWindow {
     readonly property bool cinemaOverlay: appSession.hasMedia && !learningOpen && Settings.layout === "cinema" && !fullscreen
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     readonly property bool onboarding: Pro.onboardingRequired
+    // Back from browser checkout: re-check entitlement by itself
+    // (throttled in Pro.refreshIfNeeded, no refresh loops).
+    onActiveChanged: if (active) Pro.refreshIfNeeded()
     readonly property bool playerKeys: !onboarding && appSession.hasMedia && !typing && !settingsOpened
                                        && !historyOpened
                                        && !subtitleSearchOpened && !asrOpened

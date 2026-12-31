@@ -24,7 +24,15 @@ buttons and plain words: choose Free or Pro, sign in with Google
 "Use Free for now" always available. No other screen is visible or
 usable until sign-in succeeds. After the first successful login a
 short 3-page guide (open a video, tap a word, practice) shows with
-Skip on every page. Choice and guide-done state persist locally
+Skip on every page. An account that already owns Pro is never
+downgraded or trapped by the first click: clicking Free with device
+room turns Pro on here by itself (the account answer registers this
+computer and carries the entitlement); clicking Pro with no device
+room goes through the guide into the free core, add-ons paused, and
+the Pro page lists the 3 computers with Remove — removing one (or a
+later Refresh once a slot is free) registers this computer and Pro
+starts. Only a Pro choice on an account that does not own Pro yet
+stays on the checkout/code step. Choice and guide-done state persist locally
 (`pro/accountChoice`, `pro/guideDone`, `pro/onboardingStarted`), so
 quitting mid-flow resumes correctly. Users already signed in when
 this shipped are marked guide-done and never see onboarding. Signing
@@ -89,7 +97,7 @@ All JSON. Authenticated calls send `Authorization: Bearer
 | `POST /api/logout` | — | any 2xx (best effort; local sign-out happens regardless) |
 | `POST /api/plugins/download` | `{id, kind, platform}` | `{version, download_url, sha256, signature}` |
 
-Account answer: `{name, email, pro, pro_until, pro_until_unix,
+Account answer: `{signed_in, account_plan:"free"|"pro", entitlement_paused, device_limit, name, email, pro, pro_until, pro_until_unix,
 session_token, entitlement_token, device_registered,
 device_limit_applies, devices:[{id,name,platform,last_seen,current}],
 devices_used, devices_max, device_removals:{device_removals_used_30d, device_removals_max_30d, device_removal_next_allowed_at}, subscription:{has_subscription, status,
@@ -116,8 +124,13 @@ their email; deletion is refused while a subscription would still
 renew (the dialog says to cancel first), and on success the local
 account, entitlement and subscription state are cleared and the
 account gate returns, with local words/history/settings untouched.
-A pending device-limit session can do none of these (the cards are
-hidden and the client sends nothing); only 401 drops the session. Free/expired: `device_limit_applies:false`,
+A pending device-limit session may still use subscription
+(cancel/resume/manage), account export, logout, `GET /api/me` and
+device removal; checkout/redeem/plugin download answer 409
+`device_limit` and account deletion stays guarded. Only 401 drops
+the session — a 409 `device_limit` is a plain pause with
+`account_plan:"pro"` and `entitlement_paused:true`, never a sign-out
+or an onboarding lock. Free/expired: `device_limit_applies:false`,
 `devices:[]`, and the client clears any stored list. (`licence_token`/`token`/`device_id` are server-side
 legacy aliases; the client also accepts them). `entitlement_token`
 is null when Pro is inactive or this computer is not registered.
@@ -138,8 +151,9 @@ plain `message`, the 3-computer list, a limited pending
 `session_token` and **no** entitlement. That pending session can
 only `GET /api/me`, `POST /api/devices/remove` and `POST
 /api/logout`; checkout/redeem/plugin download answer the same 409.
-The onboarding/Settings pending screen lists the 3 computers with
-Remove buttons. Removing one registers this computer immediately and
+The Settings Pro page lists the 3 computers with Remove buttons
+(onboarding itself never locks a pending computer out of the free
+core; see the account gate above). Removing one registers this computer immediately and
 returns a full account answer with entitlement; `GET /api/me`
 likewise finishes sign-in once a slot is free. Nobody can remove the
 computer they are using, Free/expired removal is refused, and removing
@@ -148,6 +162,28 @@ pending, the account becomes Free, the pending screen/list disappears,
 and local words/history/settings stay safe; old slots count again on
 renewal. `POST /api/logout` revokes the session
 server-side (jti denylist); local sign-out happens regardless.
+
+Owning Pro vs Pro unlocked here are separate: `subscriptionActive`
+(has_subscription with status active/trialing/past_due, including
+cancel-at-period-end until `current_period_end`; paused/canceled/
+refunded/none and an active row whose period already ended do not
+count) drives the Pro page owned state — YOUR PRO badge, no pricing,
+payment note or code card, Manage/Cancel/Keep Pro as the summary
+allows, and a plain "tap Refresh" note when the licence has not
+verified on this computer. Only the verified licence unlocks
+add-ons. Checkout and code redeem are guarded locally the same way
+(never sell/stack Pro twice), and a server
+`409 {error:"already_subscribed", subscription:{…summary…}}` (the
+summary may also be sent bare) is shown plainly and refreshes the
+local subscription state.
+
+After browser checkout, returning to the app or opening
+Settings/Add-ons quietly re-checks entitlement (`refreshIfNeeded`,
+throttled, only when Pro may just have been paid for), so paid state
+activates without a manual Refresh. An Add-ons Install click without
+a verified licence but signed in likewise refreshes first, in place:
+active installs there, device-limit goes to the Pro page computers,
+still-Free goes to the Pro page with the plain locked status.
 
 Errors are always `{error:"<stable slug>", message:"<plain text>"}`.
 The client shows `message` (capped) and branches on the slug/status:

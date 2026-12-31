@@ -104,6 +104,14 @@ class ProService : public QObject
     // hasSubscription=false: nothing renews, nothing to cancel.
     Q_PROPERTY(bool subscriptionKnown READ subscriptionKnown NOTIFY changed)
     Q_PROPERTY(bool hasSubscription READ hasSubscription NOTIFY changed)
+    // The server says a subscription is currently paying for Pro
+    // (active/trialing/past_due, including cancelled-but-not-yet-ended,
+    // until the paid period ends). This is about owning Pro, not about
+    // unlocking add-ons: only the verified licence token (active) does
+    // that. The Pro page uses it so an active subscriber whose licence
+    // has not landed/verified on this computer is never shown Free
+    // pricing or invited to buy Pro again.
+    Q_PROPERTY(bool subscriptionActive READ subscriptionActive NOTIFY changed)
     Q_PROPERTY(QString subscriptionPlan READ subscriptionPlan NOTIFY changed)
     Q_PROPERTY(QString subscriptionStatus READ subscriptionStatus NOTIFY changed)
     Q_PROPERTY(QString subscriptionNote READ subscriptionNote NOTIFY changed)
@@ -116,6 +124,14 @@ class ProService : public QObject
     // still renew; the delete dialog says so up front instead of
     // letting the user type their email for nothing.
     Q_PROPERTY(bool subscriptionBlocksDelete READ subscriptionBlocksDelete NOTIFY changed)
+    // Server account shape (PR #6): account_plan free|pro says what
+    // the account owns even when this computer's entitlement is
+    // paused (device limit) or has not verified; entitlement_paused
+    // is that pause, plainly. duplicate_subscriptions > 1 in the
+    // summary means support must fix an extra subscription.
+    Q_PROPERTY(QString accountPlan READ accountPlan NOTIFY changed)
+    Q_PROPERTY(bool entitlementPaused READ entitlementPaused NOTIFY changed)
+    Q_PROPERTY(int duplicateSubscriptions READ duplicateSubscriptions NOTIFY changed)
 
 public:
     static constexpr qint64 kOfflineCapSeconds = 30 * 24 * 3600;
@@ -174,6 +190,7 @@ public:
     QString accountChoice() const { return m_accountChoice; }
     bool subscriptionKnown() const { return m_subscriptionKnown; }
     bool hasSubscription() const { return m_hasSubscription; }
+    bool subscriptionActive() const;
     QString subscriptionPlan() const { return m_subscriptionPlan; }
     QString subscriptionStatus() const { return m_subscriptionStatus; }
     QString subscriptionNote() const { return m_subscriptionNote; }
@@ -183,6 +200,9 @@ public:
     bool canResumeSubscription() const { return m_canResume; }
     bool canManageBilling() const { return m_canManage; }
     bool subscriptionBlocksDelete() const;
+    QString accountPlan() const { return m_accountPlan; }
+    bool entitlementPaused() const { return m_entitlementPaused; }
+    int duplicateSubscriptions() const { return m_duplicateSubscriptions; }
     QString deviceId() const { return m_deviceId; }
     static QString lockedMessage();
 
@@ -192,6 +212,12 @@ public:
     // Re-check the account on the server (after checkout, code redeem,
     // or removing a computer). Offline failure keeps the signed token.
     Q_INVOKABLE void refresh();
+    // Quiet entitlement re-check when Settings/Add-ons opens or the
+    // app regains focus after browser checkout: only when Pro may
+    // have just been paid for (live subscription/account plan, or a
+    // checkout page was opened), throttled so focus/open events can
+    // never loop refreshes.
+    Q_INVOKABLE void refreshIfNeeded();
     // plan: "monthly" ($3/month) or "yearly" ($24/year). Opens the
     // Paddle checkout page the server returns, in the browser.
     Q_INVOKABLE void checkout(const QString &plan);
@@ -288,12 +314,31 @@ public:
     void setOnboardingForTesting(const QString &choice, bool guideDone, bool signedIn, bool proActive);
     // Fixture subscription summary, exactly as the server sends it.
     void setSubscriptionForTesting(const QJsonObject &summary);
+    // Pending 4th-computer fixture: signed in, Pro owned elsewhere,
+    // no licence here, these computers listed for removal.
+    void setDeviceLimitForTesting(const QVariantList &devices);
+    // Next refresh() answers from this fixture instead of the
+    // network: 1 = entitlement granted, 2 = device limit, 3 = still
+    // no Pro. For the add-on Install flow tests.
+    void setRefreshFixtureForTesting(int outcome);
 
 signals:
     void changed();
+    // A refresh() round finished (success, refusal or offline):
+    // the Install flow re-checks Pro state on this, not on every
+    // changed() flicker.
+    void refreshFinished();
 
 private:
     qint64 effectiveNow() const;
+    // Pro is theirs, however it is proven here: a verified licence, a
+    // live subscription, or the pending device-limit answer (which
+    // only a Pro account gets). Onboarding and the no-duplicate-sale
+    // guards key off this; add-ons key off the licence alone.
+    bool proOwned() const
+    {
+        return isActive() || subscriptionActive() || m_deviceLimitReached || m_accountPlan == QStringLiteral("pro");
+    }
     void setBusy(bool on);
     void setStatus(const QString &text);
     void loadStored();
@@ -347,11 +392,18 @@ private:
     QString m_subscriptionStatus;
     QString m_subscriptionNote;
     QString m_subscriptionPeriodEndText;
+    qint64 m_subscriptionPeriodEnd = 0;
     bool m_cancelAtPeriodEnd = false;
     bool m_canCancel = false;
     bool m_canResume = false;
     bool m_canManage = false;
     QString m_accountChoice;
+    QString m_accountPlan;
+    bool m_entitlementPaused = false;
+    int m_duplicateSubscriptions = 0;
+    bool m_checkoutPending = false;
+    qint64 m_lastRefreshIfNeeded = 0;
+    int m_refreshFixtureOutcome = 0;
     bool m_guideDone = false;
     bool m_onboardingStarted = false;
     mutable qint64 m_lastSeen = 0;

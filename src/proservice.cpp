@@ -438,6 +438,10 @@ void ProService::loadStored()
     // secret). Only for a signed-in account; the startup refresh
     // replaces it, and offline it still tells the truth about
     // renew/cancel until the server can be asked again.
+    if (!m_email.isEmpty() && !m_sessionToken.isEmpty())
+        m_accountPlan = settings.value(QStringLiteral("pro/accountPlan")).toString();
+    if (m_accountPlan != QStringLiteral("free") && m_accountPlan != QStringLiteral("pro"))
+        m_accountPlan.clear();
     const QVariantMap storedSub = settings.value(QStringLiteral("pro/subscription")).toMap();
     if (!storedSub.isEmpty() && !m_email.isEmpty() && !m_sessionToken.isEmpty())
         applySubscription(QJsonObject::fromVariantMap(storedSub));
@@ -458,26 +462,29 @@ void ProService::loadStored()
 
 bool ProService::guideRequired() const
 {
-    if (m_deviceLimitReached && m_accountChoice != QStringLiteral("free"))
-        return false;
     if (m_guideDone || (!signedIn() && !isActive()))
         return false;
-    // A Pro choice finishes checkout/code first; Free (or an account
-    // that already has Pro) goes straight to the guide.
-    return m_accountChoice != QStringLiteral("pro") || isActive();
+    // A Pro choice finishes checkout/code first. Everyone else goes
+    // straight to the guide: a Free choice, and — whatever they
+    // clicked — an account that already owns Pro. That includes the
+    // pending 4th computer (no device room): they enter the free
+    // core after the guide, add-ons paused, and remove an old
+    // computer from the Pro page; onboarding never locks them out.
+    return m_accountChoice != QStringLiteral("pro") || proOwned();
 }
 
 bool ProService::onboardingRequired() const
 {
     if (!signedIn() && !isActive())
         return true;
-    if (m_deviceLimitReached && !m_guideDone && m_accountChoice != QStringLiteral("free"))
-        return true;
     if (guideRequired())
         return true;
-    // Signed in during onboarding, chose Pro, not paid yet: stay on
-    // the Pro step (checkout/code, or switch to Free) until done.
-    return !m_guideDone && m_accountChoice == QStringLiteral("pro") && !isActive();
+    // Signed in during onboarding, chose Pro, and the account does
+    // not own Pro yet: stay on the Pro step (checkout/code, or
+    // switch to Free) until done. An existing Pro account — licence
+    // verified, live subscription, or device-limit pending — never
+    // stays here, whichever button they clicked first.
+    return !m_guideDone && m_accountChoice == QStringLiteral("pro") && !proOwned();
 }
 
 void ProService::chooseAccount(const QString &choice)
@@ -606,12 +613,26 @@ void ProService::applySubscription(const QJsonObject &summary)
     m_hasSubscription = summary.value(QStringLiteral("has_subscription")).toBool();
     const QString plan = summary.value(QStringLiteral("plan")).toString().trimmed().toLower();
     m_subscriptionPlan = (plan == QStringLiteral("monthly") || plan == QStringLiteral("yearly")) ? plan : QString();
-    m_subscriptionStatus = summary.value(QStringLiteral("status")).toString().trimmed().left(40);
+    m_subscriptionStatus = summary.value(QStringLiteral("status")).toString().trimmed().toLower().left(40);
     m_subscriptionNote = summary.value(QStringLiteral("note")).toString().trimmed().left(300);
     m_cancelAtPeriodEnd = m_hasSubscription && summary.value(QStringLiteral("cancel_at_period_end")).toBool();
     m_canCancel = m_hasSubscription && summary.value(QStringLiteral("can_cancel")).toBool();
     m_canResume = m_hasSubscription && summary.value(QStringLiteral("can_resume")).toBool();
     m_canManage = m_hasSubscription && summary.value(QStringLiteral("manageable")).toBool();
+    m_duplicateSubscriptions = qBound(0, summary.value(QStringLiteral("duplicate_subscriptions")).toInt(), 99);
+    // When the paid period ends, as a moment: an "active" row whose
+    // period is already over (stale summary, missed webhook) must not
+    // count as a live subscription. current_period_end is the date;
+    // a scheduled cancellation is the same moment when it is the only
+    // one sent. No usable date: trust the status alone.
+    m_subscriptionPeriodEnd = 0;
+    for (const QString &key : {QStringLiteral("current_period_end"), QStringLiteral("scheduled_cancel_at")}) {
+        const QDateTime when = QDateTime::fromString(summary.value(key).toString(), Qt::ISODate);
+        if (when.isValid()) {
+            m_subscriptionPeriodEnd = when.toSecsSinceEpoch();
+            break;
+        }
+    }
     // The date that matters to the user: when Pro stops if they
     // cancelled, otherwise when the paid period ends (renews).
     QString endText;
@@ -637,11 +658,28 @@ void ProService::clearSubscription()
     m_subscriptionStatus.clear();
     m_subscriptionNote.clear();
     m_subscriptionPeriodEndText.clear();
+    m_subscriptionPeriodEnd = 0;
     m_cancelAtPeriodEnd = false;
     m_canCancel = false;
     m_canResume = false;
     m_canManage = false;
+    m_duplicateSubscriptions = 0;
     QSettings().remove(QStringLiteral("pro/subscription"));
+}
+
+bool ProService::subscriptionActive() const
+{
+    if (!m_hasSubscription)
+        return false;
+    // Paying (or in the payment-retry grace of past_due) counts;
+    // paused/canceled/refunded/none do not. A cancellation scheduled
+    // for the period end still counts until that moment — the paid
+    // period is theirs — and an active-status row whose period has
+    // already ended does not, however it is labelled.
+    if (m_subscriptionStatus != QStringLiteral("active") && m_subscriptionStatus != QStringLiteral("trialing") &&
+        m_subscriptionStatus != QStringLiteral("past_due"))
+        return false;
+    return m_subscriptionPeriodEnd <= 0 || effectiveNow() < m_subscriptionPeriodEnd;
 }
 
 bool ProService::subscriptionBlocksDelete() const
@@ -657,6 +695,21 @@ bool ProService::subscriptionBlocksDelete() const
 
 void ProService::storeAccount(const QJsonObject &json)
 {
+    // Exact server account shape: account_plan free|pro,
+    // entitlement_paused, device_limit. account_plan is what the
+    // account owns (pro even while this computer is paused at the
+    // device limit); only the licence unlocks add-ons here.
+    const QString plan = json.value(QStringLiteral("account_plan")).toString().trimmed().toLower();
+    if (plan == QStringLiteral("free") || plan == QStringLiteral("pro")) {
+        m_accountPlan = plan;
+        QSettings().setValue(QStringLiteral("pro/accountPlan"), m_accountPlan);
+    }
+    if (json.contains(QStringLiteral("entitlement_paused")))
+        m_entitlementPaused = json.value(QStringLiteral("entitlement_paused")).toBool();
+    if (json.value(QStringLiteral("device_limit")).toBool()) {
+        m_deviceLimitReached = true;
+        m_deviceLimitApplies = true;
+    }
     const QString email = json.value(QStringLiteral("email")).toString().trimmed().left(200);
     if (!email.isEmpty()) {
         m_email = email;
@@ -693,6 +746,25 @@ void ProService::storeAccount(const QJsonObject &json)
         // not linger to its offline cap after a refund, expiry or
         // computer removal. Offline (no answer at all) still keeps it.
         clearEntitlement();
+    }
+    if (json.contains(QStringLiteral("pro")) && !json.value(QStringLiteral("pro")).toBool() &&
+        json.value(QStringLiteral("error")).toString() != QStringLiteral("device_limit") &&
+        !json.contains(QStringLiteral("account_plan"))) {
+        // Older answer shape without account_plan: pro:false is Free.
+        m_accountPlan = QStringLiteral("free");
+        m_entitlementPaused = false;
+        QSettings().setValue(QStringLiteral("pro/accountPlan"), m_accountPlan);
+    }
+    // Clicking Free first never downgrades an account that already
+    // owns Pro: once the server shows a licence, a live subscription
+    // or the device-limit answer, this computer is a Pro computer
+    // (auto Pro when there is device room; free core + remove-an-old-
+    // computer when there is not).
+    if ((isActive() || subscriptionActive() || m_accountPlan == QStringLiteral("pro") ||
+         json.value(QStringLiteral("error")).toString() == QStringLiteral("device_limit")) &&
+        m_accountChoice != QStringLiteral("pro")) {
+        m_accountChoice = QStringLiteral("pro");
+        QSettings().setValue(QStringLiteral("pro/accountChoice"), m_accountChoice);
     }
 }
 
@@ -780,8 +852,12 @@ void ProService::handleAccountReply(int status, const QJsonObject &json, const Q
         setStatus(okText);
     else if (isActive())
         setStatus(tr("Pro is active until %1.").arg(expiresText()));
-    else if (wasActive)
+    else if (wasActive && !subscriptionActive() && m_accountPlan != QStringLiteral("pro"))
         setStatus(tr("Pro has ended, so add-ons are paused. Your saved words and history are safe."));
+    else if (subscriptionActive() || m_accountPlan == QStringLiteral("pro"))
+        // Owned, but the licence has not verified on this computer:
+        // say that plainly instead of implying a Free account.
+        setStatus(tr("Your subscription is active. Tap Refresh to finish turning Pro on on this computer."));
     else if (signedIn())
         setStatus(m_name.isEmpty() ? tr("Signed in as %1.").arg(m_email)
                                    : tr("Signed in as %1 (%2).").arg(m_name, m_email));
@@ -792,17 +868,82 @@ void ProService::refresh()
 {
     if (m_busy || !signedIn())
         return;
+    if (m_refreshFixtureOutcome != 0) {
+        const int outcome = m_refreshFixtureOutcome;
+        m_refreshFixtureOutcome = 0;
+        setBusy(true);
+        QTimer::singleShot(0, this, [this, outcome] {
+            if (outcome == 1) {
+                const qint64 now = effectiveNow();
+                m_claims.email = m_email;
+                m_claims.plan = QStringLiteral("pro");
+                m_claims.deviceId = m_deviceId;
+                m_claims.issuedAt = now - 60;
+                m_claims.proUntil = now + 180 * 24 * 3600;
+                m_claims.offlineUntil = now + kOfflineCapSeconds - 60;
+                m_hasClaims = true;
+                m_accountPlan = QStringLiteral("pro");
+                m_entitlementPaused = false;
+                m_deviceLimitReached = false;
+                m_deviceLimitApplies = true;
+                m_checkoutPending = false;
+                setStatus(tr("Pro is active until %1.").arg(expiresText()));
+            } else if (outcome == 2) {
+                m_hasClaims = false;
+                m_claims = {};
+                m_accountPlan = QStringLiteral("pro");
+                m_entitlementPaused = true;
+                m_deviceLimitReached = true;
+                m_deviceLimitApplies = true;
+                setStatus(
+                    tr("Pro is already used on %1 computers. Remove one computer, then try again.").arg(kDeviceLimit));
+            } else {
+                m_accountPlan = QStringLiteral("free");
+                m_entitlementPaused = false;
+            }
+            m_wasActive = isActive();
+            setBusy(false);
+            emit changed();
+            emit refreshFinished();
+        });
+        return;
+    }
     setBusy(true);
     request(QStringLiteral("GET"), QStringLiteral("/api/me"), {}, true,
             [this](int status, const QJsonObject &json, const QString &error) {
                 handleAccountReply(status, json, error, {});
+                if (isActive() || subscriptionActive())
+                    m_checkoutPending = false;
+                emit refreshFinished();
             });
+}
+
+void ProService::refreshIfNeeded()
+{
+    if (m_busy || !signedIn() || isActive())
+        return;
+    if (!m_checkoutPending && !subscriptionActive() && m_accountPlan != QStringLiteral("pro") && !m_deviceLimitReached)
+        return;
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    if (now - m_lastRefreshIfNeeded < 10)
+        return;
+    m_lastRefreshIfNeeded = now;
+    refresh();
 }
 
 void ProService::checkout(const QString &plan)
 {
     if (m_busy)
         return;
+    // Never sell Pro twice: a verified licence, or a subscription the
+    // server already calls active, means there is nothing to buy —
+    // even when the licence has not verified on this computer yet
+    // (the fix then is Refresh, not another checkout).
+    if (proOwned()) {
+        setStatus(tr("You already have Pro. No need to buy it again."));
+        emit changed();
+        return;
+    }
     if (!signedIn()) {
         setStatus(tr("Sign in with Google first, then choose Pro."));
         emit changed();
@@ -817,6 +958,21 @@ void ProService::checkout(const QString &plan)
                 setBusy(false);
                 const QString url = json.value(QStringLiteral("checkout_url")).toString();
                 if (!error.isEmpty() || status < 200 || status >= 300 || !isAllowedCheckoutUrl(url)) {
+                    if (status == 409 &&
+                        json.value(QStringLiteral("error")).toString() == QStringLiteral("already_subscribed")) {
+                        // The server knows a live subscription we had
+                        // not seen yet (bought on another computer, or
+                        // a stale summary here). Take its word, refresh
+                        // the subscription state if it sent one, and
+                        // say it plainly — no checkout was opened.
+                        if (json.value(QStringLiteral("subscription")).isObject())
+                            applySubscription(json.value(QStringLiteral("subscription")).toObject());
+                        else if (json.contains(QStringLiteral("has_subscription")))
+                            applySubscription(json);
+                        setStatus(tr("You already have Pro. No need to buy it again."));
+                        emit changed();
+                        return;
+                    }
                     if (json.value(QStringLiteral("error")).toString() == QStringLiteral("device_limit")) {
                         storeAccount(json);
                         m_deviceLimitReached = true;
@@ -833,10 +989,15 @@ void ProService::checkout(const QString &plan)
                     emit changed();
                     return;
                 }
-                if (!QDesktopServices::openUrl(QUrl(url)))
+                if (!QDesktopServices::openUrl(QUrl(url))) {
                     setStatus(tr("Checkout could not be opened. Try again in a moment."));
-                else
-                    setStatus(tr("Finish checkout in your browser, then tap Refresh here."));
+                } else {
+                    // Returning to the app / opening Settings now
+                    // re-checks entitlement by itself (refreshIfNeeded).
+                    m_checkoutPending = true;
+                    m_lastRefreshIfNeeded = 0;
+                    setStatus(tr("Finish checkout in your browser, then come back here. Pro turns on by itself."));
+                }
                 emit changed();
             });
 }
@@ -845,6 +1006,14 @@ void ProService::redeemCode(const QString &code)
 {
     if (m_busy)
         return;
+    // A code is for getting Pro, not for stacking on a live
+    // subscription/licence (the card is hidden then; this is the
+    // belt to that braces, e.g. a code typed before Refresh landed).
+    if (proOwned()) {
+        setStatus(tr("You already have Pro. No need to use a code."));
+        emit changed();
+        return;
+    }
     if (!signedIn()) {
         setStatus(tr("Sign in with Google first. The code must match your Google email."));
         emit changed();
@@ -885,8 +1054,8 @@ bool ProService::handlePlainRefusal(int status, const QJsonObject &json, const Q
         return true;
     }
     if (json.value(QStringLiteral("error")).toString() == QStringLiteral("device_limit")) {
-        // Pending 4th computer: these calls are not allowed until
-        // an old computer is removed.
+        // A 409 device_limit is a plain pause, never a sign-out:
+        // the pending session stays, free core keeps working.
         storeAccount(json);
         m_deviceLimitReached = true;
         m_deviceLimitApplies = true;
@@ -914,13 +1083,14 @@ bool ProService::handlePlainRefusal(int status, const QJsonObject &json, const Q
     return false;
 }
 
-// The subscription/account calls share one guard: signed in, not
-// already busy, and not the pending 4th computer (the server only
-// lets that session remove a computer or sign out).
+// The subscription/account calls share one guard: signed in and not
+// already busy. A pending device-limit session may still use
+// subscription and export (server contract); only account deletion
+// stays guarded while pending, like checkout/redeem/download.
 
 void ProService::cancelSubscription()
 {
-    if (m_busy || !signedIn() || m_deviceLimitReached)
+    if (m_busy || !signedIn())
         return;
     setBusy(true);
     setStatus(tr("Cancelling…"));
@@ -942,7 +1112,7 @@ void ProService::cancelSubscription()
 
 void ProService::resumeSubscription()
 {
-    if (m_busy || !signedIn() || m_deviceLimitReached)
+    if (m_busy || !signedIn())
         return;
     setBusy(true);
     setStatus(tr("Keeping your Pro…"));
@@ -961,7 +1131,7 @@ void ProService::resumeSubscription()
 
 void ProService::manageBilling()
 {
-    if (m_busy || !signedIn() || m_deviceLimitReached)
+    if (m_busy || !signedIn())
         return;
     setBusy(true);
     setStatus(tr("Opening billing…"));
@@ -982,7 +1152,7 @@ void ProService::manageBilling()
 
 void ProService::exportAccountData(const QUrl &file)
 {
-    if (m_busy || !signedIn() || m_deviceLimitReached)
+    if (m_busy || !signedIn())
         return;
     QString target = file.isLocalFile() ? file.toLocalFile() : file.toString();
     if (target.isEmpty())
@@ -1048,6 +1218,8 @@ void ProService::clearLocalAccount(const QString &statusText, bool clearChoice)
     m_claims = {};
     m_deviceLimitReached = false;
     m_deviceLimitApplies = false;
+    m_accountPlan.clear();
+    m_entitlementPaused = false;
     clearSubscription();
     SecretStore::instance()->remove(QStringLiteral("pro/sessionToken"), QStringLiteral("pro/sessionTokenPlain"));
     SecretStore::instance()->remove(QStringLiteral("pro/entitlementToken"),
@@ -1060,6 +1232,7 @@ void ProService::clearLocalAccount(const QString &statusText, bool clearChoice)
     settings.remove(QStringLiteral("pro/deviceRemovalsUsed"));
     settings.remove(QStringLiteral("pro/deviceRemovalsMax"));
     settings.remove(QStringLiteral("pro/deviceRemovalNextText"));
+    settings.remove(QStringLiteral("pro/accountPlan"));
     if (clearChoice) {
         m_accountChoice.clear();
         settings.remove(QStringLiteral("pro/accountChoice"));
@@ -1353,6 +1526,8 @@ void ProService::setActiveForTesting(bool active, bool expired)
     m_sessionToken = m_hasClaims ? QStringLiteral("test-session") : QString();
     m_deviceLimitReached = false;
     m_deviceLimitApplies = active;
+    m_accountPlan = active ? QStringLiteral("pro") : QStringLiteral("free");
+    m_entitlementPaused = false;
     clearSubscription();
     // Fixture assumes an existing Pro user: no onboarding/guide.
     m_guideDone = true;
@@ -1381,6 +1556,8 @@ void ProService::setOnboardingForTesting(const QString &choice, bool guideDone, 
     }
     m_deviceLimitReached = false;
     m_deviceLimitApplies = proActive;
+    m_accountPlan = proActive ? QStringLiteral("pro") : QStringLiteral("free");
+    m_entitlementPaused = false;
     clearSubscription();
     m_wasActive = isActive();
     emit changed();
@@ -1417,6 +1594,11 @@ void ProService::clearForTesting()
     m_deviceRemovalNextText.clear();
     m_deviceLimitReached = false;
     m_deviceLimitApplies = false;
+    m_accountPlan.clear();
+    m_entitlementPaused = false;
+    m_checkoutPending = false;
+    m_lastRefreshIfNeeded = 0;
+    m_refreshFixtureOutcome = 0;
     clearSubscription();
     m_status.clear();
     m_accountChoice.clear();
@@ -1429,5 +1611,26 @@ void ProService::clearForTesting()
 void ProService::setSubscriptionForTesting(const QJsonObject &summary)
 {
     applySubscription(summary);
+    emit changed();
+}
+
+void ProService::setRefreshFixtureForTesting(int outcome)
+{
+    m_refreshFixtureOutcome = outcome;
+}
+
+void ProService::setDeviceLimitForTesting(const QVariantList &devices)
+{
+    m_email = QStringLiteral("test@example.com");
+    m_sessionToken = QStringLiteral("test-session");
+    m_hasClaims = false;
+    m_claims = {};
+    m_devices = devices;
+    m_devicesMax = kDeviceLimit;
+    m_deviceLimitReached = true;
+    m_deviceLimitApplies = true;
+    m_accountPlan = QStringLiteral("pro");
+    m_entitlementPaused = true;
+    m_wasActive = false;
     emit changed();
 }
