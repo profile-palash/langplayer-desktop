@@ -12,6 +12,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- LangPlayer now starts with a short account setup: choose Free or
+  Pro and sign in with Google (internet is needed for this first
+  sign-in), then a simple guide you can skip. Free is the core app
+  without add-ons and has no computer limit. Every add-on needs
+  LangPlayer Pro — $3 a month or $24 a year (four months free), no
+  free trial, on up to 3 computers, working offline for up to
+  30 days. Add-ons are downloaded privately for Pro accounts; there
+  is no install-from-file. If Pro ends, add-ons pause and your
+  saved words, history and settings stay safe, and buying Pro again
+  turns add-ons back on without reinstalling them.
 - The Pro page now manages your subscription and account in plain
   words: see whether Pro renews or is cancelled (and until when),
   cancel Pro (it stays on until the end of the paid period), keep
