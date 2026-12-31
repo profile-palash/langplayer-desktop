@@ -20,11 +20,14 @@ Rectangle {
     readonly property bool signedIn: Pro.signedIn || Pro.active
 
     function syncStep() {
-        if (Pro.deviceLimitReached && Pro.accountChoice !== "free")
-            step = "devices"
-        else if (Pro.guideRequired)
+        // An account that already owns Pro is never trapped here,
+        // whichever button was clicked: with device room Pro turns
+        // on by itself, without room they enter the free core after
+        // the guide and remove an old computer from the Pro page.
+        if (Pro.guideRequired)
             step = "guide"
-        else if (signedIn && Pro.accountChoice === "pro" && !Pro.active)
+        else if (signedIn && Pro.accountChoice === "pro" && !Pro.active
+                 && !Pro.subscriptionActive && !Pro.deviceLimitReached)
             step = "pro"
         else if (!signedIn && step !== "signin")
             step = "choose"
@@ -226,79 +229,6 @@ Rectangle {
                     enabled: !Pro.busy && codeField.text.trim().length > 0
                     onClicked: { Pro.redeemCode(codeField.text); codeField.text = "" }
                 }
-            }
-            Button {
-                Layout.alignment: Qt.AlignHCenter
-                text: qsTr("Use Free for now")
-                flat: true
-                font.pixelSize: 16
-                focusPolicy: Qt.NoFocus
-                enabled: !Pro.busy
-                onClicked: Pro.chooseAccount("free")
-            }
-        }
-
-        // Pending 4th Pro computer: remove an old one here; this
-        // computer then registers and Pro starts. Free has no limit.
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 12
-            visible: root.step === "devices"
-            Title { text: qsTr("Choose your computers") }
-            PlainText {
-                text: qsTr("Pro is already used on %1 computers. Remove one old computer and Pro will start on this computer.").arg(Pro.devicesMax)
-            }
-            Repeater {
-                model: Pro.devices
-                delegate: Rectangle {
-                    id: deviceRow
-                    required property var modelData
-                    Layout.fillWidth: true
-                    implicitHeight: 62
-                    radius: 14
-                    color: Theme.panel
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 16
-                        anchors.rightMargin: 10
-                        spacing: 10
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 1
-                            Label {
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                color: Theme.text
-                                font.bold: true
-                                font.pixelSize: 15
-                                text: deviceRow.modelData.name || qsTr("Computer")
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                color: Theme.muted
-                                font.pixelSize: 13
-                                text: deviceRow.modelData.platform || ""
-                            }
-                        }
-                        Button {
-                            text: qsTr("Remove")
-                            focusPolicy: Qt.NoFocus
-                            enabled: !Pro.busy && !deviceRow.modelData.current && !Pro.deviceRemovalLimitReached
-                            visible: !deviceRow.modelData.current
-                            onClicked: Pro.removeDevice(deviceRow.modelData.id)
-                        }
-                    }
-                }
-            }
-            PlainText {
-                visible: Pro.deviceRemovalNote.length > 0
-                text: Pro.deviceRemovalNote
-            }
-            BigButton {
-                text: qsTr("Check again")
-                enabled: !Pro.busy
-                onClicked: Pro.refresh()
             }
             Button {
                 Layout.alignment: Qt.AlignHCenter

@@ -75,6 +75,10 @@ Dialog {
         return true
     }
     onOpened: {
+        // Paid in the browser, then opened Settings/Add-ons: pick up
+        // the entitlement without a manual Refresh (throttled, and
+        // only when Pro may have just been paid for).
+        Pro.refreshIfNeeded()
         if (pendingSection.length > 0)
             scrollToSection(pendingSection)
     }
@@ -1531,6 +1535,13 @@ Dialog {
             : Pro.email.length > 0 ? Pro.email.split("@")[0] : ""
         readonly property string initial: displayName.length > 0
             ? displayName.charAt(0).toUpperCase() : "L"
+        // Owning Pro vs Pro unlocked here are different things: the
+        // verified licence (Pro.active) unlocks add-ons, but an active
+        // subscription alone already means Pro is theirs — the page
+        // must say YOUR PRO and never offer pricing/code again, even
+        // when the licence has not verified on this computer yet.
+        readonly property bool owned: Pro.active || Pro.subscriptionActive || Pro.accountPlan === "pro"
+        readonly property bool subscriptionOnly: proPage.owned && !Pro.active && !Pro.deviceLimitReached
 
         // ---- Membership card -------------------------------------
         Rectangle {
@@ -1582,13 +1593,14 @@ Dialog {
                             font.capitalization: Font.AllUppercase
                         }
                         Label {
+                            objectName: "proHeroTitle"
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             color: Theme.text
                             font.pixelSize: 26
                             font.bold: true
-                            text: Pro.active ? qsTr("Your Pro is ready")
-                                  : Pro.deviceLimitReached ? qsTr("Remove an old computer")
+                            text: Pro.deviceLimitReached ? qsTr("Remove an old computer")
+                                  : proPage.owned ? qsTr("Your Pro is ready")
                                   : Pro.expired ? qsTr("Your Pro has ended")
                                   : Pro.signedIn ? qsTr("Make LangPlayer yours")
                                   : qsTr("Your LangPlayer, unlocked")
@@ -1598,21 +1610,23 @@ Dialog {
                         implicitWidth: statusLabel.implicitWidth + 24
                         implicitHeight: 30
                         radius: 15
-                        color: (Pro.active || Pro.deviceLimitReached) ? Theme.accent : Theme.glassStrong
+                        color: (proPage.owned || Pro.deviceLimitReached) ? Theme.accent : Theme.glassStrong
                         Label {
                             id: statusLabel
+                            objectName: "proStatusBadge"
                             anchors.centerIn: parent
-                            text: (Pro.active || Pro.deviceLimitReached) ? qsTr("YOUR PRO")
+                            text: (proPage.owned || Pro.deviceLimitReached) ? qsTr("YOUR PRO")
                                   : Pro.expired ? qsTr("ENDED")
                                   : Pro.signedIn ? qsTr("FREE ACCOUNT")
                                   : qsTr("PRO")
-                            color: (Pro.active || Pro.deviceLimitReached) ? Theme.bg : Theme.text
+                            color: (proPage.owned || Pro.deviceLimitReached) ? Theme.bg : Theme.text
                             font.pixelSize: 11
                             font.bold: true
                         }
                     }
                 }
                 Label {
+                    objectName: "proHeroNote"
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: Theme.muted
@@ -1620,8 +1634,10 @@ Dialog {
                     text: Pro.active
                           ? qsTr("Every add-on is yours on this computer. Thank you for supporting LangPlayer.")
                           : Pro.deviceLimitReached
-                          ? qsTr("Your Pro is used on %1 computers. Remove one old computer below, then Pro starts here.").arg(Pro.devicesMax)
-                          : Pro.expired
+                          ? qsTr("Your Pro is used on %1 computers. Remove one old computer below, then Pro starts here. Until then the free player works and add-ons are paused.").arg(Pro.devicesMax)
+                          : proPage.subscriptionOnly
+                          ? qsTr("Your subscription is active. Tap Refresh to finish turning Pro on on this computer.")
+                          : Pro.expired || Pro.subscriptionStatus === "refunded"
                           ? qsTr("Add-ons are paused. Your saved words and history are safe, and the free player still works.")
                           : qsTr("Every add-on in one place: video sources, subtitles, translation, dictionary, AI help, voices, games, themes and backup.")
                 }
@@ -1629,7 +1645,7 @@ Dialog {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    visible: Pro.signedIn || Pro.active
+                    visible: Pro.signedIn || proPage.owned
                     Rectangle {
                         implicitWidth: 44; implicitHeight: 44; radius: 22
                         color: Theme.glassStrong
@@ -1674,7 +1690,7 @@ Dialog {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    visible: !Pro.signedIn && !Pro.active
+                    visible: !Pro.signedIn && !proPage.owned
                     ProPillButton {
                         strong: true
                         text: qsTr("Continue with Google")
@@ -1699,21 +1715,26 @@ Dialog {
                     Layout.fillWidth: true
                     spacing: 18
                     ProStat {
-                        label: Pro.active ? qsTr("Pro until") : qsTr("Every add-on")
-                        value: Pro.active ? Pro.expiresText : qsTr("Included")
+                        label: proPage.owned ? qsTr("Pro until") : qsTr("Every add-on")
+                        value: Pro.active ? Pro.expiresText
+                               : proPage.owned && Pro.subscriptionPeriodEndText.length > 0
+                                 ? Pro.subscriptionPeriodEndText
+                               : qsTr("Included")
                     }
                     ProStat {
                         label: qsTr("Works offline")
                         value: Pro.active ? qsTr("Until %1").arg(Pro.offlineUntilText)
+                                          : Pro.deviceLimitReached ? qsTr("After removal")
+                                          : proPage.subscriptionOnly ? qsTr("After Refresh")
                                           : qsTr("Up to 30 days")
                     }
                     // Computers are Pro-only: Free accounts have no
                     // limit and no list, so Free shows no count here.
                     ProStat {
-                        label: (Pro.active || Pro.deviceLimitReached)
+                        label: (proPage.owned || Pro.deviceLimitReached)
                                ? qsTr("Your computers") : qsTr("Free player")
-                        value: (Pro.active || Pro.deviceLimitReached)
-                               ? qsTr("%1 of %2").arg(Math.max(Pro.devices.length, Pro.active ? 1 : 0)).arg(Pro.devicesMax)
+                        value: (proPage.owned || Pro.deviceLimitReached)
+                               ? qsTr("%1 of %2").arg(Math.max(Pro.devices.length, proPage.owned ? 1 : 0)).arg(Pro.devicesMax)
                                : qsTr("Always free")
                     }
                 }
@@ -1733,7 +1754,7 @@ Dialog {
                 anchors.margins: 18
                 spacing: 12
                 Label {
-                    text: Pro.active ? qsTr("Included in your Pro")
+                    text: proPage.owned ? qsTr("Included in your Pro")
                                      : qsTr("What Pro adds")
                     color: Theme.text
                     font.pixelSize: 16
@@ -1765,6 +1786,7 @@ Dialog {
 
         // ---- Your computers --------------------------------------
         Rectangle {
+            objectName: "proDevicesCard"
             Layout.fillWidth: true
             implicitHeight: devicesCol.implicitHeight + 36
             radius: 18
@@ -1884,8 +1906,8 @@ Dialog {
             implicitHeight: subscriptionCol.implicitHeight + 36
             radius: 18
             color: Theme.glass
-            visible: Pro.signedIn && !Pro.deviceLimitReached && Pro.subscriptionKnown
-                     && (Pro.hasSubscription || Pro.active)
+            visible: Pro.signedIn && Pro.subscriptionKnown
+                     && (Pro.hasSubscription || proPage.owned)
             ColumnLayout {
                 id: subscriptionCol
                 anchors.fill: parent
@@ -1909,6 +1931,7 @@ Dialog {
                           : qsTr("Pro subscription")
                 }
                 Label {
+                    objectName: "proSubscriptionNote"
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: Theme.muted
@@ -1916,9 +1939,27 @@ Dialog {
                     text: Pro.subscriptionNote.length > 0 ? Pro.subscriptionNote
                           : Pro.cancelAtPeriodEnd && Pro.subscriptionPeriodEndText.length > 0
                             ? qsTr("Cancelled. Pro stays on until %1, then stops. You will not be charged again.").arg(Pro.subscriptionPeriodEndText)
+                          : Pro.subscriptionStatus === "past_due"
+                            ? qsTr("There is a payment problem. Use Manage billing to fix your payment method. Pro stays on for now; please do not buy Pro again.")
+                          : Pro.subscriptionStatus === "paused"
+                            ? qsTr("Your subscription is paused. Use Manage billing to start it again, or choose a plan below.")
+                          : Pro.subscriptionStatus === "refunded"
+                            ? qsTr("Your subscription was refunded, so Pro has ended. Your saved words and history are safe.")
+                          : Pro.subscriptionStatus === "canceled" || Pro.subscriptionStatus === "cancelled"
+                            ? qsTr("Your subscription has ended. Your saved words and history are safe.")
                           : Pro.hasSubscription && Pro.subscriptionPeriodEndText.length > 0
                             ? qsTr("Renews on %1. Cancel any time; Pro stays on until the end of the paid period.").arg(Pro.subscriptionPeriodEndText)
                           : qsTr("Nothing will renew or charge you.")
+                }
+                Label {
+                    objectName: "proDuplicateNote"
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    visible: Pro.duplicateSubscriptions > 1
+                    color: Theme.text
+                    font.pixelSize: 13
+                    font.bold: true
+                    text: qsTr("We found %1 subscriptions for this account. Please contact support so we can fix the extra one. Do not buy Pro again.").arg(Pro.duplicateSubscriptions)
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -1961,9 +2002,10 @@ Dialog {
 
         // ---- Prices ----------------------------------------------
         RowLayout {
+            objectName: "proPricingRow"
             Layout.fillWidth: true
             spacing: 14
-            visible: !Pro.active && !Pro.deviceLimitReached
+            visible: !proPage.owned && !Pro.deviceLimitReached
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: monthlyCol.implicitHeight + 40
@@ -2080,9 +2122,10 @@ Dialog {
             }
         }
         Label {
+            objectName: "proPaymentNote"
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            visible: !Pro.active && !Pro.deviceLimitReached
+            visible: !proPage.owned && !Pro.deviceLimitReached
             color: Theme.muted
             font.pixelSize: 13
             text: qsTr("Payment is handled by Paddle in your browser. After paying, come back here and tap Refresh.")
@@ -2090,11 +2133,12 @@ Dialog {
 
         // ---- Code -------------------------------------------------
         Rectangle {
+            objectName: "proCodeCard"
             Layout.fillWidth: true
             implicitHeight: codeCol.implicitHeight + 36
             radius: 18
             color: Theme.glass
-            visible: !Pro.active && !Pro.deviceLimitReached
+            visible: !proPage.owned && !Pro.deviceLimitReached
             ColumnLayout {
                 id: codeCol
                 anchors.fill: parent
@@ -2149,7 +2193,7 @@ Dialog {
             implicitHeight: accountCol.implicitHeight + 36
             radius: 18
             color: Theme.glass
-            visible: Pro.signedIn && !Pro.deviceLimitReached
+            visible: Pro.signedIn
             ColumnLayout {
                 id: accountCol
                 anchors.fill: parent
@@ -2180,7 +2224,7 @@ Dialog {
                     ProPillButton {
                         objectName: "proDeleteButton"
                         text: qsTr("Delete account")
-                        enabled: !Pro.busy
+                        enabled: !Pro.busy && !Pro.deviceLimitReached
                         onClicked: proPage.host.openProDelete()
                     }
                     Item { Layout.fillWidth: true }
@@ -2221,6 +2265,58 @@ Dialog {
         property var host
         property string query: ""
         property string typeFilter: ""
+        // Install click while the licence has not landed here yet
+        // (just paid, subscription active, entitlement not refreshed):
+        // refresh first, in place, then decide. Never jump to the Pro
+        // tab before that re-check.
+        property var pendingInstallEntry: null
+        property bool installRefreshPending: false
+        function doInstall(entry) {
+            if (entry.kind === "dictionary")
+                DictionaryPacks.installPack(entry.id)
+            else
+                Plugins.installFromRegistry(entry.key)
+        }
+        function requestInstall(entry) {
+            if (Pro.active) {
+                doInstall(entry)
+                return
+            }
+            if (Pro.signedIn) {
+                pendingInstallEntry = entry
+                installRefreshPending = true
+                Pro.refresh()
+                return
+            }
+            // Signed out / truly Free: plain locked status, then Pro.
+            doInstall(entry)
+            if (host)
+                host.currentTab = 2
+        }
+        Connections {
+            target: Pro
+            function onRefreshFinished() {
+                if (!pluginsPage.installRefreshPending)
+                    return
+                pluginsPage.installRefreshPending = false
+                const entry = pluginsPage.pendingInstallEntry
+                pluginsPage.pendingInstallEntry = null
+                if (!entry)
+                    return
+                if (Pro.active) {
+                    pluginsPage.doInstall(entry)
+                } else if (Pro.deviceLimitReached) {
+                    // Pro page lists the computers to remove.
+                    if (pluginsPage.host)
+                        pluginsPage.host.currentTab = 2
+                } else {
+                    // Still no Pro: plain locked status, then Pro page.
+                    pluginsPage.doInstall(entry)
+                    if (pluginsPage.host)
+                        pluginsPage.host.currentTab = 2
+                }
+            }
+        }
         // User-facing groups merge related add-on kinds under one plain
         // name; the internal types and contracts stay separate and
         // unchanged, only the filter chip, group heading, and search
@@ -2424,26 +2520,20 @@ Dialog {
                     }
                 }
                 // One Install button for everyone, no Pro label or
-                // Pro button in the list. Without Pro the install
-                // call refuses (nothing is installed), its plain
-                // status naming Pro shows in the Settings bottom
-                // panel beside Close, and the flow continues to the
-                // Pro tab. With Pro it installs as normal.
+                // Pro button in the list. With Pro it installs in
+                // place. Signed in without a verified licence yet
+                // (just paid) it refreshes entitlement first and
+                // only then decides — install here, or the Pro tab
+                // for device-limit / still-Free. See requestInstall.
                 Button {
                     objectName: "addonInstallButton"
                     visible: !addonRow.isInstalled
-                    text: qsTr("Install")
-                    enabled: !Plugins.busy && !DictionaryPacks.busy
+                    text: pluginsPage.installRefreshPending ? qsTr("Checking…") : qsTr("Install")
+                    enabled: !Plugins.busy && !DictionaryPacks.busy && !Pro.busy
+                             && !pluginsPage.installRefreshPending
                              && (!Pro.active || addonRow.modelData.compatible !== false)
                     focusPolicy: Qt.NoFocus
-                    onClicked: {
-                        if (addonRow.modelData.kind === "dictionary")
-                            DictionaryPacks.installPack(addonRow.modelData.id)
-                        else
-                            Plugins.installFromRegistry(addonRow.modelData.key)
-                        if (!Pro.active && pluginsPage.host)
-                            pluginsPage.host.currentTab = 2
-                    }
+                    onClicked: pluginsPage.requestInstall(addonRow.modelData)
                 }
                 Button {
                     visible: addonRow.isInstalled && Pro.active

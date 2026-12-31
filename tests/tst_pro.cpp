@@ -2,6 +2,7 @@
 #include "plugins.h"
 #include "proservice.h"
 
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -415,13 +416,19 @@ private slots:
         QVERIFY(pro->signedIn() && pro->isActive());
 
         // Redeem refused for a different email: message shown, session kept.
+        // (Signed-in Free here: an owned Pro is blocked locally before
+        // any code is sent, covered in onboardingExistingProRoomAndNoRoom.)
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        pro->setServerUrlForTesting(fake.url());
         fake.queue(403, {{QStringLiteral("error"), QStringLiteral("code_email_mismatch")},
                          {QStringLiteral("message"), QStringLiteral("This code was made for a different email.")}});
         pro->redeemCode(QStringLiteral("LP-XXXX-XXXX-XXXX"));
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(pro->status().contains(QStringLiteral("different email")));
         QVERIFY(pro->signedIn());
-        QVERIFY(pro->isActive());
+        QVERIFY(!pro->isActive());
+        pro->setActiveForTesting(true);
+        pro->setServerUrlForTesting(fake.url());
         QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/redeem")));
         QVERIFY(fake.requests.last().toLower().contains(QStringLiteral("authorization: bearer ")));
         QVERIFY(fake.requests.last().toLower().contains(QStringLiteral("x-langplayer-device-id:")));
@@ -723,6 +730,10 @@ private slots:
         // Pending 4th computer: none of these calls is even sent.
         fake.queue(409, {{QStringLiteral("error"), QStringLiteral("device_limit")},
                          {QStringLiteral("message"), QStringLiteral("Remove one computer.")},
+                         {QStringLiteral("signed_in"), true},
+                         {QStringLiteral("account_plan"), QStringLiteral("pro")},
+                         {QStringLiteral("entitlement_paused"), true},
+                         {QStringLiteral("device_limit"), true},
                          {QStringLiteral("email"), QStringLiteral("test@example.com")},
                          {QStringLiteral("pro"), true},
                          {QStringLiteral("device_registered"), false},
@@ -734,12 +745,36 @@ private slots:
         pro->refresh();
         QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
         QVERIFY(pro->deviceLimitReached());
-        const int pendingRequests = fake.requests.size();
+        QVERIFY(pro->signedIn()); // 409 device_limit is not a sign-out
+        QCOMPARE(pro->accountPlan(), QStringLiteral("pro"));
+        QVERIFY(pro->entitlementPaused());
+        // Pending session may use subscription + export; deletion and
+        // checkout/redeem/download stay guarded (server contract).
+        QJsonObject pendingCancel = cancelledSub;
+        pendingCancel[QStringLiteral("ok")] = true;
+        fake.queue(200, pendingCancel);
         pro->cancelSubscription();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/subscription/cancel")));
+        QVERIFY(pro->deviceLimitReached() && pro->signedIn());
+        fake.queue(200, resumeAnswer);
         pro->resumeSubscription();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/subscription/resume")));
+        fake.queue(503, {{QStringLiteral("error"), QStringLiteral("payments_not_live")},
+                         {QStringLiteral("message"), QStringLiteral("Billing management is not available yet.")}});
         pro->manageBilling();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/subscription/manage")));
+        fake.queue(200, {{QStringLiteral("account"),
+                          QJsonObject{{QStringLiteral("email"), QStringLiteral("test@example.com")}}}});
         pro->exportAccountData(QUrl::fromLocalFile(target));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("GET /api/account/export")));
+        const int pendingRequests = fake.requests.size();
         pro->deleteAccount(QStringLiteral("test@example.com"));
+        pro->checkout(QStringLiteral("yearly"));
+        pro->redeemCode(QStringLiteral("LP-XXXX-XXXX-XXXX"));
         QCOMPARE(fake.requests.size(), pendingRequests);
 
         // Delete refused while the subscription would renew, and
@@ -809,6 +844,284 @@ private slots:
         QVERIFY(!pro->canCancelSubscription());
         QVERIFY(!pro->canManageBilling());
         QVERIFY(!pro->subscriptionBlocksDelete());
+    }
+    // An active subscription is owning Pro even when the licence has
+    // not verified on this computer (sandbox key mismatch): the Pro
+    // page keys off subscriptionActive, and checkout must never sell
+    // Pro twice. Add-ons stay gated by the licence alone.
+    void subscriptionActiveAndCheckoutGuard()
+    {
+        FakeAccountServer fake;
+        QVERIFY(fake.listen());
+        ProService *pro = ProService::instance();
+        pro->setServerUrlForTesting(fake.url());
+        // Signed in, no licence on this computer.
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        QVERIFY(pro->signedIn() && !pro->isActive());
+        QVERIFY(!pro->subscriptionActive());
+
+        const QString future = QDateTime::currentDateTimeUtc().addDays(180).toString(Qt::ISODate);
+        const QString past = QDateTime::currentDateTimeUtc().addDays(-1).toString(Qt::ISODate);
+        auto summary = [&future](const QString &status, bool has = true) {
+            return QJsonObject{{QStringLiteral("has_subscription"), has},
+                               {QStringLiteral("status"), status},
+                               {QStringLiteral("plan"), QStringLiteral("yearly")},
+                               {QStringLiteral("current_period_end"), future},
+                               {QStringLiteral("cancel_at_period_end"), false},
+                               {QStringLiteral("can_cancel"), true},
+                               {QStringLiteral("can_resume"), false},
+                               {QStringLiteral("manageable"), true}};
+        };
+
+        // Paying states count, including the past_due grace.
+        for (const QString &status :
+             {QStringLiteral("active"), QStringLiteral("trialing"), QStringLiteral("past_due")}) {
+            pro->setSubscriptionForTesting(summary(status));
+            QVERIFY2(pro->subscriptionActive(), qPrintable(status));
+            QVERIFY(!pro->isActive()); // licence still gates add-ons
+        }
+        // Not paying / finished states do not.
+        for (const QString &status : {QStringLiteral("paused"), QStringLiteral("canceled"), QStringLiteral("cancelled"),
+                                      QStringLiteral("refunded"), QStringLiteral("none"), QString()}) {
+            pro->setSubscriptionForTesting(summary(status));
+            QVERIFY2(!pro->subscriptionActive(), qPrintable(status));
+        }
+        pro->setSubscriptionForTesting(summary(QStringLiteral("active"), false));
+        QVERIFY(!pro->subscriptionActive());
+
+        // Cancelled for the period end: still theirs until it ends,
+        // and not one moment after, whatever the status row says.
+        QJsonObject cancelled = summary(QStringLiteral("active"));
+        cancelled[QStringLiteral("cancel_at_period_end")] = true;
+        cancelled[QStringLiteral("scheduled_cancel_at")] = future;
+        pro->setSubscriptionForTesting(cancelled);
+        QVERIFY(pro->subscriptionActive());
+        QJsonObject ended = summary(QStringLiteral("active"));
+        ended[QStringLiteral("current_period_end")] = past;
+        pro->setSubscriptionForTesting(ended);
+        QVERIFY(!pro->subscriptionActive());
+        QJsonObject endedCancel = cancelled;
+        endedCancel[QStringLiteral("current_period_end")] = past;
+        endedCancel[QStringLiteral("scheduled_cancel_at")] = past;
+        pro->setSubscriptionForTesting(endedCancel);
+        QVERIFY(!pro->subscriptionActive());
+        // No date sent: the status alone decides.
+        QJsonObject noDate = summary(QStringLiteral("active"));
+        noDate.remove(QStringLiteral("current_period_end"));
+        pro->setSubscriptionForTesting(noDate);
+        QVERIFY(pro->subscriptionActive());
+
+        // Checkout guard: subscription-active (licence not verified)
+        // sends nothing and says so plainly.
+        pro->setSubscriptionForTesting(summary(QStringLiteral("active")));
+        const int before = fake.requests.size();
+        pro->checkout(QStringLiteral("yearly"));
+        QCOMPARE(fake.requests.size(), before);
+        QVERIFY(!pro->busy());
+        QCOMPARE(pro->status(), QStringLiteral("You already have Pro. No need to buy it again."));
+        // A verified licence alone guards too (code-only Pro).
+        pro->setActiveForTesting(true);
+        pro->checkout(QStringLiteral("monthly"));
+        QCOMPARE(fake.requests.size(), before);
+        QCOMPARE(pro->status(), QStringLiteral("You already have Pro. No need to buy it again."));
+
+        // Server 409 already_subscribed with a nested summary: plain
+        // status, subscription state refreshed, still no licence.
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        pro->setServerUrlForTesting(fake.url());
+        QVERIFY(!pro->subscriptionActive());
+        QJsonObject duplicateSummary = summary(QStringLiteral("active"));
+        duplicateSummary[QStringLiteral("duplicate_subscriptions")] = 2;
+        fake.queue(409, {{QStringLiteral("error"), QStringLiteral("already_subscribed")},
+                         {QStringLiteral("message"), QStringLiteral("subscription_exists")},
+                         {QStringLiteral("subscription"), duplicateSummary}});
+        pro->checkout(QStringLiteral("monthly"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/checkout")));
+        QCOMPARE(pro->status(), QStringLiteral("You already have Pro. No need to buy it again."));
+        QVERIFY(pro->subscriptionActive());
+        QCOMPARE(pro->duplicateSubscriptions(), 2);
+        QCOMPARE(pro->subscriptionPlan(), QStringLiteral("yearly"));
+        QVERIFY(pro->signedIn() && !pro->isActive());
+        // And now the local guard stops a second try cold.
+        const int after409 = fake.requests.size();
+        pro->checkout(QStringLiteral("monthly"));
+        QCOMPARE(fake.requests.size(), after409);
+
+        // Same, with the summary sent bare at the top level.
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        pro->setServerUrlForTesting(fake.url());
+        QJsonObject bare = summary(QStringLiteral("trialing"));
+        bare[QStringLiteral("error")] = QStringLiteral("already_subscribed");
+        fake.queue(409, bare);
+        pro->checkout(QStringLiteral("yearly"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QCOMPARE(pro->status(), QStringLiteral("You already have Pro. No need to buy it again."));
+        QVERIFY(pro->subscriptionActive());
+
+        // Ended subscription: checkout is allowed again (renew).
+        pro->setSubscriptionForTesting(ended);
+        QVERIFY(!pro->subscriptionActive());
+        fake.queue(503, {{QStringLiteral("error"), QStringLiteral("payments_not_live")},
+                         {QStringLiteral("message"), QStringLiteral("Payments are not live yet.")}});
+        pro->checkout(QStringLiteral("yearly"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/checkout")));
+        QCOMPARE(pro->status(), QStringLiteral("Payments are not live yet."));
+    }
+    // Existing Pro account on a new computer, whichever onboarding
+    // button was clicked first. With device room Pro is simply theirs
+    // (no Free downgrade, guide once); without room they still enter
+    // the free core after the guide — never locked in onboarding —
+    // and removing an old computer finishes registration.
+    void onboardingExistingProRoomAndNoRoom()
+    {
+        FakeAccountServer fake;
+        QVERIFY(fake.listen());
+        ProService *pro = ProService::instance();
+        const QString future = QDateTime::currentDateTimeUtc().addDays(180).toString(Qt::ISODate);
+        const QJsonObject activeSub{{QStringLiteral("has_subscription"), true},
+                                    {QStringLiteral("status"), QStringLiteral("active")},
+                                    {QStringLiteral("plan"), QStringLiteral("yearly")},
+                                    {QStringLiteral("current_period_end"), future},
+                                    {QStringLiteral("cancel_at_period_end"), false},
+                                    {QStringLiteral("can_cancel"), true},
+                                    {QStringLiteral("can_resume"), false},
+                                    {QStringLiteral("manageable"), true}};
+        auto device = [](const QString &id, const QString &name) {
+            return QJsonObject{{QStringLiteral("id"), id},
+                               {QStringLiteral("name"), name},
+                               {QStringLiteral("platform"), QStringLiteral("Linux")}};
+        };
+
+        // Clicked Free, account already Pro, device room: the account
+        // answer registers this computer; choice becomes Pro, guide
+        // shows once, then onboarding is done. (The entitlement token
+        // in a real answer verifies in applyEntitlementToken, covered
+        // by the token tests; here the live subscription is the proof
+        // that must not be downgraded to Free.)
+        pro->setOnboardingForTesting(QStringLiteral("free"), false, true, false);
+        pro->setServerUrlForTesting(fake.url());
+        fake.queue(200, {{QStringLiteral("signed_in"), true},
+                         {QStringLiteral("account_plan"), QStringLiteral("pro")},
+                         {QStringLiteral("entitlement_paused"), false},
+                         {QStringLiteral("device_limit"), false},
+                         {QStringLiteral("email"), QStringLiteral("test@example.com")},
+                         {QStringLiteral("pro"), true},
+                         {QStringLiteral("device_registered"), true},
+                         {QStringLiteral("session_token"), QStringLiteral("session-room")},
+                         {QStringLiteral("device_limit_applies"), true},
+                         {QStringLiteral("devices"), QJsonArray{device(pro->deviceId(), QStringLiteral("This PC"))}},
+                         {QStringLiteral("subscription"), activeSub}});
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->subscriptionActive());
+        QCOMPARE(pro->accountPlan(), QStringLiteral("pro"));
+        QVERIFY(!pro->entitlementPaused());
+        QCOMPARE(pro->accountChoice(), QStringLiteral("pro"));
+        QVERIFY(pro->guideRequired());
+        QVERIFY(pro->onboardingRequired()); // only for the guide
+        pro->finishGuide();
+        QVERIFY(!pro->onboardingRequired());
+        // Same with a verified licence already on this computer.
+        pro->setOnboardingForTesting(QStringLiteral("free"), false, true, true);
+        QVERIFY(pro->isActive());
+        QVERIFY(pro->guideRequired());
+        pro->finishGuide();
+        QVERIFY(!pro->onboardingRequired());
+        QVERIFY(pro->isActive());
+
+        // Clicked Pro, no device room (3 used): guide, then the free
+        // core with add-ons paused; the Pro page lists the computers
+        // for removal, and removing one registers this computer.
+        pro->setOnboardingForTesting(QStringLiteral("pro"), false, true, false);
+        pro->setServerUrlForTesting(fake.url());
+        fake.queue(409,
+                   {{QStringLiteral("error"), QStringLiteral("device_limit")},
+                    {QStringLiteral("message"), QStringLiteral("Remove one computer.")},
+                    {QStringLiteral("signed_in"), true},
+                    {QStringLiteral("account_plan"), QStringLiteral("pro")},
+                    {QStringLiteral("entitlement_paused"), true},
+                    {QStringLiteral("device_limit"), true},
+                    {QStringLiteral("email"), QStringLiteral("test@example.com")},
+                    {QStringLiteral("pro"), true},
+                    {QStringLiteral("device_registered"), false},
+                    {QStringLiteral("session_token"), QStringLiteral("pending-session")},
+                    {QStringLiteral("entitlement_token"), QJsonValue()},
+                    {QStringLiteral("device_limit_applies"), true},
+                    {QStringLiteral("devices"), QJsonArray{device(QStringLiteral("dev1"), QStringLiteral("PC 1")),
+                                                           device(QStringLiteral("dev2"), QStringLiteral("PC 2")),
+                                                           device(QStringLiteral("dev3"), QStringLiteral("PC 3"))}},
+                    {QStringLiteral("subscription"), activeSub}});
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->deviceLimitReached());
+        QVERIFY(pro->signedIn()); // not a sign-out or error lock
+        QCOMPARE(pro->accountPlan(), QStringLiteral("pro"));
+        QVERIFY(pro->entitlementPaused());
+        QVERIFY(pro->subscriptionActive());
+        QVERIFY(!pro->isActive()); // add-ons paused until removal
+        QCOMPARE(pro->devices().size(), 3);
+        QVERIFY(pro->guideRequired());
+        pro->finishGuide();
+        QVERIFY(!pro->onboardingRequired()); // free core, not locked
+        // Checkout/code cannot sell or stack Pro while pending.
+        const int pendingRequests = fake.requests.size();
+        pro->checkout(QStringLiteral("yearly"));
+        pro->redeemCode(QStringLiteral("LP-XXXX-XXXX-XXXX"));
+        QCOMPARE(fake.requests.size(), pendingRequests);
+        // Remove an old computer: this one registers (a real answer
+        // also carries the entitlement token that turns add-ons on).
+        fake.queue(200, {{QStringLiteral("email"), QStringLiteral("test@example.com")},
+                         {QStringLiteral("pro"), true},
+                         {QStringLiteral("device_registered"), true},
+                         {QStringLiteral("session_token"), QStringLiteral("session-registered")},
+                         {QStringLiteral("device_limit_applies"), true},
+                         {QStringLiteral("devices"), QJsonArray{device(QStringLiteral("dev2"), QStringLiteral("PC 2")),
+                                                                device(QStringLiteral("dev3"), QStringLiteral("PC 3")),
+                                                                device(pro->deviceId(), QStringLiteral("This PC"))}},
+                         {QStringLiteral("subscription"), activeSub}});
+        pro->removeDevice(QStringLiteral("dev1"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(!pro->deviceLimitReached());
+        QVERIFY(pro->subscriptionActive());
+        QCOMPARE(pro->devices().size(), 3);
+        QVERIFY(!pro->onboardingRequired());
+
+        // Existing Free account, clicked Pro: no live subscription,
+        // so onboarding stays on the Pro step (pricing/code) until
+        // they pay, use a code, or switch to Free.
+        pro->setOnboardingForTesting(QStringLiteral("pro"), false, true, false);
+        pro->setServerUrlForTesting(fake.url());
+        fake.queue(200,
+                   {{QStringLiteral("email"), QStringLiteral("test@example.com")},
+                    {QStringLiteral("pro"), false},
+                    {QStringLiteral("device_registered"), true},
+                    {QStringLiteral("session_token"), QStringLiteral("session-free")},
+                    {QStringLiteral("subscription"), QJsonObject{{QStringLiteral("has_subscription"), false},
+                                                                 {QStringLiteral("status"), QStringLiteral("none")}}}});
+        pro->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(!pro->subscriptionActive());
+        QVERIFY(!pro->guideRequired());
+        QVERIFY(pro->onboardingRequired());
+
+        // Code entry is blocked while Pro is owned, and a reused code
+        // is a plain refusal that keeps the session (wrong-email is
+        // covered in accountContractAgainstFakeServer).
+        pro->setSubscriptionForTesting(activeSub);
+        const int codeRequests = fake.requests.size();
+        pro->redeemCode(QStringLiteral("LP-XXXX-XXXX-XXXX"));
+        QCOMPARE(fake.requests.size(), codeRequests);
+        QCOMPARE(pro->status(), QStringLiteral("You already have Pro. No need to use a code."));
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        pro->setServerUrlForTesting(fake.url());
+        fake.queue(409, {{QStringLiteral("error"), QStringLiteral("code_already_used")},
+                         {QStringLiteral("message"), QStringLiteral("This code was already used.")}});
+        pro->redeemCode(QStringLiteral("LP-XXXX-XXXX-XXXX"));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QCOMPARE(pro->status(), QStringLiteral("This code was already used."));
+        QVERIFY(pro->signedIn());
     }
     void googleCallbackSurvivesStrayRequestsAndShowsExchangeError()
     {

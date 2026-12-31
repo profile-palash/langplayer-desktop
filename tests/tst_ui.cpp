@@ -1810,6 +1810,15 @@ private slots:
             flick->setProperty("contentY", qBound<qreal>(0, y - 16, maxY));
             QTest::qWait(100);
         };
+        auto scrollTop = [scrollTo, item]() {
+            scrollTo(item(QStringLiteral("proStatusBadge")));
+            QQuickItem *flick = item(QStringLiteral("proStatusBadge"));
+            while (flick && !(flick->property("contentY").isValid() && flick->property("contentHeight").toReal() > 0))
+                flick = flick->parentItem();
+            if (flick)
+                flick->setProperty("contentY", 0);
+            QTest::qWait(100);
+        };
         auto click = [](QQuickItem *target) {
             QVERIFY(target);
             QVERIFY(target->isVisible());
@@ -1908,13 +1917,225 @@ private slots:
         QTRY_VERIFY(!deleteDialog->property("visible").toBool());
         QVERIFY(pro->signedIn());
 
-        // Free account: no subscription card, account actions stay.
+        // Subscription active but no verified licence on this
+        // computer (the sandbox key mismatch): Pro is owned, so the
+        // page says YOUR PRO, keeps Manage/Cancel, and hides pricing,
+        // the payment note and the code card — never a duplicate
+        // purchase invitation beside an active subscription. The
+        // licence still gates add-ons (isActive stays false).
         pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        pro->setSubscriptionForTesting(activeSub);
+        QVERIFY(pro->subscriptionActive());
+        QVERIFY(!pro->isActive());
+        QQuickItem *badge = item(QStringLiteral("proStatusBadge"));
+        QQuickItem *heroTitle = item(QStringLiteral("proHeroTitle"));
+        QQuickItem *heroNote = item(QStringLiteral("proHeroNote"));
+        QQuickItem *pricing = item(QStringLiteral("proPricingRow"));
+        QQuickItem *paymentNote = item(QStringLiteral("proPaymentNote"));
+        QQuickItem *codeCard = item(QStringLiteral("proCodeCard"));
+        QVERIFY(badge && heroTitle && heroNote && pricing && paymentNote && codeCard);
+        QTRY_COMPARE(badge->property("text").toString(), QStringLiteral("YOUR PRO"));
+        QTRY_COMPARE(heroTitle->property("text").toString(), QStringLiteral("Your Pro is ready"));
+        QVERIFY(heroNote->property("text").toString().contains(QStringLiteral("subscription is active")));
+        QVERIFY(heroNote->property("text").toString().contains(QStringLiteral("Refresh")));
+        QTRY_VERIFY(card->isVisible());
+        QVERIFY(cancelButton->isVisible() && manageButton->isVisible());
+        QVERIFY(!pricing->isVisible());
+        QVERIFY(!paymentNote->isVisible());
+        QVERIFY(!codeCard->isVisible());
+        QTest::qWait(250); // pricing/code cards resize the page first
+        scrollTop();
+        shot(QStringLiteral("06-pro-subscription-only.png"));
+        scrollTo(card);
+        shot(QStringLiteral("07-pro-subscription-only-card.png"));
+
+        // Free account: no subscription card, account actions stay,
+        // and pricing/code are offered again.
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        QVERIFY(!pro->subscriptionActive());
         QTRY_VERIFY(!card->isVisible());
         QTRY_VERIFY(accountCard->isVisible());
+        QTRY_COMPARE(badge->property("text").toString(), QStringLiteral("FREE ACCOUNT"));
+        QVERIFY(pricing->isVisible());
+        QVERIFY(paymentNote->isVisible());
+        QVERIFY(codeCard->isVisible());
         QTest::qWait(250); // prices/code cards resize the page first
+        scrollTop();
+        shot(QStringLiteral("08-pro-free-account.png"));
         scrollTo(accountCard);
-        shot(QStringLiteral("06-pro-free-account.png"));
+        shot(QStringLiteral("09-pro-free-account-card.png"));
+
+        // Cancel-scheduled, licence not verified here: still YOUR
+        // PRO until the period ends, Keep Pro offered, no pricing.
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        pro->setSubscriptionForTesting(cancelledSub);
+        QVERIFY(pro->subscriptionActive());
+        QTRY_COMPARE(badge->property("text").toString(), QStringLiteral("YOUR PRO"));
+        QVERIFY(!pricing->isVisible() && !codeCard->isVisible());
+        QTRY_VERIFY(resumeButton->isVisible());
+        QTest::qWait(250);
+        scrollTo(card);
+        shot(QStringLiteral("10-pro-cancel-scheduled.png"));
+
+        // Past due: payment problem + Manage billing, never a second
+        // checkout invitation.
+        QJsonObject pastDueSub = activeSub;
+        pastDueSub[QStringLiteral("status")] = QStringLiteral("past_due");
+        pastDueSub[QStringLiteral("note")] = QString();
+        pastDueSub[QStringLiteral("can_cancel")] = false;
+        pro->setSubscriptionForTesting(pastDueSub);
+        QVERIFY(pro->subscriptionActive());
+        QQuickItem *subNote = item(QStringLiteral("proSubscriptionNote"));
+        QVERIFY(subNote);
+        QTRY_VERIFY(subNote->property("text").toString().contains(QStringLiteral("payment problem")));
+        QVERIFY(!pricing->isVisible() && !codeCard->isVisible());
+        QVERIFY(manageButton->isVisible());
+        QTest::qWait(250);
+        scrollTo(card);
+        shot(QStringLiteral("11-pro-past-due.png"));
+
+        // Paused with the licence ended: renew pricing returns.
+        pro->setActiveForTesting(false, true);
+        QJsonObject pausedSub = activeSub;
+        pausedSub[QStringLiteral("status")] = QStringLiteral("paused");
+        pausedSub[QStringLiteral("note")] = QString();
+        pausedSub[QStringLiteral("can_cancel")] = false;
+        pro->setSubscriptionForTesting(pausedSub);
+        QVERIFY(!pro->subscriptionActive());
+        QVERIFY(pro->expired());
+        QTRY_COMPARE(badge->property("text").toString(), QStringLiteral("ENDED"));
+        QTRY_VERIFY(pricing->isVisible());
+        QVERIFY(codeCard->isVisible());
+        QTest::qWait(250);
+        scrollTop();
+        shot(QStringLiteral("12-pro-paused-expired.png"));
+
+        // Refunded: truly Free again, pricing back, data-safe note.
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        QJsonObject refundedSub = activeSub;
+        refundedSub[QStringLiteral("status")] = QStringLiteral("refunded");
+        refundedSub[QStringLiteral("note")] = QString();
+        refundedSub[QStringLiteral("current_period_end")] =
+            QDateTime::currentDateTimeUtc().addDays(-1).toString(Qt::ISODate);
+        refundedSub[QStringLiteral("can_cancel")] = false;
+        refundedSub[QStringLiteral("manageable")] = false;
+        pro->setSubscriptionForTesting(refundedSub);
+        QVERIFY(!pro->subscriptionActive() && !pro->isActive());
+        QTRY_COMPARE(badge->property("text").toString(), QStringLiteral("FREE ACCOUNT"));
+        QVERIFY(pricing->isVisible() && codeCard->isVisible());
+        QVERIFY(heroNote->property("text").toString().contains(QStringLiteral("saved words and history are safe")));
+        QTRY_VERIFY(subNote->property("text").toString().contains(QStringLiteral("refunded")));
+        QTest::qWait(250);
+        scrollTop();
+        shot(QStringLiteral("13-pro-refunded.png"));
+
+        // No device room: Pro page (not onboarding) lists the 3
+        // computers with Remove; no pricing/code while pending.
+        const QVariantList oldDevices{QVariantMap{{QStringLiteral("id"), QStringLiteral("dev1")},
+                                                  {QStringLiteral("name"), QStringLiteral("PC 1")},
+                                                  {QStringLiteral("platform"), QStringLiteral("Linux")},
+                                                  {QStringLiteral("current"), false}},
+                                      QVariantMap{{QStringLiteral("id"), QStringLiteral("dev2")},
+                                                  {QStringLiteral("name"), QStringLiteral("PC 2")},
+                                                  {QStringLiteral("platform"), QStringLiteral("Windows")},
+                                                  {QStringLiteral("current"), false}},
+                                      QVariantMap{{QStringLiteral("id"), QStringLiteral("dev3")},
+                                                  {QStringLiteral("name"), QStringLiteral("PC 3")},
+                                                  {QStringLiteral("platform"), QStringLiteral("macOS")},
+                                                  {QStringLiteral("current"), false}}};
+        pro->setOnboardingForTesting(QStringLiteral("pro"), true, true, false);
+        pro->setSubscriptionForTesting(activeSub);
+        pro->setDeviceLimitForTesting(oldDevices);
+        QVERIFY(pro->deviceLimitReached() && !pro->isActive());
+        QTRY_COMPARE(heroTitle->property("text").toString(), QStringLiteral("Remove an old computer"));
+        QCOMPARE(badge->property("text").toString(), QStringLiteral("YOUR PRO"));
+        QVERIFY(!pricing->isVisible() && !codeCard->isVisible() && !paymentNote->isVisible());
+        QQuickItem *devicesCard = item(QStringLiteral("proDevicesCard"));
+        QVERIFY(devicesCard);
+        QTRY_VERIFY(devicesCard->isVisible());
+        QTest::qWait(250);
+        scrollTop();
+        shot(QStringLiteral("14-pro-device-limit.png"));
+        scrollTo(devicesCard);
+        shot(QStringLiteral("15-pro-device-limit-computers.png"));
+
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTest::qWait(300);
+
+        // Onboarding, existing Pro with device room, clicked Free:
+        // Pro is already on, only the guide remains.
+        pro->setOnboardingForTesting(QStringLiteral("free"), false, true, true);
+        QVERIFY(pro->isActive() && pro->guideRequired());
+        QQuickItem *onboarding = item(QStringLiteral("onboardingView"));
+        QVERIFY(onboarding);
+        QTRY_VERIFY(onboarding->isVisible());
+        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("guide"));
+        shot(QStringLiteral("16-onboarding-existing-pro-guide.png"));
+        pro->finishGuide();
+        QVERIFY(!pro->onboardingRequired());
+
+        // Onboarding, existing Pro with no device room, clicked Pro:
+        // guide, then the free core — not locked in onboarding.
+        pro->setOnboardingForTesting(QStringLiteral("pro"), false, true, false);
+        pro->setSubscriptionForTesting(activeSub);
+        pro->setDeviceLimitForTesting(oldDevices);
+        QVERIFY(pro->guideRequired());
+        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("guide"));
+        shot(QStringLiteral("17-onboarding-no-room-guide.png"));
+        pro->finishGuide();
+        QVERIFY(!pro->onboardingRequired());
+        QTRY_VERIFY(!onboarding->isVisible());
+        shot(QStringLiteral("18-free-core-device-limit.png"));
+
+        // Onboarding, no live Pro (new Pro choice / existing Free
+        // clicked Pro): the Pro step with pricing/code.
+        pro->setOnboardingForTesting(QStringLiteral("pro"), false, true, false);
+        QVERIFY(!pro->subscriptionActive() && !pro->guideRequired());
+        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("pro"));
+        shot(QStringLiteral("19-onboarding-pro-pricing.png"));
+
+        // Add-ons Install after paying: subscription active but the
+        // licence has not landed here. Install refreshes entitlement
+        // first and installs in place — no jump to the Pro tab.
+        pro->setActiveForTesting(true);
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("plugins"))));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QCOMPARE(dialog->property("currentTab").toInt(), 1);
+        QQuickItem *addonsPage = item(QStringLiteral("addonsPage"));
+        QVERIFY(addonsPage);
+        const QVariantMap installEntry{{QStringLiteral("kind"), QStringLiteral("plugin")},
+                                       {QStringLiteral("key"), QStringLiteral("test.install-flow")},
+                                       {QStringLiteral("id"), QStringLiteral("test.install-flow")},
+                                       {QStringLiteral("name"), QStringLiteral("Install flow test")}};
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        pro->setSubscriptionForTesting(activeSub);
+        QVERIFY(pro->subscriptionActive() && !pro->isActive());
+        pro->setRefreshFixtureForTesting(1); // refresh grants entitlement
+        QVERIFY(QMetaObject::invokeMethod(addonsPage, "requestInstall", Q_ARG(QVariant, QVariant(installEntry))));
+        QTRY_VERIFY(pro->isActive());
+        QTest::qWait(150);
+        QCOMPARE(dialog->property("currentTab").toInt(), 1); // stayed on Add-ons
+        shot(QStringLiteral("20-addons-install-after-refresh.png"));
+
+        // Refresh says device limit: Pro tab, computers to remove.
+        QVERIFY(dialog->setProperty("currentTab", 1));
+        pro->setOnboardingForTesting(QStringLiteral("pro"), true, true, false);
+        pro->setSubscriptionForTesting(activeSub);
+        pro->setRefreshFixtureForTesting(2);
+        QVERIFY(QMetaObject::invokeMethod(addonsPage, "requestInstall", Q_ARG(QVariant, QVariant(installEntry))));
+        QTRY_VERIFY(pro->deviceLimitReached());
+        QTRY_COMPARE(dialog->property("currentTab").toInt(), 2);
+        shot(QStringLiteral("21-addons-install-device-limit.png"));
+
+        // Truly Free: refresh, still no Pro, Pro tab with pricing.
+        QVERIFY(dialog->setProperty("currentTab", 1));
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        QVERIFY(!pro->subscriptionActive() && !pro->isActive());
+        pro->setRefreshFixtureForTesting(3);
+        QVERIFY(QMetaObject::invokeMethod(addonsPage, "requestInstall", Q_ARG(QVariant, QVariant(installEntry))));
+        QTRY_COMPARE(dialog->property("currentTab").toInt(), 2);
+        QVERIFY(Plugins::instance()->status().contains(QStringLiteral("Pro")));
+        shot(QStringLiteral("22-addons-install-free-to-pro.png"));
 
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         pro->setActiveForTesting(true);
