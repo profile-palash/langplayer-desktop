@@ -252,13 +252,13 @@ check at publish time. In a production binary, the
 / `LANGPLAYER_ACCOUNT_URL` environment overrides and the
 `pro/serverUrl` setting are ignored entirely.
 
-**Key ceremony (still to do).** Generate both Ed25519 pairs, put the
-private seeds only in the server's environment (plus Palash's
-offline backup), paste the two public hex values into the pinned
-lists in `CMakeLists.txt`, verify they match
-`GET /api/licence/public-key`, then a production configure passes.
-Until then production packaging fails on purpose and Pro cannot
-activate in a shipped build.
+**Key ceremony (done 2027-01-01).** Both Ed25519 pairs were
+generated on Palash's PC; the private seeds live only in the
+server's environment (plus Palash's offline backup) and the two
+public hex values are pinned in `CMakeLists.txt` (licence kid
+`8ce7f607e465d6e2`, plugin kid `255163ff983848e1`; kid = first 16
+hex of SHA-256 of the public key). Before a release, verify they
+match `GET /api/licence/public-key` on the production server.
 
 **Dev/sandbox builds** (no production flag) may override keys with
 `-DLANGPLAYER_PRO_PUBLIC_KEY_HEX=<hex>[,<hex>...]` (same for

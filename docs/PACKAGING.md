@@ -119,8 +119,7 @@ The secret value itself never appears in the repository or workflow files.
 Every packaging script also passes `-DLANGPLAYER_PRODUCTION_BUILD=ON`:
 the build fails unless the Pro licence/plugin public keys pinned in
 `CMakeLists.txt` are present and not sandbox/test keys, and the shipped
-binary ignores key/server environment overrides (docs/PRO.md). Until the
-key ceremony is done, packaging therefore fails on purpose.
+binary ignores key/server environment overrides (docs/PRO.md).
 Closed-source builds must use LGPL libmpv/FFmpeg (no x264/x265);
 packaging/check-lgpl-bundle.sh enforces this and requires
 THIRD-PARTY-NOTICES.txt in every bundle. Note the Linux AppImage and the

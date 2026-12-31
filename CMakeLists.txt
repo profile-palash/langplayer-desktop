@@ -152,11 +152,13 @@ endif()
 # those overrides are compiled out of production builds.
 option(LANGPLAYER_PRODUCTION_BUILD
   "Production build: pinned Pro public keys required, no key/server env overrides" OFF)
-# Pinned production keys. Empty until the key ceremony (docs/PRO.md):
-# generate both pairs, put the private halves only on the account
-# server, paste the public hex here, then a production build can pass.
-set(LANGPLAYER_PRO_PUBLIC_KEYS_HEX "")
-set(LANGPLAYER_PLUGIN_PUBLIC_KEYS_HEX "")
+# Pinned production keys from the 2027-01-01 key ceremony (docs/PRO.md).
+# Private halves live only on the account server (and Palash's offline
+# backup); these public halves are safe to ship. kid = first 16 hex of
+# SHA-256 of the public key: licence 8ce7f607e465d6e2,
+# plugin 255163ff983848e1.
+set(LANGPLAYER_PRO_PUBLIC_KEYS_HEX "d557681d0667840a09bd7aca27cf60be0ce5e74cf27a8ada3c94b453d8e02430")
+set(LANGPLAYER_PLUGIN_PUBLIC_KEYS_HEX "fde355b27764a9a7d28753f89364a8ed35f191d5aae40a9e1df19c177f74620d")
 set(LANGPLAYER_PRO_PUBLIC_KEY_HEX "" CACHE STRING
   "Dev/sandbox only: Ed25519 public key(s), 64 hex chars each, comma-separated, for Pro licence tokens")
 set(LANGPLAYER_PLUGIN_PUBLIC_KEY_HEX "" CACHE STRING
