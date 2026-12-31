@@ -336,16 +336,18 @@ exists.
 
 ## Still needed outside the desktop client
 
-- Server (built locally, not deployed): device registry (3) +
-  removal + revocation, one-time email-matched hashed admin codes
-  with audit, Paddle subscription lifecycle webhooks
-  (renew/cancel/refund), private signed plugin delivery from local
-  `PLUGIN_DIR` storage, separate licence/plugin keys, admin 2FA.
-  Production plugin storage/upload pipeline is not built yet.
-- Paddle live product/prices/webhook/payout/tax verification, and
-  written acceptable-use answers for paid third-party-service
-  add-ons; licence checks for dictionary/OpenSubtitles/translation
-  data under paid delivery.
-- Privacy/terms/website/Store copy matching the Pro model, and a
-  decision on the existing free public plugin downloads (they stay
-  downloadable until the private delivery replaces them).
+Updated at the #193-#207 audit (2027-01-01). The server is built and
+merged (device registry, hashed one-time email-matched admin codes
+with audit and TOTP, Paddle lifecycle webhooks including the 7-day
+failed-renewal rule, private signed delivery from a private
+S3-compatible catalog, separate licence/plugin keys), the private
+catalog is uploaded, Paddle Live is approved, and pricing, refund,
+privacy, terms and contact pages are live. Sandbox is deployed;
+production still runs the old server. What remains is proof and
+gates, tracked in `docs/PRO_LAUNCH_CHECKLIST.md`: real Google login
+and dummy-payment sandbox proof end to end, production deploy with
+its own approval, desktop release with separate permission, Store
+update only after the current certification finishes, the backup
+update-signing key (#205, Palash's offline private half), and the
+legal/third-party-terms checks (#193/#202) before charging.
+

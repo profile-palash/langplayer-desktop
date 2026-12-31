@@ -12,6 +12,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- LangPlayer now starts with a short account setup: choose Free or
+  Pro and sign in with Google (internet is needed for this first
+  sign-in), then a simple guide you can skip. Free is the core app
+  without add-ons and has no computer limit. Every add-on needs
+  LangPlayer Pro — $3 a month or $24 a year (four months free), no
+  free trial, on up to 3 computers, working offline for up to
+  30 days. Add-ons are downloaded privately for Pro accounts; there
+  is no install-from-file. If Pro ends, add-ons pause and your
+  saved words, history and settings stay safe, and buying Pro again
+  turns add-ons back on without reinstalling them.
 - Practice → Word List can **Save my words to a file** and **Load
   words from a file**. This stays available after Pro ends, even
   though Local backup pauses with the other add-ons. Loading merges
@@ -664,3 +674,4 @@ built on mpv and Qt Quick.
 [0.1.2]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.2
 [0.1.1]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.1
 [0.1.0]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.0
+
