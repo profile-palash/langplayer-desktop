@@ -13,8 +13,8 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
-#include <QUrlQuery>
 #include <QtTest>
+#include <QUrlQuery>
 
 // LangPlayer Pro desktop client: signed offline token, private signed
 // package check, and add-on gating. The token/package signatures below
@@ -853,7 +853,6 @@ private slots:
         QVERIFY(hit(QStringLiteral("/?state=%1&code=abc").arg(state)).contains(QStringLiteral("invalid_client")));
         QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
     }
-
 };
 
 QTEST_GUILESS_MAIN(TestPro)

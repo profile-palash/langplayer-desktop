@@ -1182,9 +1182,8 @@ void ProService::onGoogleRedirect()
                 return;
             }
             if (m_googleCodeReceived) {
-                reply(m_googleDonePage.isEmpty()
-                          ? QStringLiteral("LangPlayer is finishing sign-in. Return to the app.")
-                          : m_googleDonePage);
+                reply(m_googleDonePage.isEmpty() ? QStringLiteral("LangPlayer is finishing sign-in. Return to the app.")
+                                                 : m_googleDonePage);
                 return;
             }
             if (query.queryItemValue(QStringLiteral("state")) != m_state) {
@@ -1229,8 +1228,8 @@ void ProService::exchangeGoogleCode(const QString &code)
                 // A 401 here is the server failing to exchange the
                 // Google code, not a dead session: show its real
                 // message instead of looping "sign in again".
-                if (status == 401 && json.value(QStringLiteral("error")).toString() ==
-                                         QStringLiteral("google_sign_in_failed")) {
+                if (status == 401 &&
+                    json.value(QStringLiteral("error")).toString() == QStringLiteral("google_sign_in_failed")) {
                     QString message = json.value(QStringLiteral("message")).toString().trimmed().left(300);
                     if (message.isEmpty())
                         message = tr("Google sign-in failed on the server. Try again.");
@@ -1238,9 +1237,7 @@ void ProService::exchangeGoogleCode(const QString &code)
                     return;
                 }
                 handleAccountReply(status, json, error, {});
-                m_googleDonePage = signedIn()
-                    ? tr("LangPlayer is signed in. You can close this window.")
-                    : m_status;
+                m_googleDonePage = signedIn() ? tr("LangPlayer is signed in. You can close this window.") : m_status;
                 if (m_googleServer) {
                     QTcpServer *server = m_googleServer;
                     QTimer::singleShot(120000, server, [this, server] {
