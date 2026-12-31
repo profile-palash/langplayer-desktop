@@ -47,7 +47,9 @@ public:
     // The callback runs on this object's thread, unless context is destroyed first.
     void translate(const QString &text, const QString &from, const QString &to, QObject *context,
                    TranslateCallback callback);
-    // Translates several lines through the add-on, one line at a time (lookahead batches).
+    // Translates several lines through the add-on (lookahead batches of
+    // up to 10): one batch run when the add-on declares batch support,
+    // otherwise one line at a time. Results stay parallel to the input.
     void translateMany(const QStringList &texts, const QString &from, const QString &to, QObject *context,
                        TranslateManyCallback callback);
     void lookup(const QString &word, const QString &lang, const QString &nativeLang, QObject *context,
@@ -73,10 +75,13 @@ private:
     void enqueue(Job job);
     void pump();
     void dispatch(Job job);
-    // One job through the installed translate add-on, one line at a time.
-    // Any failure completes the job with one plain message; there is no
-    // built-in provider to fall back to.
+    // One job through the installed translate add-on. A batch-capable
+    // add-on gets all lines in one run (#167); an older add-on, or a
+    // batch answer that fails validation, falls back to one line at a
+    // time. Any final failure completes the job with one plain
+    // message; there is no built-in provider to fall back to.
     void dispatchViaAddon(Job job, const QString &addonId);
+    void dispatchViaAddonSequential(Job job, const QString &addonId);
     void completeJob(Job job, const QStringList &results, const QString &error);
 
     QHash<QString, QString> m_cache;

@@ -1058,6 +1058,91 @@ private slots:
         Plugins::instance()->refresh();
     }
 
+    // Issue #167: a batch-capable translate add-on gets up to 10 lines
+    // in one run; a mismatched batch answer falls back to one by one.
+    void batchTranslatePluginOneRunAndFallback()
+    {
+        // Validation: exact count/order, non-empty, capped.
+        QCOMPARE(Plugins::validatedBatchTranslations(
+                     QJsonObject{{QStringLiteral("ok"), true},
+                                 {QStringLiteral("texts"), QJsonArray{QStringLiteral("a"), QStringLiteral("b")}}},
+                     2),
+                 QStringList({QStringLiteral("a"), QStringLiteral("b")}));
+        QVERIFY(
+            Plugins::validatedBatchTranslations(
+                QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("texts"), QJsonArray{QStringLiteral("a")}}},
+                2)
+                .isEmpty());
+        QVERIFY(Plugins::validatedBatchTranslations(
+                    QJsonObject{{QStringLiteral("ok"), true},
+                                {QStringLiteral("texts"), QJsonArray{QStringLiteral("a"), QStringLiteral(" ")}}},
+                    2)
+                    .isEmpty());
+
+        if (!hasPython())
+            QSKIP("No Python on this machine");
+#ifdef Q_OS_WIN
+        QSKIP("Translate plugin setup needs Python, unavailable in Windows CI");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        const QString zipPath = dir.filePath(QStringLiteral("batch-translate.zip"));
+        QVERIFY(writeFile(
+            zipPath, makeZip({{QStringLiteral("plugin.json"),
+                               QByteArray(R"({"id":"test.batch","name":"Batch Translator","version":"1.0.0",)"
+                                          R"("apiVersion":1,"type":"translate","hosts":[],"languages":["en","bn"],)"
+                                          R"("batchTranslate":true,"entry":{"type":"python","file":"main.py"}})")},
+                              {QStringLiteral("main.py"),
+                               QByteArray("import json,os,sys\n"
+                                          "req=json.load(sys.stdin)\n"
+                                          "marker=os.path.join(os.path.dirname(os.getcwd()),'batch-actions.txt')\n"
+                                          "open(marker,'a').write(req.get('action','')+'\\n')\n"
+                                          "if req.get('action')=='translateMany':\n"
+                                          "    texts=req['texts']\n"
+                                          "    if any('mismatch' in t for t in texts):\n"
+                                          "        print(json.dumps({'ok':True,'texts':['only one']}))\n"
+                                          "    else:\n"
+                                          "        print(json.dumps({'ok':True,'texts':['batch:'+t for t in texts]}))\n"
+                                          "elif req.get('action')=='translate':\n"
+                                          "    print(json.dumps({'ok':True,'text':'single:'+req['text']}))\n"
+                                          "else:\n"
+                                          "    print(json.dumps({'ok':True}))\n")}})));
+        Plugins::instance()->refresh();
+        QVERIFY(Plugins::instance()->installFromFile(QUrl::fromLocalFile(zipPath)));
+        QTRY_VERIFY_WITH_TIMEOUT(!Plugins::instance()->busy(), 10000);
+
+        TranslationService service;
+        const auto run = [&](const QStringList &lines) {
+            bool done = false;
+            QStringList results;
+            QString error;
+            service.translateMany(lines, QStringLiteral("en"), QStringLiteral("bn"), &service,
+                                  [&](const QStringList &texts, const QString &err) {
+                                      results = texts;
+                                      error = err;
+                                      done = true;
+                                  });
+            if (!QTest::qWaitFor([&] { return done; }, 10000))
+                return QStringList{QStringLiteral("<timeout>")};
+            if (!error.isEmpty())
+                return QStringList{QStringLiteral("<error>") + error};
+            return results;
+        };
+        const QString a = QStringLiteral("batch alpha %1").arg(dir.path());
+        const QString b = QStringLiteral("batch beta %1").arg(dir.path());
+        QCOMPARE(run({a, b}), QStringList({QStringLiteral("batch:") + a, QStringLiteral("batch:") + b}));
+        const QString c = QStringLiteral("mismatch gamma %1").arg(dir.path());
+        const QString d = QStringLiteral("mismatch delta %1").arg(dir.path());
+        QCOMPARE(run({c, d}), QStringList({QStringLiteral("single:") + c, QStringLiteral("single:") + d}));
+        QFile marker(dir.filePath(QStringLiteral("plugins/batch-actions.txt")));
+        QVERIFY(marker.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(marker.readAll()),
+                 QStringLiteral("setup\ntranslateMany\ntranslateMany\ntranslate\ntranslate\n"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
+    }
+
     // Issues #130/#131: translation and Context are add-on only. No
     // add-on gives a plain install message (no built-in fallback), an
     // updated add-on is used for new lines/words without restarting

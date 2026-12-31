@@ -528,8 +528,10 @@ notice, so their code lives in the add-on, not in LangPlayer: a provider fix
 ships as an add-on update, with no LangPlayer release. Translation is
 add-on only — there is no built-in provider. When an enabled translate
 plugin covers the language pair, LangPlayer asks it, one word or line per
-run. If it fails, crashes, answers without `ok`/text, or takes longer than
-**30 seconds**, the user sees one plain failure message; with no enabled
+run — or, for subtitle lookahead, up to 10 lines in one run when the
+add-on declares batch support (below). If it fails, crashes, answers
+without `ok`/text, or takes longer than **30 seconds** (45 for a batch),
+the user sees one plain failure message; with no enabled
 add-on for the pair, one plain install message. The offline dictionary
 packs and translations already shown keep working either way. A translate
 add-on owns its service choice; if it needs settings, it declares them
@@ -576,6 +578,30 @@ LangPlayer shows one plain failure message (your message is not shown):
 ```json
 { "error": "translate", "message": "Translation is not available right now." }
 ```
+
+Optional batch translation: declare `"batchTranslate": true` in the
+manifest and LangPlayer may send subtitle lookahead lines together
+(up to 10 lines, 8,000 characters total) in one run:
+
+```json
+{ "action": "translateMany", "texts": ["Hello", "Good night"], "source": "en", "target": "bn" }
+```
+
+Answer with exactly the same count, in the same order, every entry
+non-empty:
+
+```json
+{ "ok": true, "texts": ["…", "…"] }
+```
+
+Any other answer — wrong count, an empty entry, an error, a timeout —
+makes LangPlayer quietly ask the same lines one by one with the normal
+`translate` action, so batch support can never lose a translation.
+Add-ons without `batchTranslate` keep the one-line contract unchanged.
+Only declare it when your provider can truly keep the lines aligned;
+the official online add-on does this with one Google request and a
+marker between lines, accepted only when it splits back into the same
+count.
 
 Never return a provider's warning or quota text as if it were the
 translation — treat it as a failure. Right after install or update,
