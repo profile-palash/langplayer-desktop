@@ -16,8 +16,10 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+// clang-format off
 #include <windows.h>
 #include <wincred.h>
+// clang-format on
 #elif defined(Q_OS_MACOS)
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/Security.h>
