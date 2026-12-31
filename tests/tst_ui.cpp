@@ -1018,6 +1018,33 @@ private slots:
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
+    // Issue #200: Word List save/load stays available after Pro ends.
+    void wordFileButtonsStayWhenProEnded()
+    {
+        m_window->setProperty("learningOpen", true);
+        QTRY_VERIFY(m_window->findChild<QQuickItem *>(QStringLiteral("learningRoot")));
+        QQuickItem *learning = m_window->findChild<QQuickItem *>(QStringLiteral("learningRoot"));
+        QVERIFY(learning);
+        QVERIFY(learning->setProperty("tab", QStringLiteral("list")));
+
+        ProService::instance()->setActiveForTesting(false, true);
+        QVERIFY(ProService::instance()->expired());
+        QVERIFY(!Plugins::instance()->backupAvailable());
+
+        QQuickItem *saveButton = m_window->findChild<QQuickItem *>(QStringLiteral("saveWordsFileButton"));
+        QQuickItem *loadButton = m_window->findChild<QQuickItem *>(QStringLiteral("loadWordsFileButton"));
+        QVERIFY(saveButton);
+        QVERIFY(loadButton);
+        QTRY_VERIFY(saveButton->isVisible());
+        QVERIFY(loadButton->isVisible());
+        QCOMPARE(saveButton->property("text").toString(), QStringLiteral("Save my words to a file"));
+        QCOMPARE(loadButton->property("text").toString(), QStringLiteral("Load words from a file"));
+
+        m_window->setProperty("learningOpen", false);
+        ProService::instance()->setActiveForTesting(true);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
     // Issue #133: add-on feature UI appears only while installed and
     // enabled; manual translation tracks/load file stay core.
     void installedOnlyFeatureUi()

@@ -5,6 +5,7 @@
 #include <QSqlDatabase>
 #include <QStringList>
 #include <QtQml/qqmlregistration.h>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -28,6 +29,7 @@ class WordStore : public QObject
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
+    Q_PROPERTY(QString errorString READ errorString NOTIFY errorChanged)
 
 public:
     struct Row {
@@ -133,6 +135,15 @@ public:
     // Consistent snapshot via SQLite VACUUM INTO so a live writer cannot tear the file.
     bool backupTo(const QString &destPath, QString *error);
     bool replaceDatabase(const QString &snapshotPath, QString *error);
+
+    // Free core path (#200): save and load saved words without a backup add-on.
+    // These stay available after Pro ends. Load merges; words already on this
+    // computer stay. A LangPlayer backup .tar is accepted so an earlier Local
+    // backup export can still bring the words back.
+    bool saveWordsToFile(const QString &path, QString *error);
+    bool loadWordsFromFile(const QString &path, int *added, QString *error);
+    Q_INVOKABLE bool saveWordsToFile(const QUrl &file);
+    Q_INVOKABLE int loadWordsFromFile(const QUrl &file);
 
     static QString normalize(const QString &word);
     static QString contextKey(const QString &wordNorm, const QStringList &cues);

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import LangPlayer
 
@@ -42,6 +43,9 @@ Item {
     property var deleteAllIds: []
     property string deleteError: ""
     property string deleteMessage: ""
+    property string wordFileMessage: ""
+    property string wordFileError: ""
+    property url pendingWordsFile
 
     readonly property int colWord: 148
     readonly property int colStatus: 108
@@ -1667,6 +1671,45 @@ Item {
                     }
                 }
 
+                // Free core path (#200): words stay usable after Pro ends,
+                // even though Local backup pauses with the other add-ons.
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    PillButton {
+                        objectName: "saveWordsFileButton"
+                        text: qsTr("Save my words to a file")
+                        implicitHeight: 36
+                        fill: Theme.glass
+                        labelColor: Theme.text
+                        onClicked: saveWordsDialog.open()
+                    }
+                    PillButton {
+                        objectName: "loadWordsFileButton"
+                        text: qsTr("Load words from a file")
+                        implicitHeight: 36
+                        fill: Theme.glass
+                        labelColor: Theme.text
+                        onClicked: loadWordsDialog.open()
+                    }
+                    Item { Layout.fillWidth: true }
+                    Label {
+                        visible: view.wordFileMessage.length > 0
+                        text: view.wordFileMessage
+                        color: Theme.text
+                        font.pixelSize: 13
+                        font.bold: true
+                    }
+                    Label {
+                        visible: view.wordFileError.length > 0
+                        text: view.wordFileError
+                        color: Theme.red
+                        font.pixelSize: 13
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                }
+
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
@@ -2785,5 +2828,109 @@ Item {
                 }
             }
         }
+    }
+
+    FileDialog {
+        id: saveWordsDialog
+        objectName: "saveWordsDialog"
+        title: qsTr("Save my words to a file")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "sqlite"
+        nameFilters: [qsTr("LangPlayer words (*.sqlite)")]
+        onAccepted: {
+            view.wordFileError = ""
+            if (WordStore.saveWordsToFile(selectedFile)) {
+                view.wordFileMessage = qsTr("Saved your words to a file.")
+                wordFileMessageTimer.restart()
+            } else {
+                view.wordFileMessage = ""
+                view.wordFileError = WordStore.errorString.length > 0
+                    ? WordStore.errorString
+                    : qsTr("Couldn't save your words to that file.")
+            }
+        }
+    }
+    FileDialog {
+        id: loadWordsDialog
+        objectName: "loadWordsDialog"
+        title: qsTr("Load words from a file")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [qsTr("LangPlayer words (*.sqlite *.tar)"), qsTr("All files (*)")]
+        onAccepted: {
+            view.pendingWordsFile = selectedFile
+            confirmLoadWords.open()
+        }
+    }
+    Popup {
+        id: confirmLoadWords
+        objectName: "confirmLoadWords"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(480, view.width - 48)
+        modal: true
+        focus: true
+        padding: 24
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        Overlay.modal: ModalDim {}
+        background: Rectangle {
+            radius: 16
+            color: Theme.panel
+            border.color: Theme.border
+            border.width: 1
+        }
+        contentItem: ColumnLayout {
+            spacing: 14
+            Label {
+                text: qsTr("Load words from a file?")
+                color: Theme.text
+                font.pixelSize: 20
+                font.bold: true
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                text: qsTr("Merge the saved words from this file with the words saved on this computer? Words on this computer are kept.")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Item { Layout.fillWidth: true }
+                PillButton {
+                    objectName: "loadWordsCancelButton"
+                    text: qsTr("Cancel")
+                    fill: Theme.glass
+                    labelColor: Theme.text
+                    onClicked: confirmLoadWords.close()
+                }
+                PillButton {
+                    objectName: "loadWordsConfirmButton"
+                    text: qsTr("Load")
+                    fill: Theme.text
+                    labelColor: Theme.bg
+                    bold: true
+                    onClicked: {
+                        confirmLoadWords.close()
+                        view.wordFileError = ""
+                        const added = WordStore.loadWordsFromFile(view.pendingWordsFile)
+                        if (added < 0) {
+                            view.wordFileMessage = ""
+                            view.wordFileError = WordStore.errorString.length > 0
+                                ? WordStore.errorString
+                                : qsTr("Couldn't load words from that file.")
+                            return
+                        }
+                        view.refreshRows()
+                        view.wordFileMessage = qsTr("Loaded %n word(s) from the file.", "", added)
+                        wordFileMessageTimer.restart()
+                    }
+                }
+            }
+        }
+    }
+    Timer {
+        id: wordFileMessageTimer
+        interval: 4000
+        onTriggered: view.wordFileMessage = ""
     }
 }
