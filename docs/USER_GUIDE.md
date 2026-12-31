@@ -289,7 +289,8 @@ code. If Pro ends, add-ons pause and your saved words and history stay safe.
 Pro is $3 a month or $24 a year (four months free: $24 instead of $36).
 Pro works on up to 3 computers at a time; you can remove an old computer
 in Settings → Pro to use another. If a renewal payment fails, Pro stays
-on until the paid period ends; update payment before then.
+on for 7 extra days so you can update payment. Cancelling or a refund
+does not add those 7 days.
 
 With a theme installed, **Settings → Look** gains a **Theme add-on** choice (Default is
 the built-in look) and a **Variant** choice when the theme has more than one, for example
