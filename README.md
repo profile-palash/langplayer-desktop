@@ -107,15 +107,24 @@ everything else.
 
 ## Privacy
 
-LangPlayer is completely free and has no LangPlayer account, analytics or telemetry. It only
-talks to the internet when you ask it to: to play a link, to translate with an online
-translation add-on you installed (the text of the subtitle line goes to that add-on's
-service), to look up a word (the word goes to Wiktionary
-or dictionaryapi.dev, unless you turn on **Use offline dictionary only**), to download add-ons
-you choose, and to back up with a backup add-on you installed (Local backup on this computer, or Google backup to your own Google Drive if you sign in for that). Translations are
-cached on your computer. Add-on settings, including any key you give an
-add-on, are stored in the app's settings file, in plain text, on your
-computer only, shown hidden, and never included in backups.
+The core app is free; add-ons need **LangPlayer Pro** ($3/month or $24/year, four
+months free on yearly, no free trial). A Google account is required for Free and
+Pro — Google sign-in only, internet needed the first time — and the account
+service saves your Google name and email only. Pro works on up to 3 computers
+and offline for up to 30 days; if Pro ends, add-ons pause and your saved words,
+history and settings stay on your computer. There are no analytics or telemetry,
+and your videos, subtitles and saved words are not sent to the account service.
+LangPlayer talks to the internet to sign in and check Pro, to play a link, to
+translate with an online translation add-on you installed (the text of the
+subtitle line goes to that add-on's service), to look up a word (the word goes
+to Wiktionary or dictionaryapi.dev, unless you turn on **Use offline dictionary
+only**), to download add-ons you choose, and to back up with a backup add-on you
+installed (Local backup on this computer, or Google backup to your own Google
+Drive if you sign in for that). Translations are cached on your computer.
+Sign-in tokens and add-on keys are kept in this computer's keychain when one is
+available, otherwise in LangPlayer's settings file on this computer only; they
+are shown hidden and never included in backups. Pricing and the 7-day refund:
+[langplayer.palashh.com.bd/pricing.html](https://langplayer.palashh.com.bd/pricing.html).
 
 Full policy: [Privacy](https://langplayer.palashh.com.bd/privacy.html) · [Terms](https://langplayer.palashh.com.bd/terms.html)
 
@@ -129,3 +138,4 @@ LangPlayer stands on [mpv](https://mpv.io) and [Qt](https://www.qt.io). Definiti
 ## License
 
 LangPlayer is free software under the [GNU General Public License v3.0 or later](LICENSE).
+
