@@ -765,7 +765,7 @@ void ProService::handleAccountReply(int status, const QJsonObject &json, const Q
         emit changed();
         return;
     }
-    if (status < 200 || status >= 300) {
+    if (error.isEmpty() && (status < 200 || status >= 300)) {
         QString message = json.value(QStringLiteral("message")).toString().trimmed().left(300);
         if (message.isEmpty())
             message = tr("That did not work. Try again in a moment.");
@@ -903,7 +903,7 @@ bool ProService::handlePlainRefusal(int status, const QJsonObject &json, const Q
         emit changed();
         return true;
     }
-    if (status < 200 || status >= 300) {
+    if (error.isEmpty() && (status < 200 || status >= 300)) {
         QString message = json.value(QStringLiteral("message")).toString().trimmed().left(300);
         if (message.isEmpty())
             message = tr("That did not work. Try again in a moment.");
@@ -1228,9 +1228,13 @@ void ProService::exchangeGoogleCode(const QString &code)
                 // A 401 here is the server failing to exchange the
                 // Google code, not a dead session: show its real
                 // message instead of looping "sign in again".
-                if (status == 401 &&
-                    json.value(QStringLiteral("error")).toString() == QStringLiteral("google_sign_in_failed")) {
+                if (error.isEmpty() && (status < 200 || status >= 300)) {
+                    // Any exchange refusal (incl. old servers: 401 with
+                    // the reason in "error", no "message") shows its
+                    // real reason, never "sign in again".
                     QString message = json.value(QStringLiteral("message")).toString().trimmed().left(300);
+                    if (message.isEmpty())
+                        message = json.value(QStringLiteral("error")).toString().trimmed().left(300);
                     if (message.isEmpty())
                         message = tr("Google sign-in failed on the server. Try again.");
                     fail(message);
@@ -1274,7 +1278,7 @@ void ProService::requestPluginDownload(const QString &id, const QString &kind,
                     done({}, tr("Please sign in with Google again on the Pro page."));
                     return;
                 }
-                if (status < 200 || status >= 300) {
+                if (error.isEmpty() && (status < 200 || status >= 300)) {
                     // 403 pro_required / 404 not ready / 409 device_limit:
                     // show the server's plain message; only 401 above is
                     // a sign-in problem.
