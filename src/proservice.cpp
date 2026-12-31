@@ -1082,16 +1082,25 @@ void ProService::fail(const QString &text)
     setBusy(false);
     setStatus(text);
     if (m_googleServer) {
-        m_googleServer->close();
-        m_googleServer->deleteLater();
-        m_googleServer = nullptr;
+        // Keep the local callback page alive briefly: if the user
+        // reloads the browser tab they see this message instead of
+        // "127.0.0.1 refused to connect".
+        m_googleDonePage = text;
+        m_googleCodeReceived = true;
+        QTcpServer *server = m_googleServer;
+        QTimer::singleShot(120000, server, [this, server] {
+            if (m_googleServer == server)
+                m_googleServer = nullptr;
+            server->close();
+            server->deleteLater();
+        });
     }
     emit changed();
 }
 
 void ProService::cancelSignIn()
 {
-    if (m_googleServer)
+    if (m_googleServer && !m_googleCodeReceived)
         fail(tr("Sign-in cancelled."));
 }
 
@@ -1103,6 +1112,8 @@ void ProService::signInWithGoogle()
     setStatus(tr("Opening Google sign-in in your browser…"));
     m_verifier = randomToken(32);
     m_state = randomToken(16);
+    m_googleDonePage.clear();
+    m_googleCodeReceived = false;
     if (m_googleServer) {
         m_googleServer->close();
         m_googleServer->deleteLater();
@@ -1135,44 +1146,68 @@ void ProService::signInWithGoogle()
 
 void ProService::onGoogleRedirect()
 {
-    QTcpSocket *socket = m_googleServer ? m_googleServer->nextPendingConnection() : nullptr;
-    if (!socket)
-        return;
-    connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
-        const QByteArray raw = socket->readAll();
-        const int lineEnd = raw.indexOf("\r\n");
-        const QByteArray requestLine = lineEnd > 0 ? raw.left(lineEnd) : raw;
-        const QList<QByteArray> parts = requestLine.split(' ');
-        QUrl url(QStringLiteral("http://127.0.0.1"));
-        if (parts.size() >= 2)
-            url = QUrl(QStringLiteral("http://127.0.0.1") + QString::fromLatin1(parts.at(1)));
-        const QUrlQuery query(url);
-        const auto reply = [socket](const QString &body) {
-            const QByteArray html = body.toUtf8();
-            socket->write(QByteArrayLiteral("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
-                                            "Connection: close\r\nContent-Length: ") +
-                          QByteArray::number(html.size()) + QByteArrayLiteral("\r\n\r\n") + html);
-            socket->disconnectFromHost();
-        };
-        if (query.queryItemValue(QStringLiteral("state")) != m_state) {
-            reply(QStringLiteral("<p>Sign-in could not be confirmed. You can close this window.</p>"));
-            fail(tr("Google sign-in was rejected. Try again."));
-            return;
-        }
-        if (!query.queryItemValue(QStringLiteral("error")).isEmpty()) {
-            reply(QStringLiteral("<p>Sign-in was cancelled. You can close this window.</p>"));
-            fail(tr("Google sign-in was cancelled."));
-            return;
-        }
-        const QString code = query.queryItemValue(QStringLiteral("code"));
-        reply(QStringLiteral("<p>LangPlayer is signed in. You can close this window.</p>"));
-        if (m_googleServer) {
-            m_googleServer->close();
-            m_googleServer->deleteLater();
-            m_googleServer = nullptr;
-        }
-        exchangeGoogleCode(code);
-    });
+    while (m_googleServer && m_googleServer->hasPendingConnections()) {
+        QTcpSocket *socket = m_googleServer->nextPendingConnection();
+        if (!socket)
+            continue;
+        auto *buffer = new QByteArray;
+        connect(socket, &QTcpSocket::disconnected, socket, [socket, buffer] {
+            delete buffer;
+            socket->deleteLater();
+        });
+        connect(socket, &QTcpSocket::readyRead, this, [this, socket, buffer] {
+            *buffer += socket->readAll();
+            if (!buffer->contains("\r\n\r\n") && buffer->size() < 16384)
+                return; // wait for the full request head
+            const QByteArray raw = *buffer;
+            buffer->clear();
+            const int lineEnd = raw.indexOf("\r\n");
+            const QList<QByteArray> parts = (lineEnd > 0 ? raw.left(lineEnd) : raw).split(' ');
+            QUrl url(QStringLiteral("http://127.0.0.1"));
+            if (parts.size() >= 2)
+                url = QUrl(QStringLiteral("http://127.0.0.1") + QString::fromLatin1(parts.at(1)));
+            const QUrlQuery query(url);
+            const auto reply = [socket](const QString &body) {
+                const QByteArray html = ("<meta charset=utf-8><p>" + body + "</p>").toUtf8();
+                socket->write(QByteArrayLiteral("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+                                                "Connection: close\r\nContent-Length: ") +
+                              QByteArray::number(html.size()) + QByteArrayLiteral("\r\n\r\n") + html);
+                socket->disconnectFromHost();
+            };
+            // Browsers also ask for /favicon.ico and may reload the
+            // callback tab. Neither is the Google answer: never let a
+            // stray request kill sign-in or close the local page.
+            if (url.path() != QStringLiteral("/") && !url.path().isEmpty()) {
+                reply(QStringLiteral("LangPlayer sign-in is still waiting in the app."));
+                return;
+            }
+            if (m_googleCodeReceived) {
+                reply(m_googleDonePage.isEmpty() ? QStringLiteral("LangPlayer is finishing sign-in. Return to the app.")
+                                                 : m_googleDonePage);
+                return;
+            }
+            if (query.queryItemValue(QStringLiteral("state")) != m_state) {
+                reply(QStringLiteral("This sign-in link is old. Return to LangPlayer and try again."));
+                return;
+            }
+            if (!query.queryItemValue(QStringLiteral("error")).isEmpty()) {
+                reply(QStringLiteral("Sign-in was cancelled. You can close this window."));
+                fail(tr("Google sign-in was cancelled."));
+                return;
+            }
+            const QString code = query.queryItemValue(QStringLiteral("code"));
+            if (code.isEmpty()) {
+                reply(QStringLiteral("LangPlayer sign-in is still waiting in the app."));
+                return;
+            }
+            m_googleCodeReceived = true;
+            m_googleDonePage = tr("LangPlayer is finishing sign-in. Return to the app.");
+            reply(m_googleDonePage);
+            setStatus(tr("Google confirmed. Finishing sign-in…"));
+            emit changed();
+            exchangeGoogleCode(code);
+        });
+    }
 }
 
 void ProService::exchangeGoogleCode(const QString &code)
@@ -1190,7 +1225,28 @@ void ProService::exchangeGoogleCode(const QString &code)
                                                {QStringLiteral("platform"), platformName()}}}};
     request(QStringLiteral("POST"), QStringLiteral("/api/google/exchange"), body, false,
             [this](int status, const QJsonObject &json, const QString &error) {
+                // A 401 here is the server failing to exchange the
+                // Google code, not a dead session: show its real
+                // message instead of looping "sign in again".
+                if (status == 401 &&
+                    json.value(QStringLiteral("error")).toString() == QStringLiteral("google_sign_in_failed")) {
+                    QString message = json.value(QStringLiteral("message")).toString().trimmed().left(300);
+                    if (message.isEmpty())
+                        message = tr("Google sign-in failed on the server. Try again.");
+                    fail(message);
+                    return;
+                }
                 handleAccountReply(status, json, error, {});
+                m_googleDonePage = signedIn() ? tr("LangPlayer is signed in. You can close this window.") : m_status;
+                if (m_googleServer) {
+                    QTcpServer *server = m_googleServer;
+                    QTimer::singleShot(120000, server, [this, server] {
+                        if (m_googleServer == server)
+                            m_googleServer = nullptr;
+                        server->close();
+                        server->deleteLater();
+                    });
+                }
             });
 }
 

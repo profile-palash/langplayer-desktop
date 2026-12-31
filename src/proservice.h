@@ -358,6 +358,8 @@ private:
     bool m_wasActive = false;
 
     QTcpServer *m_googleServer = nullptr;
+    QString m_googleDonePage;
+    bool m_googleCodeReceived = false;
     QString m_verifier;
     QString m_redirect;
     QString m_state;

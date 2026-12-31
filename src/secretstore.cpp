@@ -174,7 +174,7 @@ const QDBusArgument &operator>>(const QDBusArgument &argument, SecretServiceSecr
 class LinuxKeychain : public SecretStore::Keychain
 {
 public:
-    bool available() override { return !sessionPath().isEmpty(); }
+    bool available() override { return !m_failed && !sessionPath().isEmpty(); }
 
     bool read(const QString &key, QString *value) override
     {
@@ -211,8 +211,10 @@ public:
         collection.setTimeout(3000);
         const QDBusMessage reply = collection.call(QStringLiteral("CreateItem"), QVariant::fromValue(properties),
                                                    QVariant::fromValue(secret), true);
-        if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().size() < 2)
+        if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().size() < 2) {
+            m_failed = true; // plain fallback for this session
             return false;
+        }
         // A prompt path other than "/" means the keyring is locked and
         // wants the user; do not pop that up from here.
         return reply.arguments().at(1).value<QDBusObjectPath>().path() == QStringLiteral("/");
@@ -241,6 +243,11 @@ private:
             return m_session;
         m_sessionChecked = true;
         qDBusRegisterMetaType<SecretServiceSecret>();
+        // SearchItems takes a{ss}, CreateItem a{sv}: without these
+        // registrations Qt refuses to marshal the calls ("QMap type
+        // not registered") and every keychain read/write fails.
+        qDBusRegisterMetaType<QMap<QString, QString>>();
+        qDBusRegisterMetaType<QMap<QString, QVariant>>();
         if (!QDBusConnection::sessionBus().isConnected())
             return {};
         QDBusInterface service(QStringLiteral("org.freedesktop.secrets"), QStringLiteral("/org/freedesktop/secrets"),
@@ -263,14 +270,17 @@ private:
                                QStringLiteral("org.freedesktop.Secret.Service"), QDBusConnection::sessionBus());
         service.setTimeout(3000);
         const QDBusMessage reply = service.call(QStringLiteral("SearchItems"), QVariant::fromValue(attributes(key)));
-        if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+        if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+            m_failed = true;
             return {};
+        }
         const QList<QDBusObjectPath> unlocked =
             qdbus_cast<QList<QDBusObjectPath>>(reply.arguments().first().value<QDBusArgument>());
         return unlocked.isEmpty() ? QString() : unlocked.first().path();
     }
 
     bool m_sessionChecked = false;
+    bool m_failed = false;
     QString m_session;
 };
 #else

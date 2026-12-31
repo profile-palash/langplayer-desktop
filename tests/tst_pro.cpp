@@ -2,6 +2,7 @@
 #include "plugins.h"
 #include "proservice.h"
 
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -13,6 +14,7 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <QUrlQuery>
 
 // LangPlayer Pro desktop client: signed offline token, private signed
 // package check, and add-on gating. The token/package signatures below
@@ -101,6 +103,12 @@ class TestPro : public QObject
             "0xIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDc3NzYwMDAsInByb191bnRpbCI6MTcxNTU1MjAwMH0"
             ".kIgDLJ7KVc8oCn8DpjvLcWnlPEcw5yg2NByVilYZqXMHU7udP1NMGn--XDAXekjkJzpcJhujFn0kB0PfWCz_BA");
     }
+
+public slots:
+    void captureOpenedUrl(const QUrl &url) { m_openedUrl = url; }
+
+private:
+    QUrl m_openedUrl;
 
 private slots:
     void initTestCase()
@@ -801,6 +809,49 @@ private slots:
         QVERIFY(!pro->canCancelSubscription());
         QVERIFY(!pro->canManageBilling());
         QVERIFY(!pro->subscriptionBlocksDelete());
+    }
+    void googleCallbackSurvivesStrayRequestsAndShowsExchangeError()
+    {
+        FakeAccountServer fake;
+        QVERIFY(fake.listen());
+        ProService *pro = ProService::instance();
+        pro->setServerUrlForTesting(fake.url());
+        m_openedUrl.clear();
+        QDesktopServices::setUrlHandler(QStringLiteral("https"), this, "captureOpenedUrl");
+        pro->signInWithGoogle();
+        QVERIFY(m_openedUrl.isValid());
+        const QUrlQuery authQuery(m_openedUrl);
+        const QUrl redirect(authQuery.queryItemValue(QStringLiteral("redirect_uri")));
+        const QString state = authQuery.queryItemValue(QStringLiteral("state"));
+        QVERIFY(redirect.port() > 0);
+        QVERIFY(!state.isEmpty());
+        const auto hit = [&redirect](const QString &path) {
+            QTcpSocket socket;
+            socket.connectToHost(redirect.host(), quint16(redirect.port()));
+            if (!socket.waitForConnected(3000))
+                return QString();
+            socket.write(("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").toUtf8());
+            QByteArray got;
+            for (int i = 0; i < 300 && !got.contains("\r\n\r\n"); ++i) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+                got += socket.readAll();
+            }
+            return QString::fromUtf8(got);
+        };
+        // Favicon + old-state hits must not kill sign-in.
+        QVERIFY(hit(QStringLiteral("/favicon.ico")).contains(QStringLiteral("200 OK")));
+        QVERIFY(hit(QStringLiteral("/?state=old&code=x")).contains(QStringLiteral("old")));
+        QVERIFY(pro->busy());
+        // Real callback: server exchange fails -> real message shown,
+        // and reloading the tab still answers (no refused connect).
+        fake.queue(401, {{QStringLiteral("error"), QStringLiteral("google_sign_in_failed")},
+                         {QStringLiteral("message"), QStringLiteral("Google sign-in failed: invalid_client")}});
+        QVERIFY(hit(QStringLiteral("/?state=%1&code=abc").arg(state)).contains(QStringLiteral("finishing sign-in")));
+        QTRY_VERIFY_WITH_TIMEOUT(!pro->busy(), 10000);
+        QVERIFY(pro->status().contains(QStringLiteral("invalid_client")));
+        QVERIFY(!pro->signedIn());
+        QVERIFY(hit(QStringLiteral("/?state=%1&code=abc").arg(state)).contains(QStringLiteral("invalid_client")));
+        QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
     }
 };
 
