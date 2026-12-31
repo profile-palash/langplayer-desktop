@@ -145,9 +145,9 @@ private:
         QJsonParseError parseError;
         const QJsonObject record = QJsonDocument::fromJson(file.readAll(), &parseError).object();
         if (parseError.error != QJsonParseError::NoError || record.isEmpty()) {
-            QTest::qFail(qPrintable(QStringLiteral("bad captured server answer %1: %2")
-                                        .arg(path, parseError.errorString())),
-                         __FILE__, __LINE__);
+            QTest::qFail(
+                qPrintable(QStringLiteral("bad captured server answer %1: %2").arg(path, parseError.errorString())),
+                __FILE__, __LINE__);
             return {};
         }
         return record;
@@ -990,8 +990,7 @@ private slots:
         FakeAccountServer fake;
         QVERIFY(fake.listen());
         ProService *pro = ProService::instance();
-        const QString future =
-            QDateTime::fromSecsSinceEpoch(kCapturedNow, Qt::UTC).addDays(180).toString(Qt::ISODate);
+        const QString future = QDateTime::fromSecsSinceEpoch(kCapturedNow, Qt::UTC).addDays(180).toString(Qt::ISODate);
         const QJsonObject activeSub{{QStringLiteral("has_subscription"), true},
                                     {QStringLiteral("status"), QStringLiteral("active")},
                                     {QStringLiteral("plan"), QStringLiteral("yearly")},
