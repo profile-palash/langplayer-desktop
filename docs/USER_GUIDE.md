@@ -257,7 +257,10 @@ removing it hides its tab straight away.
 - **Word List** shows every saved word in the filter. Search it, open a word to see its
   details (including which dictionary source its meaning came from), or delete words:
   choose the filtered words shown now or all words, check the exact count for each, and
-  type "delete" to confirm. Cancel removes nothing.
+  type "delete" to confirm. Cancel removes nothing. **Save my words to a file** and
+  **Load words from a file** stay available after Pro ends, so your words are not
+  trapped when backup add-ons pause. Loading merges with the words already on this
+  computer.
 - **Stats** counts your words in the chosen time by how well you know them.
 
 ## History
@@ -340,6 +343,11 @@ hour, twice a day, daily or weekly) with the add-on you choose.
 Add-on settings and Google sign-in are never inside a backup file,
 so keys and sign-in never travel. Restoring merges words; words on
 this computer are kept.
+
+If Pro ends, backup add-ons pause. Practice → Word List still has
+**Save my words to a file** and **Load words from a file**, so you
+can keep a copy of your saved words without a backup add-on. Load
+also accepts a LangPlayer backup `.tar` from an earlier export.
 
 Some builds (for example ones you compile yourself from source) have
 no built-in Google sign-in, so Google backup cannot sign in there.

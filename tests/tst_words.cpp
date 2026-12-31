@@ -18,6 +18,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1388,6 +1389,69 @@ else:
         QVERIFY2(WordStore::instance()->replaceDatabase(snap, &error), qPrintable(error));
         QCOMPARE(WordStore::instance()->countInRange(QStringLiteral("all")), 1);
         QCOMPARE(WordStore::instance()->rowsInRange(QStringLiteral("all")).first().word, QStringLiteral("alpha"));
+    }
+
+    // Issue #200: when Pro ends, Local backup pauses, but saved words stay
+    // core. Save/load of a words file must still work with no backup add-on.
+    void freeWordFileSaveLoadWhenProEnded()
+    {
+        WordStore *store = WordStore::instance();
+        const QStringList cues{QString(), QString(), QStringLiteral("hola amigo"), QString(), QString()};
+        QVERIFY(store->save(QStringLiteral("hola"), cues, QStringLiteral("hello"), {}, {}, {}, QStringLiteral("es")) >=
+                0);
+
+        ProService::instance()->setActiveForTesting(false, true);
+        QVERIFY(ProService::instance()->expired());
+        QVERIFY(!Plugins::instance()->backupAvailable());
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("my-words.sqlite"));
+        QString error;
+        QVERIFY2(store->saveWordsToFile(path, &error), qPrintable(error));
+        QVERIFY(QFileInfo::exists(path));
+
+        QCOMPARE(store->deleteWords(store->allIds(QString())), 1);
+        QCOMPARE(store->countInRange(QStringLiteral("all")), 0);
+
+        int added = 0;
+        QVERIFY2(store->loadWordsFromFile(path, &added, &error), qPrintable(error));
+        QCOMPARE(added, 1);
+        QCOMPARE(store->countInRange(QStringLiteral("all")), 1);
+        QCOMPARE(store->rowsInRange(QStringLiteral("all")).first().word, QStringLiteral("hola"));
+        QCOMPARE(store->rowsInRange(QStringLiteral("all")).first().language, QStringLiteral("es"));
+
+        // Load merges: a word already on this computer is kept.
+        QVERIFY(store->save(QStringLiteral("local"), cues, QStringLiteral("here"), {}) >= 0);
+        QVERIFY2(store->loadWordsFromFile(path, &added, &error), qPrintable(error));
+        QCOMPARE(store->countInRange(QStringLiteral("all")), 2);
+
+        // A file that is not a LangPlayer words file fails plainly and keeps
+        // the words already saved.
+        const QString junk = dir.filePath(QStringLiteral("not-words.txt"));
+        {
+            QFile file(junk);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("not a word file");
+        }
+        QVERIFY(!store->loadWordsFromFile(junk, &added, &error));
+        QVERIFY(!error.isEmpty());
+        QCOMPARE(store->countInRange(QStringLiteral("all")), 2);
+
+        // An earlier Local backup export is a .tar; loading it still brings
+        // the words back after Pro has ended.
+        QFile snap(path);
+        QVERIFY(snap.open(QIODevice::ReadOnly));
+        const QByteArray dbBytes = snap.readAll();
+        snap.close();
+        const QString tarPath = dir.filePath(QStringLiteral("old-backup.tar"));
+        QVERIFY2(Archive::writeTar(tarPath, {{QStringLiteral("words.sqlite"), dbBytes}}, &error), qPrintable(error));
+        QCOMPARE(store->deleteWords(store->allIds(QString())), 2);
+        QVERIFY2(store->loadWordsFromFile(tarPath, &added, &error), qPrintable(error));
+        QCOMPARE(added, 1);
+        QCOMPARE(store->rowsInRange(QStringLiteral("all")).first().word, QStringLiteral("hola"));
+
+        ProService::instance()->setActiveForTesting(true);
     }
 };
 

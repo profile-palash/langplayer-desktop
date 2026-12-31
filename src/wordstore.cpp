@@ -2,6 +2,7 @@
 
 #include "apppaths.h"
 #include "appsettings.h"
+#include "archive.h"
 #include "database.h"
 
 #include <QCoreApplication>
@@ -16,6 +17,8 @@
 #include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QStandardPaths>
+#include <QUrl>
 #include <QUuid>
 #include <QVariant>
 
@@ -82,6 +85,136 @@ WordStore *WordStore::create(QQmlEngine *, QJSEngine *)
     WordStore *store = instance();
     QQmlEngine::setObjectOwnership(store, QQmlEngine::CppOwnership);
     return store;
+}
+
+namespace {
+QString localFilePath(const QUrl &file)
+{
+    return file.isLocalFile() ? file.toLocalFile() : file.toString();
+}
+
+bool looksLikeSqlite(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    return file.read(16) == QByteArray("SQLite format 3\0", 16);
+}
+
+bool looksLikeTar(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() < 262)
+        return false;
+    if (!file.seek(257))
+        return false;
+    return file.read(5) == QByteArray("ustar");
+}
+} // namespace
+
+bool WordStore::saveWordsToFile(const QString &path, QString *error)
+{
+    if (path.trimmed().isEmpty()) {
+        const QString text = tr("Choose a file to save your words.");
+        m_error = text;
+        if (error)
+            *error = text;
+        emit errorChanged();
+        return false;
+    }
+    QString snapshotError;
+    if (!backupTo(path, &snapshotError)) {
+        const QString text = snapshotError.isEmpty() ? tr("Couldn't save your words to that file.") : snapshotError;
+        m_error = text;
+        if (error)
+            *error = text;
+        emit errorChanged();
+        return false;
+    }
+    return true;
+}
+
+bool WordStore::loadWordsFromFile(const QString &path, int *added, QString *error)
+{
+    if (added)
+        *added = 0;
+    if (path.trimmed().isEmpty() || !QFileInfo::exists(path)) {
+        const QString text = tr("That words file is missing.");
+        m_error = text;
+        if (error)
+            *error = text;
+        emit errorChanged();
+        return false;
+    }
+
+    QString snapshot = path;
+    QString tempSnapshot;
+    if (looksLikeTar(path) && !looksLikeSqlite(path)) {
+        QString tarError;
+        const QList<Archive::File> files = Archive::readTarFile(path, &tarError);
+        QByteArray dbBytes;
+        for (const Archive::File &file : files) {
+            if (file.first == QLatin1String("words.sqlite")) {
+                dbBytes = file.second;
+                break;
+            }
+        }
+        if (dbBytes.isEmpty()) {
+            const QString text = tarError.isEmpty() ? tr("That file is not a LangPlayer words file.") : tarError;
+            m_error = text;
+            if (error)
+                *error = text;
+            emit errorChanged();
+            return false;
+        }
+        tempSnapshot = QStandardPaths::writableLocation(QStandardPaths::TempLocation) +
+                       QStringLiteral("/langplayer-words-load.sqlite");
+        QFile out(tempSnapshot);
+        if (!out.open(QIODevice::WriteOnly) || out.write(dbBytes) != dbBytes.size()) {
+            const QString text = tr("Couldn't load words from that file.");
+            m_error = text;
+            if (error)
+                *error = text;
+            emit errorChanged();
+            return false;
+        }
+        out.close();
+        snapshot = tempSnapshot;
+    } else if (!looksLikeSqlite(path)) {
+        const QString text = tr("That file is not a LangPlayer words file.");
+        m_error = text;
+        if (error)
+            *error = text;
+        emit errorChanged();
+        return false;
+    }
+
+    QString mergeError;
+    const bool ok = mergeDatabase(snapshot, added, &mergeError);
+    if (!tempSnapshot.isEmpty())
+        QFile::remove(tempSnapshot);
+    if (!ok) {
+        const QString text = mergeError.isEmpty() ? tr("Couldn't load words from that file.") : mergeError;
+        m_error = text;
+        if (error)
+            *error = text;
+        emit errorChanged();
+        return false;
+    }
+    return true;
+}
+
+bool WordStore::saveWordsToFile(const QUrl &file)
+{
+    return saveWordsToFile(localFilePath(file), nullptr);
+}
+
+int WordStore::loadWordsFromFile(const QUrl &file)
+{
+    int added = 0;
+    if (!loadWordsFromFile(localFilePath(file), &added, nullptr))
+        return -1;
+    return added;
 }
 
 QString WordStore::normalize(const QString &word)

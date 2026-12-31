@@ -7,6 +7,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Practice → Word List can **Save my words to a file** and **Load
+  words from a file**. This stays available after Pro ends, even
+  though Local backup pauses with the other add-ons. Loading merges
+  with the words already on this computer. A LangPlayer backup
+  `.tar` can still be loaded so an earlier export is not trapped.
 - The Pro page now manages your subscription and account in plain
   words: see whether Pro renews or is cancelled (and until when),
   cancel Pro (it stays on until the end of the paid period), keep

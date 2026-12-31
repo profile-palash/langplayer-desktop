@@ -64,7 +64,7 @@ flowchart LR
 | `src/randomreader.*` | Random-access reads for the scanner (file or parallel HTTP Range requests) |
 | `src/translation.*` | `TranslationService` (line translation, caching), `WordLookup` (dictionary card) |
 | `src/appsettings.*` | `AppSettings` (QML singleton `Settings`), stored with `QSettings` |
-| `src/wordstore.*` | Saved words in SQLite (`QStandardPaths::AppDataLocation`) |
+| `src/wordstore.*` | Saved words in SQLite (`QStandardPaths::AppDataLocation`); free save/load of a words file |
 | `src/contextai.*` | Word help: sends word + dialogue to the Context add-on (no AI code/settings in main) |
 | `src/googleauth.*` | Shared Google OAuth session (email + Drive `appDataFolder`) |
 | `src/backup.*` | Backup archive make/restore, schedule, and the backup add-on contract runner (#134) |
