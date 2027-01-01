@@ -154,8 +154,7 @@ bool sandboxServerSelected()
     if (url.isEmpty())
         url = QSettings().value(QStringLiteral("pro/serverUrl")).toString();
     const QUrl parsed(url.trimmed());
-    return parsed.scheme() == u"https"
-           && parsed.host().toLower() == u"sandbox-account.palashh.com.bd";
+    return parsed.scheme() == u"https" && parsed.host().toLower() == u"sandbox-account.palashh.com.bd";
 }
 } // namespace
 
