@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.17] - 2027-01-02
+
 ### Added
 
 - Every kind of add-on can now have more than one provider installed,
@@ -688,7 +690,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.16...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.17...HEAD
+[0.1.17]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.17
 [0.1.16]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.16
 [0.1.15]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.15
 [0.1.14]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.14

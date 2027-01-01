@@ -15,7 +15,7 @@ set -euo pipefail
 
 dist="${1:?usage: build-msix.sh <portable-dist-dir> [output-dir]}"
 out="${2:-build-windows}"
-version="${VERSION:-0.1.16.0}"
+version="${VERSION:-0.1.17.0}"
 : "${IDENTITY_NAME:?set IDENTITY_NAME from Partner Center Product identity}"
 : "${PUBLISHER:?set PUBLISHER (CN=...) from Partner Center Product identity}"
 : "${PUBLISHER_DISPLAY_NAME:?set PUBLISHER_DISPLAY_NAME from Partner Center Product identity}"
