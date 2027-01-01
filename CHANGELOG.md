@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.16] - 2027-01-01
+
 ### Fixed
 
 - The yearly Pro card now says four months free ($24 instead of $36),
@@ -660,7 +662,8 @@ built on mpv and Qt Quick.
 - HTTP streaming with backpressure and resume after dropped connections.
 - Packages: AppImage, Windows zip, macOS disk images, Arch PKGBUILD.
 
-[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.15...HEAD
+[Unreleased]: https://github.com/profile-palash/langplayer-desktop/compare/v0.1.16...HEAD
+[0.1.16]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.16
 [0.1.15]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.15
 [0.1.14]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.14
 [0.1.13]: https://github.com/profile-palash/langplayer-desktop/releases/tag/v0.1.13

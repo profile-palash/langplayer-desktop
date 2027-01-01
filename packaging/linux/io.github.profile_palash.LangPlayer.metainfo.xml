@@ -65,6 +65,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.16" date="2027-01-01">
+      <description>
+        <p>LangPlayer now starts with a short Free or Pro account setup with Google sign-in. The core app is free; every add-on is part of LangPlayer Pro. The Pro page manages your subscription and account, your word list can be saved to and loaded from a file, and signing out while a video plays now pauses it.</p>
+      </description>
+    </release>
     <release version="0.1.15" date="2026-12-31">
       <description>
         <p>Faster start and smoother subtitles, safer add-on updates and downloads, keys kept in the system keychain, signed update checks, batch subtitle translation, Piper voices on demand, a separate readable Glass theme, simpler add-on groups, and OpenSubtitles downloads-left with no key asked from you. The .deb now needs Qt 6.8 or newer.</p>
