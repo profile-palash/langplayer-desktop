@@ -310,6 +310,15 @@ void AppSettings::setAsrModel(const QString &v)
     store("asr/model", v, &AppSettings::asrModelChanged);
 }
 
+QString AppSettings::asrPluginId() const
+{
+    return m_settings.value("asr/pluginId").toString();
+}
+void AppSettings::setAsrPluginId(const QString &v)
+{
+    store("asr/pluginId", v, &AppSettings::asrPluginIdChanged);
+}
+
 QString AppSettings::googleEmail() const
 {
     return m_settings.value("google/email").toString();

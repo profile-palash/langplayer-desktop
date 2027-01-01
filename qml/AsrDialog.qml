@@ -19,10 +19,12 @@ Dialog {
     Overlay.modal: ModalDim {}
     focus: true
     title: qsTr("Generate subtitles (local)")
+    background: Rectangle { color: Theme.bg; radius: 12; border.color: Theme.border }
     standardButtons: Dialog.Close
 
+    readonly property bool tinySelected: dialog.asr && dialog.asr.engines.some(e => e.id === dialog.asr.currentEngine && e.engine === "tinyasr")
     onOpened: {
-        if (dialog.asr) dialog.asr.refreshPlugin()
+        if (dialog.asr) { dialog.asr.refreshPlugin(); if (dialog.tinySelected) dialog.asr.refreshLanguages() }
         const tracks = dialog.session ? dialog.session.audioOptions : []
         const active = tracks.find(t => t.active)
         dialog.selectedAudioId = active ? active.id : (tracks.length ? tracks[0].id : 0)
@@ -37,7 +39,7 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.muted
-            text: qsTr("Uses the separate Speech add-on (Whisper plugin) on this computer. Local files process freely. For streamed links it transcribes chunk-by-chunk as you play (only audio already played/cached) — keep the video playing.")
+            text: qsTr("Uses a speech add-on on this computer. Nothing is uploaded. Subtitles are made chunk by chunk while the video keeps playing.")
         }
 
         Label {
@@ -45,12 +47,25 @@ Dialog {
             wrapMode: Text.Wrap
             visible: dialog.asr && !dialog.asr.pluginInstalled
             color: Theme.amber
-            text: qsTr("Speech add-on not installed. Install the Whisper add-on in Settings → Add-ons, then choose a model below to download.")
+            text: qsTr("No speech add-on installed. Install Whisper or TinyASR in Settings → Add-ons first.")
         }
 
-        Label { text: qsTr("Model"); font.bold: true; color: Theme.cyan }
+        Label { text: qsTr("Make subtitles with"); font.bold: true; color: Theme.cyan; visible: dialog.asr && dialog.asr.engines.length > 1 }
+        PlainComboBox {
+            Layout.fillWidth: true
+            focusPolicy: Qt.NoFocus
+            visible: dialog.asr && dialog.asr.engines.length > 1
+            enabled: !dialog.asr || !dialog.asr.busy
+            model: dialog.asr ? dialog.asr.engines : []
+            textRole: "name"
+            currentIndex: dialog.asr ? Math.max(0, dialog.asr.engines.findIndex(e => e.id === dialog.asr.currentEngine)) : 0
+            onActivated: index => { if (dialog.asr) dialog.asr.setCurrentEngine(dialog.asr.engines[index].id) }
+        }
+
+        Label { text: qsTr("Model"); font.bold: true; color: Theme.cyan; visible: !dialog.tinySelected }
         PlainComboBox {
             id: modelBox
+            visible: !dialog.tinySelected
             Layout.fillWidth: true
             focusPolicy: Qt.NoFocus
             model: dialog.asr ? dialog.asr.models : []
@@ -70,6 +85,7 @@ Dialog {
 
         RowLayout {
             Layout.fillWidth: true
+            visible: !dialog.tinySelected
             Button {
                 text: qsTr("Download")
                 enabled: dialog.asr && !dialog.asr.busy
@@ -87,6 +103,55 @@ Dialog {
                 visible: dialog.asr && dialog.asr.models.some(m => m.id === dialog.asr.currentModel && m.installed)
                 text: qsTr("Installed")
                 color: Theme.green
+            }
+        }
+
+
+        Label { text: qsTr("Language"); font.bold: true; color: Theme.cyan; visible: dialog.tinySelected }
+        Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; visible: dialog.tinySelected
+            text: qsTr("Download a language once (about 35 MB). It stays on this computer and works without internet.")
+        }
+        TextField {
+            id: langSearch
+            Layout.fillWidth: true
+            visible: dialog.tinySelected
+            placeholderText: qsTr("Search languages")
+        }
+        ListView {
+            id: langList
+            Layout.fillWidth: true
+            Layout.preferredHeight: 140
+            visible: dialog.tinySelected
+            clip: true
+            model: dialog.asr ? dialog.asr.languages.filter(l => langSearch.text.length === 0 || l.name.toLowerCase().includes(langSearch.text.toLowerCase())) : []
+            delegate: RowLayout {
+                required property var modelData
+                width: langList.width
+                spacing: 8
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    Label { text: modelData.name; color: Theme.text }
+                    Label {
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12
+                        text: (modelData.sizeBytes / 1048576).toFixed(0) + " MB"
+                              + (modelData.downloaded ? qsTr(" · Downloaded") : "")
+                              + (modelData.alsoIncludes ? qsTr(" · also includes %1").arg(modelData.alsoIncludes) : "")
+                    }
+                }
+                Button {
+                    text: qsTr("Download"); focusPolicy: Qt.NoFocus
+                    visible: !modelData.downloaded
+                    enabled: dialog.asr && !dialog.asr.languageBusy && !dialog.asr.busy
+                    onClicked: dialog.asr.downloadLanguage(modelData.code)
+                }
+                Button {
+                    text: qsTr("Remove"); flat: true; focusPolicy: Qt.NoFocus
+                    visible: modelData.downloaded
+                    enabled: dialog.asr && !dialog.asr.languageBusy && !dialog.asr.busy
+                    onClicked: dialog.asr.removeLanguage(modelData.code)
+                }
             }
         }
 

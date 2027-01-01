@@ -376,7 +376,7 @@ Dialog {
     Component { id: translationComp; TranslationPage { host: dialog } }
     Component { id: dictionaryComp; DictionaryPage { host: dialog } }
     Component { id: contextComp; ContextPage { host: dialog } }
-    Component { id: asrComp; AsrPage {} }
+    Component { id: asrComp; AsrPage { host: dialog } }
     Component { id: subtitlesComp; SubtitlesPage { host: dialog } }
     Component { id: playbackComp; PlaybackPage { host: dialog } }
     Component { id: backupComp; BackupPage { host: dialog } }
@@ -861,6 +861,18 @@ Dialog {
     }
 
     component AsrPage: PageColumn {
+        required property var host
+        readonly property var asr: host.session ? host.session.asr : null
+        Label { text: qsTr("Make subtitles with"); color: Theme.muted; visible: asr && asr.engines.length > 1 }
+        PlainComboBox {
+            focusPolicy: Qt.NoFocus
+            Layout.fillWidth: true
+            visible: asr && asr.engines.length > 1
+            model: asr ? asr.engines : []
+            textRole: "name"
+            currentIndex: asr ? Math.max(0, asr.engines.findIndex(e => e.id === asr.currentEngine)) : 0
+            onActivated: index => { if (asr) asr.setCurrentEngine(asr.engines[index].id) }
+        }
         Label { text: qsTr("Whisper model"); color: Theme.muted }
         PlainComboBox {
             id: asrBox
@@ -879,7 +891,7 @@ Dialog {
             onActivated: index => Settings.asrModel = asrModels[index].id
         }
         Hint {
-            text: qsTr("Speech runs in the separate Whisper add-on, so the app itself stays small. Choose a model size here; models download on demand from the subtitle menu → Generate subtitles (local).")
+            text: qsTr("Speech runs in a separate add-on (Whisper or TinyASR), so the app itself stays small. Models and language packs download on demand from the subtitle menu → Generate subtitles (local).")
         }
     }
 

@@ -145,6 +145,11 @@ ApplicationWindow {
         ensure(settingsLoader).openPage(page)
     }
 
+    function openAsrDialog() {
+        if (Plugins.speechAvailable)
+            ensure(asrLoader).open()
+    }
+
     function openWord(word, scenePos, cueIndex) {
         if (word.length > 0)
             ensure(dictionaryLoader).openAt(word, scenePos, cueIndex === undefined ? -1 : cueIndex)

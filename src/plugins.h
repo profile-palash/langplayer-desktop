@@ -190,6 +190,9 @@ public:
         // with the same count/order. Absent/false keeps the old
         // one-line-at-a-time contract.
         bool batchTranslate = false;
+        // Speech add-ons (#226): which engine contract it speaks,
+        // "whisper" (per-chunk) or "tinyasr" (one session process).
+        QString speechEngine;
         // Word-game add-ons (#135): manifest "game" metadata. Kind picks
         // the standard core Practice screen (match/recall/choices/input/
         // statistics); tab is the Practice tab label. No plugin UI.
@@ -394,6 +397,15 @@ public:
     static QString pythonVersion();
     // Installed speech add-on executable (Whisper plugin), empty if not installed.
     static QString speechPluginPath();
+    // Enabled speech add-ons (#226): Whisper and TinyASR can both be
+    // installed; the user picks one in Generate subtitles / Settings.
+    struct SpeechPluginInfo {
+        QString id;
+        QString name;
+        QString engine; // "whisper" | "tinyasr"
+        QString path;   // executable
+    };
+    QList<SpeechPluginInfo> speechPlugins() const;
     Q_INVOKABLE bool speechPluginInstalled() const;
     // Host pattern match: exact, or "*.example.com" for subdomains.
     static bool hostMatches(const QString &pattern, const QString &host);

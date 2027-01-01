@@ -385,23 +385,55 @@ bool Plugins::voiceAvailable() const
                        [](const Plugin &p) { return p.enabled && p.type == QStringLiteral("voice"); });
 }
 
-bool Plugins::speechAvailable() const
+QList<Plugins::SpeechPluginInfo> Plugins::speechPlugins() const
 {
+    QList<SpeechPluginInfo> out;
     if (!proActive())
-        return false;
-    if (speechPluginPath().isEmpty())
-        return false;
-    bool hasManifest = false;
+        return out;
+    bool hasWhisperManifest = false;
     for (const Plugin &p : m_plugins) {
         if (p.type != QStringLiteral("speech"))
             continue;
-        hasManifest = true;
-        if (p.enabled)
-            return true;
+        if (p.speechEngine == QStringLiteral("whisper"))
+            hasWhisperManifest = true;
+        if (!p.enabled)
+            continue;
+        QString path = QDir(p.dir).filePath(p.entryFile);
+#ifdef Q_OS_WIN
+        if (!QFileInfo::exists(path) && QFileInfo::exists(path + QStringLiteral(".exe")))
+            path += QStringLiteral(".exe");
+#endif
+        const QString override = qEnvironmentVariable(p.speechEngine == QStringLiteral("tinyasr")
+                                                          ? "LANGPLAYER_TINYASR_PLUGIN"
+                                                          : "LANGPLAYER_WHISPER_PLUGIN");
+        if (!override.isEmpty() && QFileInfo::exists(override))
+            path = override;
+        if (QFileInfo::exists(path))
+            out << SpeechPluginInfo{p.id, p.name, p.speechEngine, path};
     }
-    // A speech binary placed beside the app (no manifest to disable)
-    // still counts; an installed-but-disabled speech add-on does not.
-    return !hasManifest;
+    // Dev/test overrides with no manifest installed yet.
+    const QString tinyOverride = qEnvironmentVariable("LANGPLAYER_TINYASR_PLUGIN");
+    if (!tinyOverride.isEmpty() && QFileInfo::exists(tinyOverride)
+        && std::none_of(out.cbegin(), out.cend(),
+                        [](const SpeechPluginInfo &i) { return i.engine == QStringLiteral("tinyasr"); }))
+        out << SpeechPluginInfo{QStringLiteral("tinyasr"), QStringLiteral("Make subtitles (TinyASR)"),
+                                QStringLiteral("tinyasr"), tinyOverride};
+    // A Whisper binary placed beside the app (no manifest to disable)
+    // still counts, as before (#226 keeps that path working).
+    if (!hasWhisperManifest) {
+        const QString legacy = speechPluginPath();
+        if (!legacy.isEmpty()
+            && std::none_of(out.cbegin(), out.cend(),
+                            [](const SpeechPluginInfo &i) { return i.engine == QStringLiteral("whisper"); }))
+            out << SpeechPluginInfo{QStringLiteral("whisper"), QStringLiteral("Speech add-on (Whisper)"),
+                                    QStringLiteral("whisper"), legacy};
+    }
+    return out;
+}
+
+bool Plugins::speechAvailable() const
+{
+    return !speechPlugins().isEmpty();
 }
 
 bool Plugins::backupAvailable() const
@@ -1112,6 +1144,12 @@ void Plugins::refresh()
         plugin.fileExport = json.value(QStringLiteral("fileExport")).toBool();
         plugin.batchTranslate =
             plugin.type == QStringLiteral("translate") && json.value(QStringLiteral("batchTranslate")).toBool();
+        if (plugin.type == QStringLiteral("speech")) {
+            const QString engine = json.value(QStringLiteral("speechEngine")).toString().trimmed().toLower();
+            plugin.speechEngine = (engine == QStringLiteral("tinyasr") || plugin.id == QStringLiteral("tinyasr"))
+                                      ? QStringLiteral("tinyasr")
+                                      : QStringLiteral("whisper");
+        }
         const QJsonObject game = json.value(QStringLiteral("game")).toObject();
         plugin.gameKind = game.value(QStringLiteral("kind")).toString().trimmed().left(40);
         plugin.gameTab = game.value(QStringLiteral("tab")).toString().trimmed().left(40);

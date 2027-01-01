@@ -508,6 +508,61 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(m_window));
     }
 
+    // Issue #226 screenshot (opt-in): LANGPLAYER_TINYASR_SCREENSHOT_DIR
+    // + LANGPLAYER_TINYASR_PLUGIN (built helper). Saves the Generate
+    // dialog with the engine picker + 94-language list, test profile.
+    void tinyAsrPickerScreenshot()
+    {
+        const QString outDir = qEnvironmentVariable("LANGPLAYER_TINYASR_SCREENSHOT_DIR");
+        const QString helper = qEnvironmentVariable("LANGPLAYER_TINYASR_PLUGIN");
+        if (outDir.isEmpty() || helper.isEmpty() || !QFileInfo::exists(helper))
+            QSKIP("Set LANGPLAYER_TINYASR_SCREENSHOT_DIR and LANGPLAYER_TINYASR_PLUGIN");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const auto writeSpeech = [&](const QString &folder, const QByteArray &manifest, const QString &entry) {
+            const QString pluginDir = dir.filePath(folder);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QFile mf(pluginDir + QStringLiteral("/plugin.json"));
+            QVERIFY(mf.open(QIODevice::WriteOnly));
+            mf.write(manifest);
+            mf.close();
+            QFile ef(pluginDir + u'/' + entry);
+            QVERIFY(ef.open(QIODevice::WriteOnly));
+            ef.write("# fixture\n");
+            ef.close();
+        };
+        writeSpeech(QStringLiteral("whisper"),
+                    QByteArray(R"JSON({"id":"whisper","name":"Speech add-on (Whisper)","version":"1.0.0","apiVersion":1,)JSON"
+                               R"("type":"speech","hosts":[],"entry":{"type":"executable","file":"langplayer-whisper-plugin"}})"),
+                    QStringLiteral("langplayer-whisper-plugin"));
+        writeSpeech(QStringLiteral("tinyasr"),
+                    QByteArray(R"JSON({"id":"tinyasr","name":"Make subtitles (TinyASR)","version":"1.0.0","apiVersion":1,)JSON"
+                               R"("type":"speech","speechEngine":"tinyasr","hosts":[],)"
+                               R"("entry":{"type":"executable","file":"langplayer-tinyasr-plugin"}})"),
+                    QStringLiteral("langplayer-tinyasr-plugin"));
+        Plugins::instance()->refresh();
+        Plugins::instance()->setEnabled(QStringLiteral("whisper"), true);
+        Plugins::instance()->setEnabled(QStringLiteral("tinyasr"), true);
+        ProService::instance()->setActiveForTesting(true);
+        QCOMPARE(m_session->asr()->engines().size(), 2);
+        m_session->asr()->setCurrentEngine(QStringLiteral("tinyasr"));
+        QTRY_VERIFY_WITH_TIMEOUT(m_session->asr()->languages().size() == 94, 30000);
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openAsrDialog"));
+        QObject *dialog = nullptr;
+        QTRY_VERIFY((dialog = m_window->findChild<QObject *>(QStringLiteral("asrDialog"))) != nullptr);
+        QTest::qWait(800);
+        QVERIFY(QDir().mkpath(outDir));
+        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/04-picker-language-list.png")));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("asr"))));
+        QTest::qWait(800);
+        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/05-settings-picker.png")));
+        AppSettings::instance()->setAsrPluginId({});
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
+    }
+
     void homeLoadsCleanly()
     {
         // Issue #178: Practice, Settings and dialogs are not built at

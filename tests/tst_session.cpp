@@ -1,4 +1,5 @@
 #include "appsettings.h"
+#include "asr.h"
 #include "backup.h"
 #include "contextai.h"
 #include "cuemodel.h"
@@ -550,6 +551,93 @@ private slots:
         QVERIFY(!plugins.voiceAvailable());
         QVERIFY(!plugins.speechAvailable());
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+
+    // Issue #226: Whisper + TinyASR both installed, user picks one,
+    // choice persists, default stays Whisper for existing users.
+    void speechEnginePicker()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        qunsetenv("LANGPLAYER_TINYASR_PLUGIN");
+        qunsetenv("LANGPLAYER_WHISPER_PLUGIN");
+        const auto writeSpeech = [&](const QString &folder, const QByteArray &manifest, const QString &entry) {
+            const QString pluginDir = dir.filePath(folder);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QVERIFY(writeFile(pluginDir + QStringLiteral("/plugin.json"), manifest));
+            QVERIFY(writeFile(pluginDir + u'/' + entry, QByteArray("# fixture\n")));
+        };
+        writeSpeech(QStringLiteral("whisper"),
+                    R"JSON({"id":"whisper","name":"Speech add-on (Whisper)","version":"1.0.0","apiVersion":1,)JSON"
+                    R"("type":"speech","hosts":[],"entry":{"type":"executable","file":"langplayer-whisper-plugin"}})",
+                    QStringLiteral("langplayer-whisper-plugin"));
+        writeSpeech(QStringLiteral("tinyasr"),
+                    R"JSON({"id":"tinyasr","name":"Make subtitles (TinyASR)","version":"1.0.0","apiVersion":1,)JSON"
+                    R"("type":"speech","speechEngine":"tinyasr","hosts":[],)"
+                    R"("entry":{"type":"executable","file":"langplayer-tinyasr-plugin"}})",
+                    QStringLiteral("langplayer-tinyasr-plugin"));
+        Plugins::instance()->refresh();
+        ProService::instance()->setActiveForTesting(true);
+        const auto speech = Plugins::instance()->speechPlugins();
+        QCOMPARE(speech.size(), 2);
+        AsrEngine asr;
+        QCOMPARE(asr.engines().size(), 2);
+        AppSettings::instance()->setAsrPluginId({});
+        QCOMPARE(asr.currentEngine(), QStringLiteral("whisper"));
+        asr.setCurrentEngine(QStringLiteral("tinyasr"));
+        QCOMPARE(asr.currentEngine(), QStringLiteral("tinyasr"));
+        QCOMPARE(AppSettings::instance()->asrPluginId(), QStringLiteral("tinyasr"));
+        // Disabled add-on leaves the picker; choice falls back plainly.
+        Plugins::instance()->setEnabled(QStringLiteral("tinyasr"), false);
+        QCOMPARE(asr.engines().size(), 1);
+        QCOMPARE(asr.currentEngine(), QStringLiteral("whisper"));
+        Plugins::instance()->setEnabled(QStringLiteral("tinyasr"), true);
+        AppSettings::instance()->setAsrPluginId({});
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
+    }
+
+
+    // Issue #226 real contract (opt-in): LANGPLAYER_TINYASR_PLUGIN +
+    // LANGPLAYER_TINYASR_TEST_MEDIA point at the built helper and a
+    // speech video; packs must already be in the app data dir.
+    // Proves: 94-language list, one session, chunk cues, finish.
+    void tinyAsrSessionContract()
+    {
+        const QString plugin = qEnvironmentVariable("LANGPLAYER_TINYASR_PLUGIN");
+        const QString media = qEnvironmentVariable("LANGPLAYER_TINYASR_TEST_MEDIA");
+        if (plugin.isEmpty() || media.isEmpty() || !QFileInfo::exists(plugin) || !QFileInfo::exists(media))
+            QSKIP("Set LANGPLAYER_TINYASR_PLUGIN and LANGPLAYER_TINYASR_TEST_MEDIA for the real TinyASR test");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const QString pluginDir = dir.filePath(QStringLiteral("tinyasr"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/plugin.json"),
+                          QByteArray(R"JSON({"id":"tinyasr","name":"Make subtitles (TinyASR)","version":"1.0.0","apiVersion":1,)JSON"
+                                     R"("type":"speech","speechEngine":"tinyasr","hosts":[],)"
+                                     R"("entry":{"type":"executable","file":"langplayer-tinyasr-plugin"}})")));
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/langplayer-tinyasr-plugin"), QByteArray("# fixture\n")));
+        Plugins::instance()->refresh();
+        ProService::instance()->setActiveForTesting(true);
+        AsrEngine asr;
+        asr.setCurrentEngine(QStringLiteral("tinyasr"));
+        QTRY_VERIFY_WITH_TIMEOUT(asr.languages().size() == 94, 30000);
+        QSignalSpy cuesSpy(&asr, &AsrEngine::cuesReady);
+        QSignalSpy finishedSpy(&asr, &AsrEngine::finished);
+        asr.generate(media, 0, 110, QStringLiteral("en"), 0, false);
+        QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 120000);
+        QVERIFY(cuesSpy.count() >= 2); // chunk by chunk, not one blob
+        int lines = 0;
+        for (const QList<QVariant> &args : cuesSpy)
+            lines += args.first().toList().size();
+        QVERIFY(lines >= 5);
+        QVERIFY(!asr.busy());
+        AppSettings::instance()->setAsrPluginId({});
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
     }
 
     // Issue #134: backup contract through a fixture add-on, updated

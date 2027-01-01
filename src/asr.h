@@ -5,6 +5,7 @@
 #include <QFuture>
 #include <QObject>
 #include <QPointer>
+#include <QProcess>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 #include <QVariantList>
@@ -35,6 +36,13 @@ class AsrEngine : public QObject
     Q_PROPERTY(QString currentModel READ currentModel NOTIFY currentModelChanged)
     Q_PROPERTY(QVariantList models READ models NOTIFY modelsChanged)
     Q_PROPERTY(bool pluginInstalled READ pluginInstalled NOTIFY pluginChanged)
+    // Speech add-ons the user can pick (#226): [{id, name, engine}].
+    Q_PROPERTY(QVariantList engines READ engines NOTIFY pluginChanged)
+    Q_PROPERTY(QString currentEngine READ currentEngine NOTIFY currentEngineChanged)
+    // TinyASR downloadable languages: [{code, name, sizeBytes,
+    // downloaded, alsoIncludes}], downloaded first then A-Z.
+    Q_PROPERTY(QVariantList languages READ languages NOTIFY languagesChanged)
+    Q_PROPERTY(bool languageBusy READ languageBusy NOTIFY languagesChanged)
 
 public:
     explicit AsrEngine(QObject *parent = nullptr);
@@ -50,6 +58,14 @@ public:
     QVariantList models() const;
     bool pluginInstalled() const;
     Q_INVOKABLE void refreshPlugin();
+    QVariantList engines() const;
+    QString currentEngine() const;
+    Q_INVOKABLE void setCurrentEngine(const QString &id);
+    QVariantList languages() const { return m_languages; }
+    bool languageBusy() const { return m_languageBusy; }
+    Q_INVOKABLE void refreshLanguages();
+    Q_INVOKABLE void downloadLanguage(const QString &code);
+    Q_INVOKABLE void removeLanguage(const QString &code);
 
     Q_INVOKABLE void setCurrentModel(const QString &id);
     Q_INVOKABLE void downloadModel(const QString &id);
@@ -72,6 +88,8 @@ signals:
     void currentModelChanged();
     void modelsChanged();
     void pluginChanged();
+    void currentEngineChanged();
+    void languagesChanged();
     // Emitted for each finished chunk so Session can stream cues live.
     void cuesReady(const QVariantList &cues, bool replace);
     void finished();
@@ -115,6 +133,17 @@ private:
     bool isCovered(double from, double to) const;
     void onPlayerSeekSettled();
     CueList runWhisper(const QString &modelFile, const QVector<float> &pcm, double offsetSec, const QString &language);
+    // TinyASR (#226): one session process per generation, model loaded
+    // once, chunks fed as extracted, cues stream back line by line.
+    bool tinyAsrSelected() const;
+    QString tinyAsrPath() const;
+    static QString tinyAsrDataDir();
+    void runLanguageAction(const QString &action, const QString &code, bool thenGenerate);
+    void startTinySession();
+    void stopTinySession(bool sendDone);
+    void sendTinyChunk(const QVector<float> &pcm, double chunkStart, double span, int epoch);
+    void onTinyReadyRead();
+    void finishTinyChunk(const CueList &cues, bool ok);
     QVector<float> extractPcm(const QString &mediaPath, double startSec, double durationSec, int audioTrackId,
                               const QStringList &httpHeaders = {});
 
@@ -162,6 +191,17 @@ private:
     QString m_pendingLang;
     QStringList m_pendingHeaders;
     QVector<Interval> m_covered;
+    QVariantList m_languages;
+    bool m_languageBusy = false;
+    QPointer<QProcess> m_tinyProc;
+    QPointer<QProcess> m_languageProc;
+    QByteArray m_tinyBuffer;
+    int m_tinyChunkId = 0;
+    int m_tinyPendingId = -1;
+    double m_tinyPendingStart = 0;
+    double m_tinyPendingSpan = 0;
+    int m_tinyPendingEpoch = 0;
+    QString m_tinyTempPcm;
     static constexpr double kLocalChunkSec = 90.0;
     static constexpr double kStreamChunkSec = 30.0;
     // Treat playhead moves larger than this as seeks ASR must follow.
