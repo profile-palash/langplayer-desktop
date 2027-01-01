@@ -668,12 +668,13 @@ private slots:
             "eps=[{'id':str(i),'title':t,'description':d,'audioUrl':'https://example.com/"
             "%d.mp3'%i,'subtitleUrl':('https://example.com/%d.vtt'%i if i==0 else ''),'duration':dur,'published':pub} "
             "for i,(t,d,dur,pub) in enumerate(data)]",
-            "feeds=[{'id':'send7','name':'Simple English News Daily','description':'News in simple "
-            "English','language':'en','category':'Learn English'},{'id':'lukes-english','name':'Lukes English "
-            "Podcast','description':'Fun British English lessons and stories','language':'en','category':'Learn "
-            "English'},{'id':'stories','name':'Stories in Slow English','description':'Short stories, read "
-            "slowly','language':'en','category':'Learn English'},{'id':'movies','name':'Movie Talk "
-            "Weekly','description':'Films, actors and scenes','language':'en','category':'Movies'}]",
+            "feeds=[{'id':'found-1','name':'Crime Junkie','description':'audiochuck','language':'en',"
+            "'category':'True Crime','feedUrl':'https://example.com/1.xml'},{'id':'found-2','name':'The "
+            "Daily','description':'The New York Times','language':'en','category':'Daily News','feedUrl':"
+            "'https://example.com/2.xml'},{'id':'found-3','name':'Up First from NPR','description':'NPR',"
+            "'language':'en','category':'Daily News','feedUrl':'https://example.com/3.xml'},{'id':'found-4',"
+            "'name':'Dateline NBC','description':'NBC News','language':'en','category':'True Crime',"
+            "'feedUrl':'https://example.com/4.xml'}]",
             "found=[{'id':'found-tea','name':'Tea Talk Daily','description':'Tea, travel and slow "
             "conversation','language':'en','category':'Food','feedUrl':'https://example.com/"
             "tea.xml'},{'id':'found-stories','name':'Stories in Slow English','description':'Short stories, read "
@@ -701,9 +702,13 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             !AddonHosts::instance()->episodes().isEmpty() || !AddonHosts::instance()->podcastError().isEmpty(), 10000);
         QVERIFY2(!AddonHosts::instance()->episodes().isEmpty(), qPrintable(AddonHosts::instance()->podcastError()));
+        // "My own feed" stays visible, pinned first (#249).
+        QVERIFY(!AddonHosts::instance()->podcastFeeds().isEmpty());
+        QCOMPARE(AddonHosts::instance()->podcastFeeds().first().toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("My own feed"));
         QTest::qWait(800);
         QTest::qWait(500);
-        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/channels-left-episodes-right.png")));
+        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/apple-top-podcasts.png")));
         QVERIFY(QMetaObject::invokeMethod(dialog, "searchChannels", Q_ARG(QVariant, QStringLiteral("tea"))));
         auto *channelList = m_window->findChild<QQuickItem *>(QStringLiteral("podcastChannelList"));
         QVERIFY(channelList);

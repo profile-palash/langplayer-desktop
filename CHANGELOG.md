@@ -15,6 +15,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Switching to another video while subtitles are being made stops the
   old job at once instead of hanging, and no lines from the old video
   appear in the new one.
+### Changed
+
+- Podcasts now open on **Top podcasts** from Apple Podcasts
+  instead of a built-in list. Search still finds any podcast.
 
 ## [0.1.17] - 2027-01-02
 

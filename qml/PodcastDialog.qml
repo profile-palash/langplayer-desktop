@@ -57,7 +57,7 @@ Dialog {
                 Layout.fillHeight: dialog.wide
                 spacing: 10
                 Label {
-                    text: qsTr("Channels")
+                    text: qsTr("Top podcasts")
                     color: Theme.text
                     font.bold: true
                     font.pixelSize: 17
@@ -67,7 +67,7 @@ Dialog {
                     wrapMode: Text.Wrap
                     color: Theme.muted
                     font.pixelSize: 13
-                    text: qsTr("Pick a podcast. Or use your own feed from the add-on settings.")
+                    text: qsTr("Top podcasts from Apple. Search for any podcast, or use your own feed.")
                 }
                 RowLayout {
                     Layout.fillWidth: true
