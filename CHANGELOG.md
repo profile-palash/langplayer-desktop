@@ -5,6 +5,22 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Every kind of add-on can now have more than one provider installed,
+  with a **Preferred add-on** choice in Settings → Installed plugins.
+  Automatic keeps the usual choice, and if your preferred add-on is
+  removed or switched off, LangPlayer plainly uses the next one.
+- A second way to make subtitles: the TinyASR speech add-on downloads
+  a small language pack only for the language you pick (94 languages),
+  makes subtitles chunk by chunk while the video plays, and uses
+  memory only while it is working.
+
+### Changed
+
+- Add-ons copied in by hand no longer run; add-ons installed through
+  LangPlayer keep working as before.
+
 ## [0.1.16] - 2027-01-01
 
 ### Fixed

@@ -329,6 +329,7 @@ private:
     QList<int> m_qualityHeights;
     int m_qualityHeight = 0; // 0 = Auto
     std::optional<Plugins::Plugin> m_plugin;
+    QStringList m_pluginCandidates; // source providers for this host, preferred first (#230)
     int m_pluginGeneration = 0;
     // Separate audio stream from a source plugin (e.g. YouTube): ASR must
     // decode this, not the page link in m_location.

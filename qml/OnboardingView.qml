@@ -137,7 +137,7 @@ Rectangle {
             ChoiceCard {
                 title: qsTr("Pro")
                 line1: qsTr("Everything in Free, plus every add-on.")
-                line2: qsTr("$3 a month or $24 a year. Cancel any time.")
+                line2: qsTr("%1 a month or %2 a year. Cancel any time.").arg(Pro.monthlyPriceText).arg(Pro.yearlyPriceText)
                 buttonText: qsTr("Choose Pro")
                 onChosen: { Pro.chooseAccount("pro"); root.step = "signin" }
             }
@@ -193,12 +193,12 @@ Rectangle {
                 text: qsTr("Pro is already used on %1 computers. Remove one old computer to start Pro here, or use Free for now.").arg(Pro.devicesMax)
             }
             BigButton {
-                text: qsTr("Pro — $3 a month")
+                text: qsTr("Pro — %1 a month").arg(Pro.monthlyPriceText)
                 enabled: !Pro.busy && !Pro.deviceLimitReached
                 onClicked: Pro.checkout("monthly")
             }
             BigButton {
-                text: qsTr("Pro — $24 a year")
+                text: qsTr("Pro — %1 a year").arg(Pro.yearlyPriceText)
                 enabled: !Pro.busy && !Pro.deviceLimitReached
                 onClicked: Pro.checkout("yearly")
             }

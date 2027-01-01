@@ -332,3 +332,30 @@ on dropped connections, which helps with flaky home servers.
 
 **Why OpenGL and not Vulkan, Metal or Direct3D?** mpv's render API supports OpenGL and software
 rendering. OpenGL works on all three platforms today, and Qt Quick can use it everywhere.
+
+## Pluggable core: capability/provider discovery
+
+Every add-on type is a provider of a capability (`translate`,
+`source:<host>`, `word-game:<kind>`, `dictionary:<from>><to>`, …).
+`Plugins::providersFor(capability)` returns enabled, Pro-active,
+policy-passing providers in preferred → manifest `priority` → install
+order; the Preferred add-on picker in Settings persists only plugin ids,
+and Automatic preserves the previous choice. Per-plugin state (voice
+catalogues, subtitle quota/test, podcast feeds, game rounds, backup
+sections) is keyed by plugin id, so two providers of one type never
+share or overwrite each other's state. Manifest `capabilities`,
+`category`, `modes`, `modelCatalogue`, `replaces`/`variantAliases`, and
+`retiredSettings` replace type allowlists and id/name special cases;
+unknown types group as Other, never as video sources.
+
+Speech is a contract, not an engine: chunk-mode add-ons (Whisper, legacy
+models dual-read) and session-mode add-ons (TinyASR: one process per
+generation, cues chunk by chunk, exit afterwards) share the picker,
+catalogue, and language-pack surfaces. Install policy: signed Pro
+installs run; manually copied unsigned folders do not run in production
+builds, and development env overrides (plugin dir, registry, python,
+speech binaries) are gated out of production. Pro prices come from the
+server account answer with a plain fallback; update metadata tries the
+website mirror then the same signed files from the website repository,
+with signature verification on both. Languages are data-driven from
+QLocale beyond the original list, with full-locale matching.

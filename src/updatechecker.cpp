@@ -15,11 +15,21 @@
 
 namespace {
 // The website mirror of the latest release; same file the download page uses.
-const QUrl kLatestReleaseUrl(QStringLiteral("https://langplayer.palashh.com.bd/assets/data/latest-release.json"));
-// Detached Ed25519 signature over the exact JSON bytes (#189), used
-// once a public key is built in; see docs/update-signing.md.
-const QUrl
-    kLatestReleaseSigUrl(QStringLiteral("https://langplayer.palashh.com.bd/assets/data/latest-release.json.sig"));
+struct Source {
+    QUrl metadata;
+    QUrl signature;
+};
+// Website mirror first, then the same signed files from the website
+// repository (#236). Both must pass the same signature check; there
+// is no unsigned fallback.
+const Source kSources[] = {
+    {QUrl(QStringLiteral("https://langplayer.palashh.com.bd/assets/data/latest-release.json")),
+     QUrl(QStringLiteral("https://langplayer.palashh.com.bd/assets/data/latest-release.json.sig"))},
+    {QUrl(QStringLiteral(
+         "https://raw.githubusercontent.com/profile-palash/LangPlayer/main/assets/data/latest-release.json")),
+     QUrl(QStringLiteral(
+         "https://raw.githubusercontent.com/profile-palash/LangPlayer/main/assets/data/latest-release.json.sig"))},
+};
 // The metadata is a few hundred bytes; never buffer an unbounded reply.
 constexpr qint64 kMaxMetadataBytes = 64 * 1024;
 } // namespace
@@ -67,67 +77,69 @@ void UpdateChecker::check()
         return;
     m_checking = true;
     setStatus(tr("Checking for updates…"));
+    checkSource(0);
+}
 
-    QNetworkRequest request(kLatestReleaseUrl);
+void UpdateChecker::checkSource(int index)
+{
+    const auto fail = [this, index] {
+        if (index + 1 < int(sizeof(kSources) / sizeof(kSources[0]))) {
+            checkSource(index + 1);
+            return;
+        }
+        m_checking = false;
+        m_updateAvailable = false;
+        m_latestVersion.clear();
+        setStatus(tr("Could not check for updates. Please try again later."));
+    };
+    QNetworkRequest request(kSources[index].metadata);
     request.setTransferTimeout(15000);
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       QStringLiteral("LangPlayer/%1").arg(QCoreApplication::applicationVersion()));
     QNetworkReply *reply = Network::shared()->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, index, fail] {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
-            m_checking = false;
-            setStatus(tr("Could not check for updates. Please check your internet connection."));
+            fail();
             return;
         }
         const QByteArray metadata = reply->read(kMaxMetadataBytes + 1);
         if (metadata.size() > kMaxMetadataBytes) {
-            m_checking = false;
-            setStatus(tr("Could not check for updates. Please try again later."));
+            fail();
             return;
         }
         if (!UpdateSignature::required()) {
-            // No signing key built in yet (#189): HTTPS only, as
-            // before. Verification activates with the public key.
-            finishCheck(metadata);
+            if (!finishCheck(metadata))
+                fail();
             return;
         }
-        // A public key is built in: trust nothing until the detached
-        // signature over these exact bytes verifies.
-        QNetworkRequest sigRequest(kLatestReleaseSigUrl);
+        QNetworkRequest sigRequest(kSources[index].signature);
         sigRequest.setTransferTimeout(15000);
         sigRequest.setHeader(QNetworkRequest::UserAgentHeader,
                              QStringLiteral("LangPlayer/%1").arg(QCoreApplication::applicationVersion()));
         QNetworkReply *sigReply = Network::shared()->get(sigRequest);
-        connect(sigReply, &QNetworkReply::finished, this, [this, sigReply, metadata] {
+        connect(sigReply, &QNetworkReply::finished, this, [this, sigReply, metadata, fail] {
             sigReply->deleteLater();
-            m_checking = false;
             const QByteArray signature =
                 sigReply->error() == QNetworkReply::NoError ? sigReply->read(4096) : QByteArray();
-            if (!UpdateSignature::verifyMetadata(metadata, signature)) {
-                m_updateAvailable = false;
-                m_latestVersion.clear();
-                setStatus(tr("Could not check for updates. Please try again later."));
-                return;
-            }
-            finishCheck(metadata);
+            if (!UpdateSignature::verifyMetadata(metadata, signature) || !finishCheck(metadata))
+                fail();
         });
     });
 }
 
-void UpdateChecker::finishCheck(const QByteArray &metadata)
+bool UpdateChecker::finishCheck(const QByteArray &metadata)
 {
-    m_checking = false;
     const QJsonObject root = QJsonDocument::fromJson(metadata).object();
     const QString tag = root.value(QStringLiteral("tag")).toString();
-    if (tag.isEmpty()) {
-        setStatus(tr("Could not check for updates. Please try again later."));
-        return;
-    }
+    if (tag.isEmpty())
+        return false;
+    m_checking = false;
     m_latestVersion = tag.startsWith(u'v') ? tag.mid(1) : tag;
     m_updateAvailable = isNewer(tag, QCoreApplication::applicationVersion());
     if (m_updateAvailable)
         setStatus(tr("LangPlayer %1 is available.").arg(m_latestVersion));
     else
         setStatus(tr("You are using the latest version."));
+    return true;
 }

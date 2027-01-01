@@ -60,7 +60,7 @@ Dialog {
     function pick(row) {
         if (!dialog.client || dialog.client.downloading)
             return
-        dialog.client.download(row.id, row.name)
+        dialog.client.download(row.id, row.name, row.providerId || "")
     }
 
     contentItem: ColumnLayout {

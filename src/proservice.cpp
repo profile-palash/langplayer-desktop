@@ -2,6 +2,7 @@
 
 #include "googleauth.h"
 #include "network.h"
+#include "oauthloopback.h"
 #include "secretstore.h"
 #include "updatesignature.h"
 
@@ -21,7 +22,6 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QSysInfo>
-#include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
 #include <QUrl>
@@ -468,6 +468,8 @@ void ProService::loadStored()
     // renew/cancel until the server can be asked again.
     if (!m_email.isEmpty() && !m_sessionToken.isEmpty())
         m_accountPlan = settings.value(QStringLiteral("pro/accountPlan")).toString();
+    m_monthlyPriceText = settings.value(QStringLiteral("pro/monthlyPriceText"), m_monthlyPriceText).toString();
+    m_yearlyPriceText = settings.value(QStringLiteral("pro/yearlyPriceText"), m_yearlyPriceText).toString();
     if (m_accountPlan != QStringLiteral("free") && m_accountPlan != QStringLiteral("pro"))
         m_accountPlan.clear();
     const QVariantMap storedSub = settings.value(QStringLiteral("pro/subscription")).toMap();
@@ -759,6 +761,13 @@ void ProService::storeAccount(const QJsonObject &json)
                                        session);
     }
     applyDevices(json);
+    // Pro prices come from the server answer when it sends them
+    // (#236); the plain fallback stays until then, and the last
+    // server prices persist for offline starts.
+    m_monthlyPriceText = priceTextFrom(json, QStringLiteral("monthly"), m_monthlyPriceText);
+    m_yearlyPriceText = priceTextFrom(json, QStringLiteral("yearly"), m_yearlyPriceText);
+    QSettings().setValue(QStringLiteral("pro/monthlyPriceText"), m_monthlyPriceText);
+    QSettings().setValue(QStringLiteral("pro/yearlyPriceText"), m_yearlyPriceText);
     if (json.value(QStringLiteral("subscription")).isObject())
         applySubscription(json.value(QStringLiteral("subscription")).toObject());
     QString token = json.value(QStringLiteral("entitlement_token")).toString();
@@ -1282,26 +1291,17 @@ void ProService::fail(const QString &text)
 {
     setBusy(false);
     setStatus(text);
-    if (m_googleServer) {
-        // Keep the local callback page alive briefly: if the user
-        // reloads the browser tab they see this message instead of
-        // "127.0.0.1 refused to connect".
-        m_googleDonePage = text;
-        m_googleCodeReceived = true;
-        QTcpServer *server = m_googleServer;
-        QTimer::singleShot(120000, server, [this, server] {
-            if (m_googleServer == server)
-                m_googleServer = nullptr;
-            server->close();
-            server->deleteLater();
-        });
+    if (m_googleServer && m_googleServer->listening()) {
+        m_googleServer->markAnswered();
+        m_googleServer->setDonePage(text);
+        m_googleServer->closeAfter(120000);
     }
     emit changed();
 }
 
 void ProService::cancelSignIn()
 {
-    if (m_googleServer && !m_googleCodeReceived)
+    if (m_googleServer && m_googleServer->listening() && !m_googleServer->answered())
         fail(tr("Sign-in cancelled."));
 }
 
@@ -1313,19 +1313,30 @@ void ProService::signInWithGoogle()
     setStatus(tr("Opening Google sign-in in your browser…"));
     m_verifier = randomToken(32);
     m_state = randomToken(16);
-    m_googleDonePage.clear();
-    m_googleCodeReceived = false;
-    if (m_googleServer) {
-        m_googleServer->close();
-        m_googleServer->deleteLater();
-    }
-    m_googleServer = new QTcpServer(this);
-    if (!m_googleServer->listen(QHostAddress::LocalHost, 0)) {
+    if (!m_googleServer)
+        m_googleServer = new OAuthLoopback(this);
+    const bool started = m_googleServer->start([this](const QUrlQuery &query) -> QString {
+        if (query.queryItemValue(QStringLiteral("state")) != m_state)
+            return QStringLiteral("This sign-in link is old. Return to LangPlayer and try again.");
+        if (!query.queryItemValue(QStringLiteral("error")).isEmpty()) {
+            fail(tr("Google sign-in was cancelled."));
+            return QStringLiteral("Sign-in was cancelled. You can close this window.");
+        }
+        const QString code = query.queryItemValue(QStringLiteral("code"));
+        if (code.isEmpty())
+            return {};
+        m_googleServer->markAnswered();
+        m_googleServer->setDonePage(tr("LangPlayer is finishing sign-in. Return to the app."));
+        setStatus(tr("Google confirmed. Finishing sign-in…"));
+        emit changed();
+        exchangeGoogleCode(code);
+        return tr("LangPlayer is finishing sign-in. Return to the app.");
+    });
+    if (!started) {
         fail(tr("Could not open a local port for Google sign-in."));
         return;
     }
-    connect(m_googleServer, &QTcpServer::newConnection, this, &ProService::onGoogleRedirect);
-    m_redirect = QStringLiteral("http://127.0.0.1:%1").arg(m_googleServer->serverPort());
+    m_redirect = m_googleServer->redirectUri();
 
     QUrl url(QStringLiteral("https://accounts.google.com/o/oauth2/v2/auth"));
     QUrlQuery query;
@@ -1343,72 +1354,6 @@ void ProService::signInWithGoogle()
     url.setQuery(query);
     if (!QDesktopServices::openUrl(url))
         fail(tr("Could not open a browser for Google sign-in."));
-}
-
-void ProService::onGoogleRedirect()
-{
-    while (m_googleServer && m_googleServer->hasPendingConnections()) {
-        QTcpSocket *socket = m_googleServer->nextPendingConnection();
-        if (!socket)
-            continue;
-        auto *buffer = new QByteArray;
-        connect(socket, &QTcpSocket::disconnected, socket, [socket, buffer] {
-            delete buffer;
-            socket->deleteLater();
-        });
-        connect(socket, &QTcpSocket::readyRead, this, [this, socket, buffer] {
-            *buffer += socket->readAll();
-            if (!buffer->contains("\r\n\r\n") && buffer->size() < 16384)
-                return; // wait for the full request head
-            const QByteArray raw = *buffer;
-            buffer->clear();
-            const int lineEnd = raw.indexOf("\r\n");
-            const QList<QByteArray> parts = (lineEnd > 0 ? raw.left(lineEnd) : raw).split(' ');
-            QUrl url(QStringLiteral("http://127.0.0.1"));
-            if (parts.size() >= 2)
-                url = QUrl(QStringLiteral("http://127.0.0.1") + QString::fromLatin1(parts.at(1)));
-            const QUrlQuery query(url);
-            const auto reply = [socket](const QString &body) {
-                const QByteArray html = ("<meta charset=utf-8><p>" + body + "</p>").toUtf8();
-                socket->write(QByteArrayLiteral("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
-                                                "Connection: close\r\nContent-Length: ") +
-                              QByteArray::number(html.size()) + QByteArrayLiteral("\r\n\r\n") + html);
-                socket->disconnectFromHost();
-            };
-            // Browsers also ask for /favicon.ico and may reload the
-            // callback tab. Neither is the Google answer: never let a
-            // stray request kill sign-in or close the local page.
-            if (url.path() != QStringLiteral("/") && !url.path().isEmpty()) {
-                reply(QStringLiteral("LangPlayer sign-in is still waiting in the app."));
-                return;
-            }
-            if (m_googleCodeReceived) {
-                reply(m_googleDonePage.isEmpty() ? QStringLiteral("LangPlayer is finishing sign-in. Return to the app.")
-                                                 : m_googleDonePage);
-                return;
-            }
-            if (query.queryItemValue(QStringLiteral("state")) != m_state) {
-                reply(QStringLiteral("This sign-in link is old. Return to LangPlayer and try again."));
-                return;
-            }
-            if (!query.queryItemValue(QStringLiteral("error")).isEmpty()) {
-                reply(QStringLiteral("Sign-in was cancelled. You can close this window."));
-                fail(tr("Google sign-in was cancelled."));
-                return;
-            }
-            const QString code = query.queryItemValue(QStringLiteral("code"));
-            if (code.isEmpty()) {
-                reply(QStringLiteral("LangPlayer sign-in is still waiting in the app."));
-                return;
-            }
-            m_googleCodeReceived = true;
-            m_googleDonePage = tr("LangPlayer is finishing sign-in. Return to the app.");
-            reply(m_googleDonePage);
-            setStatus(tr("Google confirmed. Finishing sign-in…"));
-            emit changed();
-            exchangeGoogleCode(code);
-        });
-    }
 }
 
 void ProService::exchangeGoogleCode(const QString &code)
@@ -1442,15 +1387,10 @@ void ProService::exchangeGoogleCode(const QString &code)
                     return;
                 }
                 handleAccountReply(status, json, error, {});
-                m_googleDonePage = signedIn() ? tr("LangPlayer is signed in. You can close this window.") : m_status;
                 if (m_googleServer) {
-                    QTcpServer *server = m_googleServer;
-                    QTimer::singleShot(120000, server, [this, server] {
-                        if (m_googleServer == server)
-                            m_googleServer = nullptr;
-                        server->close();
-                        server->deleteLater();
-                    });
+                    m_googleServer->setDonePage(signedIn() ? tr("LangPlayer is signed in. You can close this window.")
+                                                           : m_status);
+                    m_googleServer->closeAfter(120000);
                 }
             });
 }
@@ -1669,4 +1609,49 @@ void ProService::setDeviceLimitForTesting(const QVariantList &devices)
     m_entitlementPaused = true;
     m_wasActive = false;
     emit changed();
+}
+
+QString ProService::priceTextFrom(const QJsonObject &account, const QString &plan, const QString &fallback)
+{
+    const auto clean = [](QString text) {
+        text = text.trimmed().left(24);
+        static const QRegularExpression plain(QStringLiteral("^[A-Z$€£¥]{0,3} ?[0-9]+([.,][0-9]{1,2})? ?[A-Z]{0,3}$"));
+        return plain.match(text).hasMatch() ? text : QString();
+    };
+    const QJsonObject pricing = account.value(QStringLiteral("pricing")).toObject();
+    const QJsonValue entry = pricing.value(plan);
+    if (entry.isString()) {
+        const QString text = clean(entry.toString());
+        if (!text.isEmpty())
+            return text;
+    }
+    if (entry.isObject()) {
+        const QJsonObject row = entry.toObject();
+        QString text = clean(row.value(QStringLiteral("display")).toString());
+        if (text.isEmpty())
+            text = clean(row.value(QStringLiteral("priceText")).toString());
+        if (!text.isEmpty())
+            return text;
+        const double amount = row.value(QStringLiteral("amount")).toDouble(0);
+        const QString currency = row.value(QStringLiteral("currency")).toString().trimmed().toUpper().left(3);
+        if (amount > 0 && amount < 100000) {
+            const QString number = qFuzzyCompare(amount, qRound(amount)) ? QString::number(qRound(amount))
+                                                                         : QString::number(amount, 'f', 2);
+            text = clean(
+                (currency == QStringLiteral("USD") || currency.isEmpty() ? QStringLiteral("$") : currency + u' ') +
+                number);
+            if (!text.isEmpty())
+                return text;
+        }
+    }
+    for (const QJsonValue &value : account.value(QStringLiteral("plans")).toArray()) {
+        const QJsonObject row = value.toObject();
+        if (row.value(QStringLiteral("id")).toString() != plan &&
+            row.value(QStringLiteral("interval")).toString() != plan)
+            continue;
+        const QString text = clean(row.value(QStringLiteral("display")).toString());
+        if (!text.isEmpty())
+            return text;
+    }
+    return fallback;
 }

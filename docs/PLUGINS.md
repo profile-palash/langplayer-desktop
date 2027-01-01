@@ -22,6 +22,64 @@ updated on its own schedule without a LangPlayer release.
 
 This guide is for plugin authors. It describes contract **apiVersion 1**.
 
+## Every type is pluggable: providers, capabilities, preference
+
+Every add-on type works with one **or many** installed providers — speech,
+voice, translate, word help (`context`), AI tutor, online dictionary,
+subtitle search, video source (per host), podcast, backup, Practice games
+(per game kind), and themes. Core never special-cases a plugin id or name:
+labels come from your manifest `name`, and selection is generic.
+
+- **Preferred add-on picker.** Settings → Installed plugins lists a
+  Preferred add-on choice for every capability with an installed provider
+  (for example `translate`, `source:example.com`, `word-game:match`).
+  Automatic keeps today's choice: manifest `priority` (lower first), then
+  install order. A stored preference is only a plugin id; if that add-on
+  is removed or switched off, the next provider is used and the choice is
+  kept. Feature UI stays installed-only: no provider, no surface.
+- **Fallback.** When the chosen provider fails, core tries the next
+  enabled provider for the same job before showing a plain error. That
+  means a request (a line to translate, a word to explain) may be sent to
+  a second provider you installed if the first one fails; providers must
+  still never log or store request text or keys.
+- **Capabilities, not type allowlists.** Declare what you can do:
+  `"capabilities": ["setup", "downloadableVoices"]` (or an object of
+  booleans). Known capabilities include `setup`, `downloadableVoices`,
+  `downloadableModels`, `quota`, `testConnection`, `authProvider`,
+  `batchTranslate`, `hideUndirectTranslated`, `pluginSubtitleDownload`,
+  and `directPlaylist`. A manifest that declares capabilities is taken at
+  its word; old manifests without them get type defaults for one release.
+  Setup after install runs only for add-ons declaring `setup`.
+- **Category.** `"category": "video|subtitle|translation|dictionary|ai|
+  games|themes|backup|other"` (or your own word) decides the Add-ons
+  filter/group. Unknown types land in Other or their own group, never
+  under Video sources. `dictionary-pack` is the registry spelling of the
+  dictionary-pack kind; online dictionary add-ons use type `dictionary`.
+- **Modes.** Tutor/context-style add-ons declare
+  `"modes": [{"id": "chat", "label": "Chat"}]`; core renders those labels
+  and sends the chosen `id`. Old tutor add-ons default to
+  chat/grammar/correction.
+- **Replaces / aliases / retired settings.** A successor add-on may declare
+  `"replaces": ["old-id"]`; a theme may declare `variantAliases` mapping an
+  old variant to `{pluginId, variant}` so a stored choice moves across.
+  `"retiredSettings": ["apiKey"]` deletes that stored setting/secret on
+  refresh — use it when an update stops asking for a key.
+- **Model catalogue.** Any add-on may declare
+  `"modelCatalogue": [{"id","label","file","url","sha256","sizeBytes",
+  "languages","maxVersion"}]`. URLs must be HTTPS with a SHA-256; core's
+  generic installer streams, verifies, and stores files under
+  `plugin-data/<id>/models/`, with Download/Remove in Installed plugins.
+- **Install policy.** Add-ons installed through LangPlayer (signed Pro
+  download) carry a signed marker and run. A folder copied in by hand is
+  unsigned and **does not run in production builds**; it is listed with a
+  plain explanation and can be removed. Development builds may run
+  unsigned add-ons for testing; the override is ignored in production.
+- **Languages.** Declare `"languages": ["en", "pt-BR"]` with full locales
+  where they matter. Core routes translate/dictionary by language pair,
+  voice by exact locale first, and sends `nativeLang` to dictionary
+  add-ons. An empty list means "claims all languages" and loses to a
+  provider that names the language.
+
 ## How it works
 
 1. The user opens a link. If an enabled plugin claims the link's host,
@@ -593,15 +651,15 @@ and exit — an idle add-on must use no memory), and no phoning home beyond
 the translation request itself. The official online add-on lives in its own
 repository: `langplayer-plugin-translate`.
 
-## Context AI add-ons
+## Word help (context) add-ons
 
 Separate from translation: a context add-on explains a clicked word in its
 subtitle lines, using an outside AI service of its own choosing. Manifest
 `"type": "context"`, `"hosts": []`, permissions `["network"]`. Word help
 is add-on only — there is no built-in Context provider and no AI settings
 in LangPlayer itself. Declare your service/key/model/prompt fields as
-add-on settings (below); LangPlayer shows them under your Add-ons row and
-in Settings → Word help, stores them on the user's computer, and passes
+add-on settings (below); LangPlayer shows them under All settings →
+Installed plugins, stores them on the user's computer, and passes
 them as request `settings`. Word help UI shows only while a context
 add-on is installed and enabled. Request:
 `{"action":"explain","word":...,"lines":[...],"studyLang":...,"nativeLang":...,"settings":{...}}`
@@ -614,7 +672,7 @@ translation is a separate translate add-on
 ## Add-on settings
 
 Any add-on may declare settings in its manifest. LangPlayer renders them
-under the add-on's row in Settings → Add-ons, stores values per add-on on
+under All settings → Installed plugins, stores values per add-on on
 the user's computer (kept across update/remove/reinstall), and passes
 them on every request as `"settings": {key: value, ...}` with your
 defaults applied. Core does not know what the fields mean, so choices and
@@ -633,11 +691,18 @@ defaults can change in an add-on update with no LangPlayer release:
 ]
 ```
 
-Field types: `text`, `password` (masked; never included in backups),
-`textarea`, `choice` (with `options`), and `switch` (true/false).
-`label`, `help` and `placeholder` are plain words for regular users.
-Keys start with a letter and use letters, digits, `-` or `_`; at most 20
-fields. Invalid fields are dropped. Settings show only while the
+Field types (schema v2): `text`, `password`, `textarea`, `choice` (with
+`options`), `switch`, `number`, `slider`, `file`, `folder`, and `url`.
+Validation: `required`, `min`/`max`/`step`, `pattern`, `maxLength`;
+an invalid value is refused and the old value stays. A choice field may
+declare `"optionsAction": true`: core asks
+`{"action":"options","key":"..."}` and renders the returned
+`options: [{value,label}]`. `"visibleWhen": {"key": "...", "equals": "..."}`
+shows a field only while another field has that value. Password values
+never enter the QML model — only whether one is saved — and submitting an
+empty password keeps the saved secret. `label`, `help` and `placeholder`
+are plain words for regular users. Keys start with a letter and use
+letters, digits, `-` or `_`; at most 20 fields. Invalid fields are dropped. Settings show only while the
 add-on is installed and enabled. The schema describes settings fields
 only — never core screens or player controls, which stay fixed QML in
 main. Add-on feature UI in main (Translate switch, Word help, Make
@@ -656,11 +721,15 @@ by default, Export/Import to a file) and Google backup (hidden Drive
 app folder). Community cloud backup add-ons use the same open entry:
 registry kind `plugin`, type `backup`, listed under **Backup**.
 
-Manifest: `"type": "backup"`, `"hosts": []`. Optional `"auth":
-"google"` (core hands a short-lived Google access token per request;
-the client secret stays compiled in core and the add-on must never
-log or store the token) and `"fileExport": true` (the add-on can
-export/import a chosen file, like Local backup).
+Manifest: `"type": "backup"`, `"hosts": []`. Optional `"auth": "<name>"`
+declares an auth provider capability. Core mints a short-lived token only
+for providers core itself signs in to (`"google"`; the client secret
+stays compiled in core and the add-on must never log or store the token).
+Any other auth name keeps its own credentials in its declared settings;
+core names it as request `authProvider` and never retries it with a
+Google token. `"fileExport": true` means the add-on can export/import a
+chosen file, like Local backup. Each backup provider is listed and
+scheduled separately; the preferred backup is the scheduled one.
 
 Requests (one JSON on stdin, one JSON answer on stdout; generic
 `settings` ride along):
@@ -1001,32 +1070,45 @@ same licence. FreeDict licences vary per dictionary — check the specific
 dictionary before shipping a pack from it and record its licence and
 attribution in the manifest.
 
-## Speech add-on (Whisper plugin)
+## Speech add-ons (make subtitles)
 
-Local subtitle generation runs in a separate speech plugin, not in the app
-binary. Its manifest has `"type": "speech"`, `"hosts": []`, and an
-`executable` entry. LangPlayer runs it per audio chunk:
+Local subtitle generation runs in a separate speech add-on, not in the app
+binary. Manifest: `"type": "speech"`, `"hosts": []`, an `entry`, plus
+`"speechEngine": "<word>"` and `"sessionMode": "chunk"|"session"`. The
+manifest entry is the contract; core has no fixed list of engines. With
+two speech add-ons installed the user picks in Settings → Make subtitles
+or in the Generate subtitles dialog; the choice persists.
 
-    langplayer-whisper-plugin --model <model.bin> --language <code|auto> \
-      --offset <seconds> --pcm <float32le 16 kHz mono file>
+- **Chunk mode** (Whisper): core runs the entry per audio chunk:
+  `--model <model file> --language <code|auto> --offset <seconds>
+  --pcm <float32le 16 kHz mono file>`, printing
+  `{"cues":[{"start":s,"end":s,"text":"..."}]}` (times include the
+  offset). Models come from the add-on's declared `modelCatalogue`;
+  legacy Whisper manifests without one keep the built-in catalogue, and
+  models already in the old `models/whisper/` folder are dual-read —
+  never force a re-download.
+- **Session mode** (TinyASR): one process per generation. Core sends JSON
+  lines on stdin (`{"action":"start","language":...,"dataDir":...}`,
+  then one `{"action":"chunk","pcm":"<file>","offset":s}` per chunk as
+  audio is extracted) and the add-on answers one JSON line per chunk with
+  its cues, so subtitles appear chunk by chunk while the video plays.
+  `{"action":"done"}` or EOF ends the process: the model is in RAM only
+  while subtitles are being made, and nothing stays running afterwards.
+  Language packs are managed with `--action status|download|remove
+  --lang <code> --data-dir <plugin-data/<id>>`; status answers
+  `{"ok":true,"count":94,"languages":[{"code","name","sizeBytes",
+  "downloaded","alsoIncludes":[...]}]}`. Packs newer than the add-on
+  build understands stay hidden. Downloads are HTTPS + SHA-256 verified
+  by the add-on, stored on disk, and removable; nothing is bundled.
 
-It prints `{"cues":[{"start":s,"end":s,"text":"..."}]}` (times include the
-offset) on stdout and exits non-zero with a message on stderr on failure.
-Models are chosen and downloaded by the user in the app (tiny/base/small/
-medium) and are never bundled with the plugin or the app. Make
-subtitles UI shows only while the speech add-on is installed and
-enabled. In Settings → Add-ons the speech add-on is listed under the
-one user-facing **Subtitle** filter and heading ("Make subtitles from
-speech"), together with subtitle-search add-ons; the internal `speech`
-type and its protocol below are unchanged. The official
-plugin lives in its own repository: `langplayer-plugin-whisper`.
-
+Make subtitles UI shows only while a speech add-on is installed and
+enabled, listed under the Subtitle filter in Add-ons.
 
 ## Online dictionary add-ons (#142)
 
 `"type": "dictionary"`, `"hosts": []`, optional `"languages"`. One
-provider per add-on, never combined. Core sends
-`{"action":"lookup","word":"...","lang":"en","settings":{...}}` and the
+provider per add-on, never combined. Core routes by language pair (study language → the user's language) and sends
+`{"action":"lookup","word":"...","lang":"en","nativeLang":"bn","settings":{...}}`; the
 add-on answers `{"ok":true,"phonetic":"...","source":"...",
 "entries":[{"pos":"noun","definitions":["..."],"examples":["..."]}]}`.
 Core caps entries/definitions/examples and renders the same word popup;
@@ -1053,7 +1135,7 @@ the core-made archive. Template repositories:
 
 `"type": "ai-tutor"`, `"hosts": []`. Provider, key, model, and prompt
 are declared settings owned by the add-on. Core sends
-`{"action":"tutor","mode":"chat|grammar|correction","text":"...",
+`{"action":"tutor","mode":"<declared mode id>","text":"...",
 "history":[...],"studyLang":"...","nativeLang":"...","settings":{...}}`
 (history capped) and the add-on answers
 `{"ok":true,"text":"...","choices":[]}`. Core shows the plain text in
@@ -1069,7 +1151,10 @@ built-in list of common feeds: core first sends `{"action":"feeds"}`
 and the add-on answers `{"ok":true,"feeds":[{"id":"send7",
 "name":"...","description":"...","language":"en",
 "category":"Learn English"}]}` (capped at 24, no addresses); the
-dialog shows them as one-tap choices plus **My own feed**. Core
+dialog shows them as one-tap choices plus **My own feed**. With several
+podcast add-ons installed, feeds from all of them are merged and each
+feed id is namespaced `pluginId:feedId` (the add-on still receives its
+bare `feedId`); the provider name shows beside the feed. Core
 then sends `{"action":"search","feedId":"send7","query":"...",
 "language":"en","settings":{...}}` (`feedId":"custom"` means the
 user's own feed from settings; add-ons without `feeds` keep working

@@ -12,7 +12,7 @@
 
 class QJSEngine;
 class QQmlEngine;
-class QTcpServer;
+class OAuthLoopback;
 class QTimer;
 
 // LangPlayer Pro (monetization, desktop client).
@@ -113,6 +113,8 @@ class ProService : public QObject
     // pricing or invited to buy Pro again.
     Q_PROPERTY(bool subscriptionActive READ subscriptionActive NOTIFY changed)
     Q_PROPERTY(QString subscriptionPlan READ subscriptionPlan NOTIFY changed)
+    Q_PROPERTY(QString monthlyPriceText READ monthlyPriceText NOTIFY changed)
+    Q_PROPERTY(QString yearlyPriceText READ yearlyPriceText NOTIFY changed)
     Q_PROPERTY(QString subscriptionStatus READ subscriptionStatus NOTIFY changed)
     Q_PROPERTY(QString subscriptionNote READ subscriptionNote NOTIFY changed)
     Q_PROPERTY(QString subscriptionPeriodEndText READ subscriptionPeriodEndText NOTIFY changed)
@@ -192,6 +194,11 @@ public:
     bool hasSubscription() const { return m_hasSubscription; }
     bool subscriptionActive() const;
     QString subscriptionPlan() const { return m_subscriptionPlan; }
+    QString monthlyPriceText() const { return m_monthlyPriceText; }
+    QString yearlyPriceText() const { return m_yearlyPriceText; }
+    // Server pricing parse (#236), testable: plain fallback when the
+    // server sends nothing usable.
+    static QString priceTextFrom(const QJsonObject &account, const QString &plan, const QString &fallback);
     QString subscriptionStatus() const { return m_subscriptionStatus; }
     QString subscriptionNote() const { return m_subscriptionNote; }
     QString subscriptionPeriodEndText() const { return m_subscriptionPeriodEndText; }
@@ -362,7 +369,6 @@ private:
     // choice (a deleted account starts over).
     void clearLocalAccount(const QString &statusText, bool clearChoice);
     void fail(const QString &text);
-    void onGoogleRedirect();
     void exchangeGoogleCode(const QString &code);
     void request(const QString &method, const QString &path, const QJsonObject &body, bool authenticated,
                  std::function<void(int, const QJsonObject &, const QString &)> done,
@@ -396,6 +402,8 @@ private:
     bool m_subscriptionKnown = false;
     bool m_hasSubscription = false;
     QString m_subscriptionPlan;
+    QString m_monthlyPriceText = QStringLiteral("$3");
+    QString m_yearlyPriceText = QStringLiteral("$24");
     QString m_subscriptionStatus;
     QString m_subscriptionNote;
     QString m_subscriptionPeriodEndText;
@@ -416,9 +424,7 @@ private:
     mutable qint64 m_lastSeen = 0;
     bool m_wasActive = false;
 
-    QTcpServer *m_googleServer = nullptr;
-    QString m_googleDonePage;
-    bool m_googleCodeReceived = false;
+    OAuthLoopback *m_googleServer = nullptr;
     QString m_verifier;
     QString m_redirect;
     QString m_state;

@@ -75,6 +75,7 @@ private:
         QStringList results; // parallel to texts, filled as lines arrive
         QString from;
         QString to;
+        QStringList triedAddonIds; // fallback chain (#227)
         QPointer<QObject> context;
         TranslateManyCallback callback;
         TranslateManyCallback progress;

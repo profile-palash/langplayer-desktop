@@ -50,7 +50,7 @@ public:
     // query: movie / show title (or release name). language: ISO 639-1 (e.g. "en").
     Q_INVOKABLE void search(const QString &query, const QString &language);
     // id is the opaque result id the add-on returned; core never parses it.
-    Q_INVOKABLE void download(const QString &id, const QString &name);
+    Q_INVOKABLE void download(const QString &id, const QString &name, const QString &providerId = QString());
     Q_INVOKABLE void clear();
     Q_INVOKABLE void cancel();
 

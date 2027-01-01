@@ -47,7 +47,8 @@ signals:
 
 private:
     void setStatus(const QString &status);
-    void finishCheck(const QByteArray &metadata);
+    void checkSource(int index);
+    bool finishCheck(const QByteArray &metadata);
 
     bool m_checking = false;
     bool m_updateAvailable = false;

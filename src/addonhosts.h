@@ -22,6 +22,9 @@ class AddonHosts : public QObject
     Q_PROPERTY(QString tutorText READ tutorText NOTIFY changed)
     Q_PROPERTY(QString tutorError READ tutorError NOTIFY changed)
     Q_PROPERTY(QString tutorName READ tutorName NOTIFY changed)
+    // Modes the chosen tutor add-on declares ([{id,label}]); old
+    // add-ons get chat/grammar/correction (#227).
+    Q_PROPERTY(QVariantList tutorModes READ tutorModes NOTIFY changed)
     Q_PROPERTY(bool podcastBusy READ podcastBusy NOTIFY changed)
     Q_PROPERTY(QVariantList episodes READ episodes NOTIFY changed)
     Q_PROPERTY(QString podcastError READ podcastError NOTIFY changed)
@@ -39,6 +42,7 @@ public:
     QString tutorText() const { return m_tutorText; }
     QString tutorError() const { return m_tutorError; }
     QString tutorName() const;
+    QVariantList tutorModes() const;
     bool podcastBusy() const { return m_podcastBusy; }
     QVariantList episodes() const { return m_episodes; }
     QString podcastError() const { return m_podcastError; }
@@ -47,7 +51,7 @@ public:
     QString podcastFeedId() const { return m_podcastFeedId; }
     QString podcastFeedName() const;
 
-    // mode: chat | grammar | correction. History is capped by core.
+    // mode: one of tutorModes(). History is capped by core.
     Q_INVOKABLE void askTutor(const QString &mode, const QString &text, const QString &studyLang,
                               const QString &nativeLang);
     // Built-in common podcasts from the add-on (one tap to play),
@@ -66,6 +70,8 @@ signals:
     void changed();
 
 private:
+    void askTutorWith(int providerIndex, const QString &mode, const QString &text, const QString &studyLang,
+                      const QString &nativeLang);
     bool m_tutorBusy = false;
     QString m_tutorText;
     QString m_tutorError;

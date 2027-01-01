@@ -7,6 +7,8 @@
 #include <QJsonObject>
 #include <QUrl>
 
+#include <memory>
+
 AddonHosts::AddonHosts(QObject *parent)
     : QObject(parent)
 {}
@@ -28,6 +30,18 @@ QString AddonHosts::tutorName() const
     return addons.isEmpty() ? QString() : addons.first().name;
 }
 
+QVariantList AddonHosts::tutorModes() const
+{
+    const auto addons = Plugins::instance()->pluginsOfType(QStringLiteral("ai-tutor"));
+    if (!addons.isEmpty() && !addons.first().modes.isEmpty())
+        return addons.first().modes.toVariantList();
+    return QVariantList{
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("chat")}, {QStringLiteral("label"), tr("Chat")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("grammar")}, {QStringLiteral("label"), tr("Grammar")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("correction")},
+                    {QStringLiteral("label"), tr("Correct my sentence")}}};
+}
+
 QString AddonHosts::podcastName() const
 {
     const auto addons = Plugins::instance()->pluginsOfType(QStringLiteral("podcast"));
@@ -46,46 +60,64 @@ void AddonHosts::askTutor(const QString &mode, const QString &text, const QStrin
     const QString trimmed = text.trimmed().left(4000);
     if (trimmed.isEmpty() || m_tutorBusy)
         return;
-    const auto addons = Plugins::instance()->pluginsOfType(QStringLiteral("ai-tutor"));
-    if (addons.isEmpty()) {
+    if (Plugins::instance()->pluginsOfType(QStringLiteral("ai-tutor")).isEmpty()) {
         m_tutorError = tr("Install an AI tutor add-on in Settings → Add-ons first.");
         emit changed();
         return;
     }
-    static const QStringList modes = {QStringLiteral("chat"), QStringLiteral("grammar"), QStringLiteral("correction")};
-    const QString safeMode = modes.contains(mode) ? mode : QStringLiteral("chat");
+    m_tutorBusy = true;
+    m_tutorError.clear();
+    emit changed();
+    askTutorWith(0, mode, trimmed, studyLang, nativeLang);
+}
+
+void AddonHosts::askTutorWith(int providerIndex, const QString &mode, const QString &text, const QString &studyLang,
+                              const QString &nativeLang)
+{
+    // Preferred tutor first; on failure the next enabled tutor is
+    // tried, then a plain error (#227).
+    const auto addons = Plugins::instance()->pluginsOfType(QStringLiteral("ai-tutor"));
+    if (providerIndex >= addons.size()) {
+        m_tutorBusy = false;
+        m_tutorError = tr("The AI tutor add-on could not answer. Check its settings "
+                          "under All settings → Installed plugins.");
+        emit changed();
+        return;
+    }
+    const Plugins::Plugin plugin = addons.at(providerIndex);
+    QStringList modes;
+    for (const QJsonValue &item : plugin.modes)
+        modes << item.toObject().value(QStringLiteral("id")).toString();
+    if (modes.isEmpty())
+        modes = {QStringLiteral("chat"), QStringLiteral("grammar"), QStringLiteral("correction")};
+    const QString safeMode = modes.contains(mode) ? mode : modes.first();
     QJsonArray history;
     for (const QVariant &item : m_history.mid(qMax(0, int(m_history.size()) - 10)))
         history.append(QJsonObject::fromVariantMap(item.toMap()));
     const QJsonObject request{{QStringLiteral("action"), QStringLiteral("tutor")},
                               {QStringLiteral("mode"), safeMode},
-                              {QStringLiteral("text"), trimmed},
+                              {QStringLiteral("text"), text},
                               {QStringLiteral("history"), history},
                               {QStringLiteral("studyLang"), studyLang.left(20)},
                               {QStringLiteral("nativeLang"), nativeLang.left(20)}};
-    m_tutorBusy = true;
-    m_tutorError.clear();
-    emit changed();
-    Plugins::instance()->runTyped(addons.first(), request, Plugins::kTutorTimeoutMs,
-                                  [this, trimmed](const QJsonObject &json, const QString &error) {
-                                      m_tutorBusy = false;
-                                      m_tutorText = validatedTutorText(json);
-                                      if (m_tutorText.isEmpty()) {
-                                          m_tutorError =
-                                              error.isEmpty()
-                                                  ? tr("The AI tutor add-on could not answer. Check its settings "
-                                                       "under All settings → Installed plugins.")
-                                                  : error;
-                                      } else {
-                                          m_history << QVariantMap{{QStringLiteral("role"), QStringLiteral("user")},
-                                                                   {QStringLiteral("text"), trimmed.left(1000)}};
-                                          m_history << QVariantMap{{QStringLiteral("role"), QStringLiteral("tutor")},
-                                                                   {QStringLiteral("text"), m_tutorText.left(1000)}};
-                                          while (m_history.size() > 20)
-                                              m_history.removeFirst();
-                                      }
-                                      emit changed();
-                                  });
+    Plugins::instance()->runTyped(
+        plugin, request, Plugins::kTutorTimeoutMs,
+        [this, providerIndex, mode, text, studyLang, nativeLang](const QJsonObject &json, const QString &error) {
+            const QString answer = error.isEmpty() ? validatedTutorText(json) : QString();
+            if (answer.isEmpty()) {
+                askTutorWith(providerIndex + 1, mode, text, studyLang, nativeLang);
+                return;
+            }
+            m_tutorBusy = false;
+            m_tutorText = answer;
+            m_history << QVariantMap{{QStringLiteral("role"), QStringLiteral("user")},
+                                     {QStringLiteral("text"), text.left(1000)}};
+            m_history << QVariantMap{{QStringLiteral("role"), QStringLiteral("tutor")},
+                                     {QStringLiteral("text"), m_tutorText.left(1000)}};
+            while (m_history.size() > 20)
+                m_history.removeFirst();
+            emit changed();
+        });
 }
 
 QVariantList AddonHosts::validatedEpisodes(const QJsonValue &value)
@@ -157,41 +189,58 @@ QVariantList AddonHosts::validatedPodcastFeeds(const QJsonValue &value)
 
 void AddonHosts::loadPodcastFeeds()
 {
+    // Every podcast source contributes its feeds, namespaced
+    // pluginId:feedId so two sources never collide (#230). The
+    // preferred source's feeds come first.
     const auto addons = Plugins::instance()->pluginsOfType(QStringLiteral("podcast"));
     if (addons.isEmpty() || m_podcastBusy)
         return;
-    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("feeds")}};
     m_podcastBusy = true;
     emit changed();
-    Plugins::instance()->runTyped(
-        addons.first(), request, Plugins::kPodcastTimeoutMs, [this](const QJsonObject &json, const QString &error) {
-            m_podcastBusy = false;
-            QVariantList feeds;
-            if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
-                feeds = validatedPodcastFeeds(json.value(QStringLiteral("feeds")));
-            // Older add-ons have no built-in list: only the user's
-            // own feed from settings, exactly as before.
-            feeds << QVariantMap{{QStringLiteral("id"), QStringLiteral("custom")},
-                                 {QStringLiteral("name"), tr("My own feed")},
-                                 {QStringLiteral("description"), tr("The podcast address in this add-on's settings.")},
-                                 {QStringLiteral("language"), QString()},
-                                 {QStringLiteral("category"), QString()}};
-            m_podcastFeeds = feeds;
-            bool known = false;
-            for (const QVariant &item : feeds)
-                known = known || item.toMap().value(QStringLiteral("id")).toString() == m_podcastFeedId;
-            if (!known)
-                m_podcastFeedId = feeds.first().toMap().value(QStringLiteral("id")).toString();
-            emit changed();
-            searchPodcasts(QString());
-        });
+    auto remaining = std::make_shared<int>(int(addons.size()));
+    auto collected = std::make_shared<QVariantList>();
+    for (const Plugins::Plugin &addon : addons) {
+        const Plugins::Plugin plugin = addon;
+        Plugins::instance()->runTyped(
+            plugin, QJsonObject{{QStringLiteral("action"), QStringLiteral("feeds")}}, Plugins::kPodcastTimeoutMs,
+            [this, plugin, remaining, collected](const QJsonObject &json, const QString &error) {
+                QVariantList feeds;
+                if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
+                    feeds = validatedPodcastFeeds(json.value(QStringLiteral("feeds")));
+                feeds << QVariantMap{
+                    {QStringLiteral("id"), QStringLiteral("custom")},
+                    {QStringLiteral("name"), tr("My own feed")},
+                    {QStringLiteral("description"), tr("The podcast address in this add-on's settings.")},
+                    {QStringLiteral("language"), QString()},
+                    {QStringLiteral("category"), QString()}};
+                for (const QVariant &item : feeds) {
+                    QVariantMap feed = item.toMap();
+                    feed.insert(QStringLiteral("feedId"), feed.value(QStringLiteral("id")));
+                    feed.insert(QStringLiteral("id"), plugin.id + u':' + feed.value(QStringLiteral("id")).toString());
+                    feed.insert(QStringLiteral("pluginId"), plugin.id);
+                    feed.insert(QStringLiteral("pluginName"), plugin.name);
+                    *collected << feed;
+                }
+                if (--(*remaining) > 0)
+                    return;
+                m_podcastBusy = false;
+                m_podcastFeeds = *collected;
+                bool known = false;
+                for (const QVariant &item : m_podcastFeeds)
+                    known = known || item.toMap().value(QStringLiteral("id")).toString() == m_podcastFeedId;
+                if (!known && !m_podcastFeeds.isEmpty())
+                    m_podcastFeedId = m_podcastFeeds.first().toMap().value(QStringLiteral("id")).toString();
+                emit changed();
+                searchPodcasts(QString());
+            });
+    }
 }
 
 void AddonHosts::selectPodcastFeed(const QString &feedId, const QString &query)
 {
     if (m_podcastBusy)
         return;
-    m_podcastFeedId = feedId.trimmed().left(64);
+    m_podcastFeedId = feedId.trimmed().left(200);
     emit changed();
     searchPodcasts(query);
 }
@@ -206,18 +255,30 @@ void AddonHosts::searchPodcasts(const QString &query)
         emit changed();
         return;
     }
-    // "language" lets the add-on pick the timed transcript in the
-    // language being learned when a feed offers several.
-    const QJsonObject request{
-        {QStringLiteral("action"), QStringLiteral("search")},
-        {QStringLiteral("feedId"), m_podcastFeedId.isEmpty() ? QStringLiteral("custom") : m_podcastFeedId},
-        {QStringLiteral("query"), query.trimmed().left(300)},
-        {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}};
+    // The feed id names its provider; a bare legacy id means the
+    // preferred source.
+    QString pluginId;
+    QString feedId = m_podcastFeedId;
+    const qsizetype colon = feedId.indexOf(u':');
+    if (colon > 0) {
+        pluginId = feedId.left(colon);
+        feedId = feedId.mid(colon + 1);
+    }
+    Plugins::Plugin plugin = addons.first();
+    for (const Plugins::Plugin &addon : addons)
+        if (addon.id == pluginId)
+            plugin = addon;
+    if (feedId.isEmpty())
+        feedId = QStringLiteral("custom");
+    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("search")},
+                              {QStringLiteral("feedId"), feedId.left(64)},
+                              {QStringLiteral("query"), query.trimmed().left(300)},
+                              {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}};
     m_podcastBusy = true;
     m_podcastError.clear();
     emit changed();
     Plugins::instance()->runTyped(
-        addons.first(), request, Plugins::kPodcastTimeoutMs, [this](const QJsonObject &json, const QString &error) {
+        plugin, request, Plugins::kPodcastTimeoutMs, [this](const QJsonObject &json, const QString &error) {
             m_podcastBusy = false;
             if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
                 m_episodes.clear();

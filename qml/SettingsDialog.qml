@@ -53,8 +53,11 @@ Dialog {
     // counter/Test connection (#165) are managed there. OpenSubtitles
     // asks for no key, so it has no settings field to show.
     readonly property var installedSettingPlugins: !Pro.active ? [] : Plugins.plugins.filter(pl =>
-        pl.enabled && ((pl.settings || []).length > 0 || pl.type === "voice"
-                       || pl.type === "subtitle-search"))
+        pl.enabled && ((pl.settings || []).length > 0
+                       || (pl.capabilities || []).includes("downloadableVoices")
+                       || (pl.capabilities || []).includes("quota")
+                       || (pl.capabilities || []).includes("testConnection")
+                       || (pl.modelCatalogue || []).length > 0))
     function pageMatches(page) {
         const q = searchText.trim().toLowerCase()
         if (q.length === 0)
@@ -117,7 +120,8 @@ Dialog {
         .filter(page => page.id !== "asr" || Plugins.speechAvailable)
         .filter(page => page.id !== "context" || Plugins.contextAvailable)
         .filter(page => page.id !== "backup" || Plugins.backupAvailable)
-        .filter(page => page.id !== "installed" || installedSettingPlugins.length > 0)
+        .filter(page => page.id !== "installed" || installedSettingPlugins.length > 0
+                || Plugins.providerGroups.length > 0)
     // Translation and Word help pages exist only with their add-on;
     // they show the ready add-on, never a dead provider picker.
     readonly property var translationAddons: Plugins.plugins.filter(pl => pl.type === "translate")
@@ -376,7 +380,7 @@ Dialog {
     Component { id: translationComp; TranslationPage { host: dialog } }
     Component { id: dictionaryComp; DictionaryPage { host: dialog } }
     Component { id: contextComp; ContextPage { host: dialog } }
-    Component { id: asrComp; AsrPage {} }
+    Component { id: asrComp; AsrPage { host: dialog } }
     Component { id: subtitlesComp; SubtitlesPage { host: dialog } }
     Component { id: playbackComp; PlaybackPage { host: dialog } }
     Component { id: backupComp; BackupPage { host: dialog } }
@@ -704,7 +708,8 @@ Dialog {
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
             readonly property var choices: [{ key: "system", label: qsTr("Computer voice") }]
-                .concat(Plugins.voiceAvailable ? [{ key: "voice", label: qsTr("Piper voice") }] : [])
+                .concat(Plugins.plugins.filter(pl => pl.type === "voice" && pl.enabled)
+                        .map(pl => ({ key: pl.id, label: pl.name })))
             model: choices
             textRole: "label"
             valueRole: "key"
@@ -730,17 +735,18 @@ Dialog {
             }
         }
         Hint {
-            text: Settings.speechProvider === "voice" && Plugins.voiceAvailable
-                  ? qsTr("Words are spoken by the Piper voice you downloaded for your study language. Download or remove language voices in Installed plugins.")
-                  : Settings.speechProvider === "voice"
-                  ? qsTr("The Piper voice add-on is not installed or is switched off, so the computer voice speaks for now. Your Piper choice is kept.")
+            readonly property var chosen: Plugins.plugins.find(pl => pl.id === Settings.speechProvider)
+            text: Settings.speechProvider !== "system" && chosen && chosen.enabled
+                  ? qsTr("Words are spoken by %1. Download or remove language voices in Installed plugins.").arg(chosen.name)
+                  : Settings.speechProvider !== "system"
+                  ? qsTr("That voice add-on is not installed or is switched off, so the computer voice speaks for now. Your choice is kept.")
                   : Plugins.voiceAvailable
-                  ? qsTr("Words are spoken by a voice on this computer. Choose Piper voice above to use the downloaded voice instead.")
+                  ? qsTr("Words are spoken by a voice on this computer. Choose a voice add-on above to use its downloaded voice instead.")
                   : qsTr("Words are spoken by a voice on this computer.")
         }
         Hint {
             visible: (!host.session || host.session.lookup.systemVoices.length === 0)
-                     && (Settings.speechProvider !== "voice" || !Plugins.voiceAvailable)
+                     && (Settings.speechProvider === "system" || !Plugins.voiceAvailable)
             text: qsTr("No built-in voices were found on this computer.")
         }
         Repeater {
@@ -757,7 +763,7 @@ Dialog {
 
     component ContextPage: PageColumn {
         required property var host
-        Label { text: qsTr("Context AI add-on"); color: Theme.muted }
+        Label { text: qsTr("Word help add-on"); color: Theme.muted }
         Hint {
             text: host.addonStatus(host.contextAddons, "")
             color: Theme.muted
@@ -787,8 +793,19 @@ Dialog {
         id: addonSettings
         required property var plugin
         spacing: 6
+        property string pendingKey: ""
         visible: plugin !== null && plugin !== undefined && plugin.enabled
                  && (plugin.settings || []).length > 0
+        FileDialog {
+            id: filePicker
+            onAccepted: Plugins.setPluginSetting(addonSettings.plugin.id, addonSettings.pendingKey,
+                                                 selectedFile.toString().replace(/^file:\/\//, ""))
+        }
+        FolderDialog {
+            id: folderPicker
+            onAccepted: Plugins.setPluginSetting(addonSettings.plugin.id, addonSettings.pendingKey,
+                                                 selectedFolder.toString().replace(/^file:\/\//, ""))
+        }
         Repeater {
             model: addonSettings.plugin ? (addonSettings.plugin.settings || []) : []
             delegate: ColumnLayout {
@@ -798,6 +815,14 @@ Dialog {
                 spacing: 4
                 readonly property var value: addonSettings.plugin
                     ? addonSettings.plugin.settingValues[modelData.key] : ""
+                readonly property bool shown: !modelData.visibleWhen
+                    || String(addonSettings.plugin.settingValues[modelData.visibleWhen.key])
+                       === String(modelData.visibleWhen.equals)
+                visible: shown
+                Component.onCompleted: {
+                    if (modelData.optionsAction)
+                        Plugins.refreshSettingOptions(addonSettings.plugin.id, modelData.key)
+                }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
@@ -813,21 +838,77 @@ Dialog {
                 }
                 PlainComboBox {
                     visible: fieldRow.modelData.type === "choice"
+                    Component.onCompleted: currentIndex = indexOfValue(fieldRow.value)
                     Layout.fillWidth: true
                     focusPolicy: Qt.NoFocus
                     model: fieldRow.modelData.options || []
                     textRole: "label"
                     valueRole: "value"
-                    Component.onCompleted: currentIndex = indexOfValue(fieldRow.value)
                     onActivated: index => Plugins.setPluginSetting(addonSettings.plugin.id,
                                                                    fieldRow.modelData.key,
                                                                    currentValue)
                 }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: fieldRow.modelData.type === "number" || fieldRow.modelData.type === "slider"
+                    Slider {
+                        id: numberSlider
+                        Layout.fillWidth: true
+                        visible: fieldRow.modelData.type === "slider"
+                        from: fieldRow.modelData.min !== undefined ? fieldRow.modelData.min : 0
+                        to: fieldRow.modelData.max !== undefined ? fieldRow.modelData.max : 100
+                        stepSize: fieldRow.modelData.step || 1
+                        value: Number(fieldRow.value) || 0
+                        onMoved: Plugins.setPluginSetting(addonSettings.plugin.id,
+                                                          fieldRow.modelData.key, value)
+                    }
+                    SpinBox {
+                        Layout.fillWidth: fieldRow.modelData.type === "number"
+                        from: fieldRow.modelData.min !== undefined ? fieldRow.modelData.min : -1000000
+                        to: fieldRow.modelData.max !== undefined ? fieldRow.modelData.max : 1000000
+                        stepSize: fieldRow.modelData.step || 1
+                        value: Math.round(Number(fieldRow.value) || 0)
+                        editable: true
+                        onValueModified: Plugins.setPluginSetting(addonSettings.plugin.id,
+                                                                  fieldRow.modelData.key, value)
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: fieldRow.modelData.type === "file" || fieldRow.modelData.type === "folder"
+                    TextField {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 38
+                        placeholderText: fieldRow.modelData.placeholder || ""
+                        text: fieldRow.value || ""
+                        onEditingFinished: Plugins.setPluginSetting(addonSettings.plugin.id,
+                                                                    fieldRow.modelData.key, text)
+                    }
+                    Button {
+                        text: qsTr("Choose…")
+                        flat: true
+                        focusPolicy: Qt.NoFocus
+                        onClicked: {
+                            addonSettings.pendingKey = fieldRow.modelData.key
+                            if (fieldRow.modelData.type === "folder")
+                                folderPicker.open()
+                            else
+                                filePicker.open()
+                        }
+                    }
+                }
                 TextField {
                     visible: fieldRow.modelData.type === "text" || fieldRow.modelData.type === "password"
+                             || fieldRow.modelData.type === "url"
                     Layout.fillWidth: true
                     Layout.preferredHeight: 38
-                    placeholderText: fieldRow.modelData.placeholder || ""
+                    placeholderText: fieldRow.modelData.type === "password"
+                                     && addonSettings.plugin.settingSecrets
+                                     && addonSettings.plugin.settingSecrets[fieldRow.modelData.key]
+                                     ? qsTr("Saved — type to replace")
+                                     : (fieldRow.modelData.placeholder || "")
                     echoMode: fieldRow.modelData.type === "password" ? TextInput.Password : TextInput.Normal
                     text: fieldRow.value || ""
                     onEditingFinished: Plugins.setPluginSetting(addonSettings.plugin.id,
@@ -861,25 +942,36 @@ Dialog {
     }
 
     component AsrPage: PageColumn {
-        Label { text: qsTr("Whisper model"); color: Theme.muted }
+        required property var host
+        readonly property var asr: host.session ? host.session.asr : null
+        Label { text: qsTr("Make subtitles with"); color: Theme.muted; visible: asr && asr.engines.length > 0 }
+        PlainComboBox {
+            focusPolicy: Qt.NoFocus
+            Layout.fillWidth: true
+            visible: asr && asr.engines.length > 0
+            model: asr ? asr.engines : []
+            textRole: "name"
+            currentIndex: asr ? Math.max(0, asr.engines.findIndex(e => e.id === asr.currentEngine)) : 0
+            onActivated: index => { if (asr) asr.setCurrentEngine(asr.engines[index].id) }
+        }
+        readonly property var currentSpeech: asr ? asr.engines.find(e => e.id === asr.currentEngine) : null
+        Label {
+            text: currentSpeech ? qsTr("%1 model").arg(currentSpeech.name) : qsTr("Model")
+            color: Theme.muted
+            visible: !!currentSpeech && currentSpeech.sessionMode !== "session"
+        }
         PlainComboBox {
             id: asrBox
             focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
-            readonly property var asrModels: [
-                { id: "tiny", label: qsTr("Tiny") },
-                { id: "base", label: qsTr("Base (default)") },
-                { id: "small", label: qsTr("Small") },
-                { id: "medium", label: qsTr("Medium") }
-            ]
-            model: asrModels
+            visible: !!currentSpeech && currentSpeech.sessionMode !== "session"
+            model: asr ? asr.models : []
             textRole: "label"
-            function sync() { currentIndex = Math.max(0, asrModels.findIndex(m => m.id === Settings.asrModel)) }
-            Component.onCompleted: sync()
-            onActivated: index => Settings.asrModel = asrModels[index].id
+            currentIndex: asr ? Math.max(0, asr.models.findIndex(m => m.id === Settings.asrModel)) : 0
+            onActivated: index => { if (asr) asr.setCurrentModel(asr.models[index].id) }
         }
         Hint {
-            text: qsTr("Speech runs in the separate Whisper add-on, so the app itself stays small. Choose a model size here; models download on demand from the subtitle menu → Generate subtitles (local).")
+            text: qsTr("Speech runs in a separate add-on, so the app itself stays small. Models and language packs download on demand from the subtitle menu → Generate subtitles (local), and only load while subtitles are being made.")
         }
     }
 
@@ -1280,17 +1372,10 @@ Dialog {
             textFormat: Text.StyledText
             color: Theme.text
             linkColor: Theme.cyan
-            text: qsTr("LangPlayer is free to use. Made by Md Palash Hossain.")
+            text: qsTr("Made by Md Palash Hossain.")
             onLinkActivated: target => Qt.openUrlExternally(target)
         }
 
-        SectionTitle { text: qsTr("Support this project") }
-        Hint { text: qsTr("LangPlayer is free. If it helps you learn and you want to support this project, you can buy me a coffee.") }
-        AboutLink {
-            label: qsTr("Buy Me a Coffee")
-            url: "https://buymeacoffee.com/palash.hossain"
-            note: qsTr("buymeacoffee.com/palash.hossain")
-        }
 
         Label {
             Layout.fillWidth: true
@@ -1310,30 +1395,32 @@ Dialog {
         required property var plugin
         required property bool active
         spacing: 6
-        visible: plugin !== null && plugin !== undefined
-                 && plugin.type === "voice" && plugin.enabled
+        visible: plugin !== null && plugin !== undefined && plugin.enabled
+                 && (plugin.capabilities || []).includes("downloadableVoices")
+        readonly property var state: plugin ? (Plugins.voiceStates[plugin.id] || {}) : ({})
+        readonly property var rows: plugin ? (Plugins.voiceCatalogues[plugin.id] || []) : []
         function refreshIfActive() {
             if (active && visible)
-                Plugins.refreshVoiceLanguages()
+                Plugins.refreshVoiceLanguages(plugin.id)
         }
         Component.onCompleted: refreshIfActive()
         onActiveChanged: refreshIfActive()
-        Hint { text: qsTr("Download a voice for each language you want Piper to speak. A voice is only downloaded when you tap Download here.") }
+        Hint { text: qsTr("Download a voice for each language you want %1 to speak. A voice is only downloaded when you tap Download here.").arg(voiceLanguages.plugin ? voiceLanguages.plugin.name : "") }
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
             BusyIndicator {
-                visible: Plugins.voiceBusy
+                visible: voiceLanguages.state.busy === true
                 running: visible
                 implicitWidth: 20
                 implicitHeight: 20
             }
             Label {
                 Layout.fillWidth: true
-                visible: Plugins.voiceStatus.length > 0
+                visible: (voiceLanguages.state.status || "").length > 0
                 wrapMode: Text.Wrap
                 color: Theme.muted
-                text: Plugins.voiceStatus
+                text: voiceLanguages.state.status || ""
             }
             Button {
                 text: qsTr("Refresh")
@@ -1345,13 +1432,13 @@ Dialog {
         }
         Label {
             Layout.fillWidth: true
-            visible: !Plugins.voiceBusy && Plugins.voiceLanguages.length === 0
+            visible: voiceLanguages.state.busy !== true && voiceLanguages.rows.length === 0
             wrapMode: Text.Wrap
             color: Theme.muted
             text: qsTr("No language voices were reported by this add-on yet. Tap Refresh to check again.")
         }
         Repeater {
-            model: Plugins.voiceLanguages
+            model: voiceLanguages.rows
             delegate: RowLayout {
                 id: voiceRow
                 required property var modelData
@@ -1381,16 +1468,16 @@ Dialog {
                     text: qsTr("Download")
                     focusPolicy: Qt.NoFocus
                     visible: !voiceRow.modelData.downloaded
-                    enabled: !Plugins.voiceBusy
-                    onClicked: Plugins.downloadVoice(voiceRow.modelData.code)
+                    enabled: voiceLanguages.state.busy !== true
+                    onClicked: Plugins.downloadVoice(voiceRow.modelData.code, voiceLanguages.plugin.id)
                 }
                 Button {
                     text: qsTr("Remove")
                     flat: true
                     focusPolicy: Qt.NoFocus
                     visible: voiceRow.modelData.downloaded
-                    enabled: !Plugins.voiceBusy
-                    onClicked: Plugins.removeVoice(voiceRow.modelData.code)
+                    enabled: voiceLanguages.state.busy !== true
+                    onClicked: Plugins.removeVoice(voiceRow.modelData.code, voiceLanguages.plugin.id)
                 }
             }
         }
@@ -1399,9 +1486,47 @@ Dialog {
     component InstalledPluginsPage: PageColumn {
         required property var host
         Hint { text: qsTr("Settings for add-ons you installed and switched on. Switching an add-on off or removing it hides its settings here; values are kept on this computer.") }
+        SectionTitle { text: qsTr("Preferred add-on"); visible: Plugins.providerGroups.length > 0 }
+        Hint {
+            visible: Plugins.providerGroups.length > 0
+            text: qsTr("When more than one add-on can do the same job, LangPlayer uses your preferred one first. Automatic keeps the usual choice.")
+        }
+        Repeater {
+            model: Plugins.providerGroups
+            delegate: RowLayout {
+                id: preferredRow
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 10
+                Label {
+                    Layout.preferredWidth: 220
+                    wrapMode: Text.Wrap
+                    color: Theme.muted
+                    text: preferredRow.modelData.label
+                }
+                PlainComboBox {
+                    id: preferredBox
+                    objectName: "preferredProvider_" + preferredRow.modelData.capability
+                    Layout.fillWidth: true
+                    focusPolicy: Qt.NoFocus
+                    readonly property var choices: [{ id: "", name: qsTr("Automatic") }]
+                        .concat(preferredRow.modelData.providers)
+                    model: choices
+                    textRole: "name"
+                    function sync() {
+                        currentIndex = Math.max(0, choices.findIndex(c => c.id === preferredRow.modelData.preferredId))
+                    }
+                    Component.onCompleted: sync()
+                    onChoicesChanged: sync()
+                    onActivated: index => Plugins.setPreferredProvider(preferredRow.modelData.capability,
+                                                                       choices[index].id)
+                }
+            }
+        }
         Repeater {
             model: host.installedSettingPlugins
             delegate: ColumnLayout {
+                id: installedRow
                 required property var modelData
                 Layout.fillWidth: true
                 spacing: 6
@@ -1414,14 +1539,17 @@ Dialog {
                 // download; a test uses no download and cannot refresh it.
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: modelData.type === "subtitle-search"
+                    visible: (modelData.capabilities || []).includes("quota")
+                             || (modelData.capabilities || []).includes("testConnection")
                     spacing: 4
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 10
                         Button {
-                            text: Plugins.subtitleTestBusy ? qsTr("Testing…") : qsTr("Test connection")
-                            enabled: !Plugins.subtitleTestBusy
+                            readonly property var testState: Plugins.subtitleTestStates[modelData.id] || ({})
+                            visible: (modelData.capabilities || []).includes("testConnection")
+                            text: testState.busy ? qsTr("Testing…") : qsTr("Test connection")
+                            enabled: !testState.busy
                             onClicked: Plugins.testSubtitleSearch(modelData.id)
                         }
                         Label {
@@ -1429,27 +1557,57 @@ Dialog {
                             wrapMode: Text.Wrap
                             color: Theme.text
                             font.pixelSize: 13
-                            text: Plugins.subtitleQuota.known
-                                  && Plugins.subtitleQuota.pluginId === modelData.id
-                                  ? qsTr("Downloads left today: %1").arg(Plugins.subtitleQuota.remaining)
-                                    + (Plugins.subtitleQuota.resetTimeUtc
-                                       ? qsTr(" (resets %1)").arg(Plugins.subtitleQuota.resetTimeUtc) : "")
+                            readonly property var quota: Plugins.subtitleQuotas[modelData.id] || ({})
+                            visible: (modelData.capabilities || []).includes("quota")
+                            text: quota.known
+                                  ? qsTr("Downloads left today: %1").arg(quota.remaining)
+                                    + (quota.resetTimeUtc
+                                       ? qsTr(" (resets %1)").arg(quota.resetTimeUtc) : "")
                                   : qsTr("Downloads left today: not checked yet — shown after your first subtitle download.")
                         }
                     }
                     Label {
                         Layout.fillWidth: true
-                        visible: Plugins.subtitleTestStatus.length > 0
+                        readonly property var testState: Plugins.subtitleTestStates[modelData.id] || ({})
+                        visible: (testState.status || "").length > 0
                         wrapMode: Text.Wrap
                         color: Theme.muted
                         font.pixelSize: 12
-                        text: Plugins.subtitleTestStatus
+                        text: testState.status || ""
                     }
                 }
                 VoiceLanguages {
                     Layout.fillWidth: true
                     plugin: modelData
                     active: host.opened
+                }
+                Repeater {
+                    model: modelData.modelCatalogue || []
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: Theme.text
+                            text: modelData.label + (modelData.sizeBytes > 0
+                                ? qsTr(" · %1 MB").arg((modelData.sizeBytes / 1048576).toFixed(1)) : "")
+                        }
+                        Button {
+                            text: qsTr("Download")
+                            focusPolicy: Qt.NoFocus
+                            visible: !Plugins.catalogueItemInstalled(installedRow.modelData.id, modelData.id)
+                            onClicked: Plugins.downloadCatalogueItem(installedRow.modelData.id, modelData.id)
+                        }
+                        Button {
+                            text: qsTr("Remove")
+                            flat: true
+                            focusPolicy: Qt.NoFocus
+                            visible: Plugins.catalogueItemInstalled(installedRow.modelData.id, modelData.id)
+                            onClicked: Plugins.removeCatalogueItem(installedRow.modelData.id, modelData.id)
+                        }
+                    }
                 }
             }
         }
@@ -1927,8 +2085,8 @@ Dialog {
                     font.pixelSize: 15
                     font.bold: true
                     text: !Pro.hasSubscription ? qsTr("No subscription")
-                          : Pro.subscriptionPlan === "monthly" ? qsTr("Monthly — $3 a month")
-                          : Pro.subscriptionPlan === "yearly" ? qsTr("Yearly — $24 a year")
+                          : Pro.subscriptionPlan === "monthly" ? qsTr("Monthly — %1 a month").arg(Pro.monthlyPriceText)
+                          : Pro.subscriptionPlan === "yearly" ? qsTr("Yearly — %1 a year").arg(Pro.yearlyPriceText)
                           : qsTr("Pro subscription")
                 }
                 Label {
@@ -2026,7 +2184,7 @@ Dialog {
                     RowLayout {
                         spacing: 6
                         Label {
-                            text: qsTr("$3")
+                            text: Pro.monthlyPriceText
                             color: Theme.text
                             font.pixelSize: 34
                             font.bold: true
@@ -2092,7 +2250,7 @@ Dialog {
                     RowLayout {
                         spacing: 6
                         Label {
-                            text: qsTr("$24")
+                            text: Pro.yearlyPriceText
                             color: Theme.text
                             font.pixelSize: 34
                             font.bold: true
@@ -2330,27 +2488,27 @@ Dialog {
         //   dictionary packs together.
         // - Video sources: video source add-ons and podcasts.
         function groupOf(e) {
-            const kind = (e.kind || "").toLowerCase()
-            const type = (e.type || "").toLowerCase()
-            if (kind === "theme" || type === "theme") return qsTr("Themes")
-            if (kind === "speech" || type === "speech"
-                    || kind.includes("subtitle") || type.includes("subtitle"))
-                return qsTr("Subtitle")
-            if (kind === "word-game" || type === "word-game") return qsTr("Games")
-            if (kind === "backup" || type === "backup") return qsTr("Backup")
-            if (kind === "context" || type === "context"
-                    || kind === "ai-tutor" || type === "ai-tutor"
-                    || kind === "voice" || type === "voice")
-                return qsTr("AI")
-            if (kind === "translate" || type === "translate") return qsTr("Translation")
-            if (kind === "dictionary" || type === "dictionary") return qsTr("Dictionary")
-            if (kind === "podcast" || type === "podcast") return qsTr("Video sources")
-            // An entry with no usable type that is plainly about speech
-            // or subtitles (for example "Make subtitles from speech")
-            // still lands in Subtitle, not Video sources.
-            if (/speech|subtitle/i.test((e.name || "") + " " + (e.help || "")))
-                return qsTr("Subtitle")
-            return qsTr("Video sources")
+            // Category comes from the registry/manifest (#234);
+            // unknown kinds get their own group, never Video sources.
+            const category = (e.category || "").toLowerCase()
+            const labels = { "video": qsTr("Video sources"), "subtitle": qsTr("Subtitle"),
+                             "translation": qsTr("Translation"), "dictionary": qsTr("Dictionary"),
+                             "ai": qsTr("AI"), "games": qsTr("Games"), "themes": qsTr("Themes"),
+                             "backup": qsTr("Backup"), "other": qsTr("Other") }
+            if (labels[category])
+                return labels[category]
+            if (category.length > 0)
+                return category.charAt(0).toUpperCase() + category.slice(1)
+            const kind = (e.type || e.kind || "").toLowerCase()
+            if (kind === "source" || kind === "podcast") return qsTr("Video sources")
+            if (kind === "speech" || kind.includes("subtitle")) return qsTr("Subtitle")
+            if (kind === "translate") return qsTr("Translation")
+            if (kind === "dictionary" || kind === "dictionary-pack") return qsTr("Dictionary")
+            if (kind === "context" || kind === "ai-tutor" || kind === "voice") return qsTr("AI")
+            if (kind === "word-game") return qsTr("Games")
+            if (kind === "theme") return qsTr("Themes")
+            if (kind === "backup") return qsTr("Backup")
+            return qsTr("Other")
         }
         function matches(e) {
             const q = query.trim().toLowerCase()
@@ -2381,10 +2539,17 @@ Dialog {
         // Subtitle, Translation, Dictionary (online and offline
         // together), AI (Context AI, AI Tutor and Piper together),
         // Games, Themes, Backup.
-        readonly property var groupOrder: [qsTr("Video sources"), qsTr("Subtitle"), qsTr("Translation"), qsTr("Dictionary"), qsTr("AI"), qsTr("Games"), qsTr("Themes"), qsTr("Backup")]
+        readonly property var groupOrder: [qsTr("Video sources"), qsTr("Subtitle"), qsTr("Translation"), qsTr("Dictionary"), qsTr("AI"), qsTr("Games"), qsTr("Themes"), qsTr("Backup"), qsTr("Other")]
         readonly property var groups: {
             const out = []
-            for (const g of groupOrder) {
+            const present = []
+            for (const e of Plugins.registry) {
+                const g = groupOf(e)
+                if (!present.includes(g)) present.push(g)
+            }
+            const order = groupOrder.filter(g => present.includes(g))
+                .concat(present.filter(g => !groupOrder.includes(g)))
+            for (const g of order) {
                 if (typeFilter.length > 0 && g !== typeFilter)
                     continue
                 const items = Plugins.registry.filter(e => groupOf(e) === g && matches(e))
@@ -2420,7 +2585,7 @@ Dialog {
                 color: Theme.text
                 font.bold: true
                 text: Pro.expired ? qsTr("Pro has ended, so add-ons are paused. Your saved words and history are safe.")
-                                  : qsTr("Add-ons are locked with Pro — $3/month or $24/year.")
+                                  : qsTr("Add-ons are locked with Pro — %1/month or %2/year.").arg(Pro.monthlyPriceText).arg(Pro.yearlyPriceText)
             }
             Button {
                 text: Pro.expired ? qsTr("Renew Pro") : qsTr("See Pro")
@@ -2612,6 +2777,10 @@ Dialog {
                         .arg(pluginRow.modelData.author || qsTr("unknown"))
                         .arg(pluginRow.pluginFor)
                         .arg(pluginRow.modelData.permissions || qsTr("none"))
+                }
+                Hint {
+                    visible: pluginRow.modelData.policyBlocked === true
+                    text: qsTr("This add-on was not installed through LangPlayer, so it cannot run. Remove it, then install it from the list above.")
                 }
             }
         }
