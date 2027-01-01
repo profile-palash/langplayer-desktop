@@ -488,19 +488,35 @@ void ProService::loadStored()
         m_onboardingStarted = true;
         settings.setValue(QStringLiteral("pro/onboardingStarted"), true);
     }
+    // #241 stages. First run after the update (no stage keys yet): a
+    // stored Free/Pro choice from the old flow counts as the plan
+    // choice, and anyone already signed in, guide-done or mid-old-
+    // onboarding never sees the new language screens. After that the
+    // stored stage flags are trusted as-is — an already-Pro account
+    // auto-marked "pro" by storeAccount must not become a plan
+    // choice on restart, or it would get the guide it should skip.
+    if (!settings.contains(QStringLiteral("pro/languagesChosen"))) {
+        m_planChosen = !m_accountChoice.isEmpty();
+        m_languagesChosen = m_guideDone || signedIn() || isActive() || !m_accountChoice.isEmpty();
+    } else {
+        m_languagesChosen = settings.value(QStringLiteral("pro/languagesChosen"), false).toBool();
+        m_planChosen = settings.value(QStringLiteral("pro/planChosen"), false).toBool();
+    }
+    settings.setValue(QStringLiteral("pro/languagesChosen"), m_languagesChosen);
+    settings.setValue(QStringLiteral("pro/planChosen"), m_planChosen);
 }
 
 bool ProService::guideRequired() const
 {
     if (m_guideDone || (!signedIn() && !isActive()))
         return false;
-    // A Pro choice finishes checkout/code first. Everyone else goes
-    // straight to the guide: a Free choice, and — whatever they
-    // clicked — an account that already owns Pro. That includes the
-    // pending 4th computer (no device room): they enter the free
-    // core after the guide, add-ons paused, and remove an old
-    // computer from the Pro page; onboarding never locks them out.
-    return m_accountChoice != QStringLiteral("pro") || proOwned();
+    // The key guide is only for someone who just made the Pro/Free
+    // choice in onboarding (#241): Start free, or Pro after paying /
+    // using a code. An account that already owned Pro before any
+    // choice goes straight to the main screen, guide included in
+    // that skip — including the pending 4th computer, who removes an
+    // old computer from the Pro page; never locked in onboarding.
+    return m_planChosen && (m_accountChoice != QStringLiteral("pro") || proOwned());
 }
 
 bool ProService::onboardingRequired() const
@@ -509,12 +525,14 @@ bool ProService::onboardingRequired() const
         return true;
     if (guideRequired())
         return true;
-    // Signed in during onboarding, chose Pro, and the account does
-    // not own Pro yet: stay on the Pro step (checkout/code, or
-    // switch to Free) until done. An existing Pro account — licence
-    // verified, live subscription, or device-limit pending — never
-    // stays here, whichever button they clicked first.
-    return !m_guideDone && m_accountChoice == QStringLiteral("pro") && !proOwned();
+    if (m_guideDone)
+        return false;
+    // Signed in, no plan choice yet and Pro not already owned: the
+    // Pro-or-Free choice. Already Pro: straight to main. Chose Pro
+    // but not owned yet: stay on checkout/code (or switch to Free).
+    if (!m_planChosen)
+        return !proOwned();
+    return m_accountChoice == QStringLiteral("pro") && !proOwned();
 }
 
 void ProService::chooseAccount(const QString &choice)
@@ -522,9 +540,21 @@ void ProService::chooseAccount(const QString &choice)
     if (choice != QStringLiteral("free") && choice != QStringLiteral("pro"))
         return;
     m_accountChoice = choice;
+    m_planChosen = true;
     m_onboardingStarted = true;
     QSettings settings;
     settings.setValue(QStringLiteral("pro/accountChoice"), m_accountChoice);
+    settings.setValue(QStringLiteral("pro/planChosen"), true);
+    settings.setValue(QStringLiteral("pro/onboardingStarted"), true);
+    emit changed();
+}
+
+void ProService::finishLanguages()
+{
+    m_languagesChosen = true;
+    m_onboardingStarted = true;
+    QSettings settings;
+    settings.setValue(QStringLiteral("pro/languagesChosen"), true);
     settings.setValue(QStringLiteral("pro/onboardingStarted"), true);
     emit changed();
 }
@@ -1272,7 +1302,9 @@ void ProService::clearLocalAccount(const QString &statusText, bool clearChoice)
     settings.remove(QStringLiteral("pro/accountPlan"));
     if (clearChoice) {
         m_accountChoice.clear();
+        m_planChosen = false;
         settings.remove(QStringLiteral("pro/accountChoice"));
+        settings.remove(QStringLiteral("pro/planChosen"));
     }
     setStatus(statusText);
     m_wasActive = false;
@@ -1503,9 +1535,12 @@ void ProService::setActiveForTesting(bool active, bool expired)
     emit changed();
 }
 
-void ProService::setOnboardingForTesting(const QString &choice, bool guideDone, bool signedInState, bool proActive)
+void ProService::setOnboardingForTesting(const QString &choice, bool guideDone, bool signedInState, bool proActive,
+                                         bool languagesChosen)
 {
     m_accountChoice = choice;
+    m_planChosen = !choice.isEmpty();
+    m_languagesChosen = languagesChosen;
     m_guideDone = guideDone;
     m_onboardingStarted = true;
     m_email = signedInState || proActive ? QStringLiteral("test@example.com") : QString();
@@ -1578,6 +1613,8 @@ void ProService::clearForTesting()
     clearSubscription();
     m_status.clear();
     m_accountChoice.clear();
+    m_planChosen = false;
+    m_languagesChosen = false;
     m_guideDone = false;
     m_onboardingStarted = true;
     m_wasActive = false;

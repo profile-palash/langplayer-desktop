@@ -12,6 +12,16 @@
 - [Where LangPlayer keeps its files](#where-langplayer-keeps-its-files)
 - [Command line](#command-line)
 
+## First setup
+
+The first time you open LangPlayer, setup goes one step at a time: pick the
+language you are learning, then your own language (you can change both later
+in Settings), then sign in with Google. If your account already has Pro, you
+go straight to the main screen. Otherwise you can get Pro or **Start with
+free**, then a short guide shows four keys: <kbd>A</kbd> previous subtitle,
+<kbd>S</kbd> repeat subtitle, <kbd>D</kbd> next subtitle and <kbd>Space</kbd>
+play / pause. You can skip the guide.
+
 ## Opening videos
 
 ![The home screen](images/home.png)

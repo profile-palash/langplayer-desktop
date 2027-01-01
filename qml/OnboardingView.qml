@@ -1,41 +1,71 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import LangPlayer
 
-// First-run account gate (#207). One clear step at a time, big
-// buttons, plain words: choose Free or Pro, sign in with Google,
-// finish Pro if chosen, then a short guide with Skip. Main.qml hides
+// First-run onboarding (#241). One clear step at a time, big tap
+// targets, plain words: learning language, native language, Google
+// sign-in, then — only for a new/Free account — a Pro-focused
+// choice and a short A/S/D/Space guide. Already Pro and existing
+// signed-in users go straight to the main screen. Main.qml hides
 // every other screen while this is visible.
 Rectangle {
     id: root
     objectName: "onboardingView"
     color: Theme.bg
 
-    // Local step only for the signed-out part; after sign-in the step
+    // Local step for the signed-out part; after sign-in the step
     // follows the account state, so quitting and reopening resumes
     // in the right place.
-    property string step: "choose" // choose | signin | pro | guide
-    property int guidePage: 0
+    property string step: "learn" // learn | native | signin | choose | pro | guide
     readonly property bool signedIn: Pro.signedIn || Pro.active
+    // Popular first, Bangla among them; search reaches every language.
+    readonly property var popularCodes: ["en", "bn", "es", "fr", "de", "ja",
+                                         "ko", "zh-CN", "ar", "hi", "pt", "ru"]
 
     function syncStep() {
-        // An account that already owns Pro is never trapped here,
-        // whichever button was clicked: with device room Pro turns
-        // on by itself, without room they enter the free core after
-        // the guide and remove an old computer from the Pro page.
         if (Pro.guideRequired)
             step = "guide"
-        else if (signedIn && Pro.accountChoice === "pro" && !Pro.active
-                 && !Pro.subscriptionActive && !Pro.deviceLimitReached)
-            step = "pro"
-        else if (!signedIn && step !== "signin")
+        else if (signedIn && !Pro.planChosen && !Pro.proOwned)
             step = "choose"
+        else if (signedIn && Pro.planChosen && Pro.accountChoice === "pro" && !Pro.proOwned)
+            step = "pro"
+        else if (!signedIn && Pro.languagesChosen)
+            step = "signin"
+        else if (!signedIn && step !== "learn" && step !== "native")
+            step = "learn"
+        // Signed in and already Pro (or guide done): onboarding is
+        // not required and Main.qml hides this view — direct main.
     }
     Component.onCompleted: syncStep()
     Connections {
         target: Pro
         function onChanged() { root.syncStep() }
+    }
+
+    function languageRows(query) {
+        const all = Settings.languages
+        const q = query.trim().toLowerCase()
+        let rows = []
+        if (q.length === 0) {
+            for (const code of popularCodes) {
+                for (const row of all) {
+                    if (row.code === code) {
+                        rows.push(row)
+                        break
+                    }
+                }
+            }
+            return rows
+        }
+        for (const row of all) {
+            if (row.name.toLowerCase().includes(q) || row.code.toLowerCase() === q)
+                rows.push(row)
+            if (rows.length >= 18)
+                break
+        }
+        return rows
     }
 
     component BigButton: Button {
@@ -73,42 +103,79 @@ Rectangle {
         font.pixelSize: 28
         font.bold: true
     }
-    component ChoiceCard: Rectangle {
-        id: card
-        property string title: ""
-        property string line1: ""
-        property string line2: ""
-        property string buttonText: ""
-        signal chosen()
+
+    // One language screen: popular grid + search. Tapping a language
+    // saves it and moves on. Hover note: changeable later.
+    component LanguageStep: ColumnLayout {
+        id: langStep
+        property string heading: ""
+        property string subheading: ""
+        property string currentCode: ""
+        signal picked(string code)
         Layout.fillWidth: true
-        implicitHeight: cardColumn.implicitHeight + 36
-        radius: 16
-        color: Theme.panel
-        ColumnLayout {
-            id: cardColumn
-            anchors.fill: parent
-            anchors.margins: 18
-            spacing: 8
-            Label {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: card.title
-                color: Theme.text
-                font.pixelSize: 22
-                font.bold: true
+        spacing: 14
+
+        Title { text: langStep.heading }
+        PlainText { text: langStep.subheading }
+        TextField {
+            id: searchField
+            objectName: "onboardingLanguageSearch"
+            Layout.fillWidth: true
+            implicitHeight: 52
+            font.pixelSize: 16
+            placeholderText: qsTr("Search languages")
+        }
+        GridLayout {
+            Layout.fillWidth: true
+            columns: 3
+            columnSpacing: 10
+            rowSpacing: 10
+            Repeater {
+                model: root.languageRows(searchField.text)
+                delegate: Rectangle {
+                    id: langCard
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: 64
+                    radius: 16
+                    color: Theme.panel
+                    border.width: langCard.modelData.code === langStep.currentCode ? 2 : 0
+                    border.color: Theme.accent
+                    Label {
+                        anchors.centerIn: parent
+                        width: parent.width - 16
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        text: langCard.modelData.name
+                        color: Theme.text
+                        font.pixelSize: 17
+                        font.bold: langCard.modelData.code === langStep.currentCode
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        ToolTip.visible: containsMouse && langStep.visible
+                        ToolTip.text: qsTr("You can change this later in Settings.")
+                        ToolTip.delay: 300
+                        onClicked: langStep.picked(langCard.modelData.code)
+                    }
+                }
             }
-            PlainText { text: card.line1 }
-            PlainText { text: card.line2 }
-            BigButton {
-                text: card.buttonText
-                onClicked: card.chosen()
-            }
+        }
+        PlainText {
+            visible: root.languageRows(searchField.text).length === 0
+            text: qsTr("No language found. Try another name.")
+        }
+        PlainText {
+            font.pixelSize: 13
+            text: qsTr("You can change this later in Settings.")
         }
     }
 
     ColumnLayout {
         anchors.centerIn: parent
-        width: Math.min(560, parent.width - 48)
+        width: Math.min(640, parent.width - 48)
         spacing: 16
 
         Label {
@@ -120,38 +187,48 @@ Rectangle {
             font.bold: true
         }
 
-        // Step 1: choose Free or Pro.
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 14
-            visible: root.step === "choose"
-            Title { text: qsTr("Choose your account") }
-            PlainText { text: qsTr("You need an account to use LangPlayer. It takes one minute.") }
-            ChoiceCard {
-                title: qsTr("Free")
-                line1: qsTr("Watch videos and learn words.")
-                line2: qsTr("No payment. Add-ons are not included.")
-                buttonText: qsTr("Choose Free")
-                onChosen: { Pro.chooseAccount("free"); root.step = "signin" }
-            }
-            ChoiceCard {
-                title: qsTr("Pro")
-                line1: qsTr("Everything in Free, plus every add-on.")
-                line2: qsTr("%1 a month or %2 a year. Cancel any time.").arg(Pro.monthlyPriceText).arg(Pro.yearlyPriceText)
-                buttonText: qsTr("Choose Pro")
-                onChosen: { Pro.chooseAccount("pro"); root.step = "signin" }
+        // Step 1: language to learn.
+        LanguageStep {
+            visible: root.step === "learn"
+            heading: qsTr("I am learning")
+            subheading: qsTr("Which language do you want to learn?")
+            currentCode: Settings.studyLang
+            onPicked: code => {
+                Settings.studyLang = code
+                root.step = "native"
             }
         }
 
-        // Step 2: Google only. Internet is needed this first time.
+        // Step 2: native language.
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            visible: root.step === "native"
+            LanguageStep {
+                heading: qsTr("My language")
+                subheading: qsTr("Which language do you speak?")
+                currentCode: Settings.nativeLang
+                onPicked: code => {
+                    Settings.nativeLang = code
+                    Pro.finishLanguages()
+                    root.step = "signin"
+                }
+            }
+            Button {
+                Layout.alignment: Qt.AlignHCenter
+                text: qsTr("Back")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                onClicked: root.step = "learn"
+            }
+        }
+
+        // Step 3: Google only. Internet is needed this first time.
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 14
             visible: root.step === "signin"
-            Title {
-                text: Pro.accountChoice === "pro" ? qsTr("Sign in for Pro")
-                                                  : qsTr("Sign in for Free")
-            }
+            Title { text: qsTr("Sign in with Google") }
             PlainText {
                 text: qsTr("Use your Google account. We save your name and email address only.")
             }
@@ -171,15 +248,72 @@ Rectangle {
             }
             Button {
                 Layout.alignment: Qt.AlignHCenter
+                // Back to languages only during first setup; a later
+                // sign-out goes straight to sign-in.
+                visible: !Pro.guideRequired && Pro.accountChoice.length === 0 && !Pro.busy
                 text: qsTr("Back")
                 flat: true
                 focusPolicy: Qt.NoFocus
-                enabled: !Pro.busy
-                onClicked: root.step = "choose"
+                onClicked: root.step = "native"
             }
         }
 
-        // Step 3 (Pro choice only): pay or use a code.
+        // Step 4 (new/Free account only): Pro big, Start free small.
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 14
+            visible: root.step === "choose"
+            Title { text: qsTr("Choose Pro or Free") }
+            PlainText {
+                text: Pro.name.length > 0 ? qsTr("Signed in as %1 (%2)").arg(Pro.name).arg(Pro.email) : qsTr("Signed in as %1").arg(Pro.email)
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: proCardColumn.implicitHeight + 40
+                radius: 20
+                color: Theme.panel
+                border.width: 2
+                border.color: Theme.accent
+                ColumnLayout {
+                    id: proCardColumn
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    spacing: 8
+                    Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: qsTr("Pro")
+                        color: Theme.text
+                        font.pixelSize: 30
+                        font.bold: true
+                    }
+                    PlainText { text: qsTr("Every add-on unlocked: translation, dictionary, voices, games, backup and more.") }
+                    PlainText { text: qsTr("Core stays free. Pro supports development.") }
+                    PlainText {
+                        text: qsTr("%1 a month or %2 a year. Cancel any time.").arg(Pro.monthlyPriceText).arg(Pro.yearlyPriceText)
+                    }
+                    BigButton {
+                        text: qsTr("Get Pro")
+                        onClicked: { Pro.chooseAccount("pro"); root.step = "pro" }
+                    }
+                }
+            }
+            Button {
+                objectName: "startFreeButton"
+                Layout.alignment: Qt.AlignHCenter
+                text: qsTr("Start with free")
+                flat: true
+                font.pixelSize: 16
+                focusPolicy: Qt.NoFocus
+                onClicked: Pro.chooseAccount("free")
+            }
+            PlainText {
+                font.pixelSize: 13
+                text: qsTr("Free: watch videos and learn words. Add-ons are not included.")
+            }
+        }
+
+        // Step 5 (Pro choice only): pay or use a code.
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 14
@@ -192,15 +326,97 @@ Rectangle {
                 visible: Pro.deviceLimitReached
                 text: qsTr("Pro is already used on %1 computers. Remove one old computer to start Pro here, or use Free for now.").arg(Pro.devicesMax)
             }
-            BigButton {
-                text: qsTr("Pro — %1 a month").arg(Pro.monthlyPriceText)
-                enabled: !Pro.busy && !Pro.deviceLimitReached
-                onClicked: Pro.checkout("monthly")
-            }
-            BigButton {
-                text: qsTr("Pro — %1 a year").arg(Pro.yearlyPriceText)
-                enabled: !Pro.busy && !Pro.deviceLimitReached
-                onClicked: Pro.checkout("yearly")
+            // Monthly / yearly side by side, yearly focused.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 14
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    implicitHeight: monthlyColumn.implicitHeight + 36
+                    radius: 20
+                    color: Theme.panel
+                    ColumnLayout {
+                        id: monthlyColumn
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 8
+                        Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: qsTr("Monthly")
+                            color: Theme.muted
+                            font.pixelSize: 16
+                            font.bold: true
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: Pro.monthlyPriceText
+                            color: Theme.text
+                            font.pixelSize: 32
+                            font.bold: true
+                        }
+                        PlainText { text: qsTr("per month") }
+                        BigButton {
+                            text: qsTr("Choose monthly")
+                            enabled: !Pro.busy && !Pro.deviceLimitReached
+                            onClicked: Pro.checkout("monthly")
+                        }
+                    }
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    implicitHeight: yearlyColumn.implicitHeight + 36
+                    radius: 20
+                    color: Theme.panel
+                    border.width: 2
+                    border.color: Theme.accent
+                    ColumnLayout {
+                        id: yearlyColumn
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 8
+                        Rectangle {
+                            Layout.alignment: Qt.AlignHCenter
+                            implicitWidth: badgeLabel.implicitWidth + 24
+                            implicitHeight: 30
+                            radius: 15
+                            color: Theme.accent
+                            Label {
+                                id: badgeLabel
+                                anchors.centerIn: parent
+                                text: qsTr("4 months free")
+                                color: Theme.bg
+                                font.pixelSize: 14
+                                font.bold: true
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: qsTr("Yearly")
+                            color: Theme.text
+                            font.pixelSize: 16
+                            font.bold: true
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: Pro.yearlyPriceText
+                            color: Theme.text
+                            font.pixelSize: 32
+                            font.bold: true
+                        }
+                        PlainText { text: qsTr("per year") }
+                        BigButton {
+                            text: qsTr("Choose yearly")
+                            enabled: !Pro.busy && !Pro.deviceLimitReached
+                            onClicked: Pro.checkout("yearly")
+                        }
+                    }
+                }
             }
             PlainText {
                 text: qsTr("Payment opens in your browser. After paying, come back and tap the button below.")
@@ -210,15 +426,27 @@ Rectangle {
                 enabled: !Pro.busy
                 onClicked: Pro.refresh()
             }
+            Button {
+                objectName: "haveCodeButton"
+                Layout.alignment: Qt.AlignHCenter
+                text: qsTr("I have a code")
+                flat: true
+                font.pixelSize: 16
+                focusPolicy: Qt.NoFocus
+                enabled: !Pro.busy
+                onClicked: codeRow.visible = !codeRow.visible
+            }
             RowLayout {
+                id: codeRow
                 Layout.fillWidth: true
                 spacing: 10
+                visible: false
                 TextField {
                     id: codeField
                     Layout.fillWidth: true
                     implicitHeight: 52
                     font.pixelSize: 16
-                    placeholderText: qsTr("Have a code? Type it here")
+                    placeholderText: qsTr("Type your code here")
                     enabled: !Pro.busy
                 }
                 Button {
@@ -232,7 +460,7 @@ Rectangle {
             }
             Button {
                 Layout.alignment: Qt.AlignHCenter
-                text: qsTr("Use Free for now")
+                text: qsTr("Start with free")
                 flat: true
                 font.pixelSize: 16
                 focusPolicy: Qt.NoFocus
@@ -241,55 +469,59 @@ Rectangle {
             }
         }
 
-        // Step 4: short guide, one idea per page, Skip always visible.
+        // Step 6: four keys, one screen, Skip + Start.
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 16
             visible: root.step === "guide"
-            Title {
-                text: root.guidePage === 0 ? qsTr("Open a video")
-                      : root.guidePage === 1 ? qsTr("Tap a word")
-                      : qsTr("Practice your words")
-            }
-            PlainText {
-                font.pixelSize: 17
-                text: root.guidePage === 0
-                      ? qsTr("Open a video file or paste a video link on the home screen.")
-                      : root.guidePage === 1
-                      ? qsTr("Tap any word in the subtitles to see what it means and save it.")
-                      : qsTr("Open Practice to learn your saved words with simple games.")
-            }
-            PlainText {
-                text: qsTr("%1 of 3").arg(root.guidePage + 1)
+            Title { text: qsTr("Four keys to know") }
+            Repeater {
+                model: [
+                    { key: "A", meaning: qsTr("Previous subtitle") },
+                    { key: "S", meaning: qsTr("Repeat subtitle") },
+                    { key: "D", meaning: qsTr("Next subtitle") },
+                    { key: "Space", meaning: qsTr("Play / pause") }
+                ]
+                delegate: RowLayout {
+                    id: keyRow
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: 16
+                    Rectangle {
+                        implicitWidth: 92
+                        implicitHeight: 52
+                        radius: 12
+                        color: Theme.panel
+                        border.width: 1
+                        border.color: Theme.glassStrong
+                        Label {
+                            anchors.centerIn: parent
+                            text: keyRow.modelData.key
+                            color: Theme.text
+                            font.pixelSize: 18
+                            font.bold: true
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: keyRow.modelData.meaning
+                        color: Theme.text
+                        font.pixelSize: 18
+                    }
+                }
             }
             BigButton {
-                text: root.guidePage < 2 ? qsTr("Next") : qsTr("Start watching")
-                onClicked: {
-                    if (root.guidePage < 2)
-                        root.guidePage += 1
-                    else
-                        Pro.finishGuide()
-                }
+                text: qsTr("Start watching")
+                onClicked: Pro.finishGuide()
             }
-            RowLayout {
-                Layout.fillWidth: true
-                Button {
-                    text: qsTr("Back")
-                    flat: true
-                    font.pixelSize: 16
-                    focusPolicy: Qt.NoFocus
-                    visible: root.guidePage > 0
-                    onClicked: root.guidePage -= 1
-                }
-                Item { Layout.fillWidth: true }
-                Button {
-                    objectName: "guideSkip"
-                    text: qsTr("Skip")
-                    flat: true
-                    font.pixelSize: 16
-                    focusPolicy: Qt.NoFocus
-                    onClicked: Pro.finishGuide()
-                }
+            Button {
+                objectName: "guideSkip"
+                Layout.alignment: Qt.AlignHCenter
+                text: qsTr("Skip")
+                flat: true
+                font.pixelSize: 16
+                focusPolicy: Qt.NoFocus
+                onClicked: Pro.finishGuide()
             }
         }
 

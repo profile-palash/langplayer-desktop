@@ -2207,12 +2207,38 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QTest::qWait(300);
 
+        // Onboarding #241: languages first (Bangla in popular grid),
+        // then Google, then Pro-or-Free for a new/Free account, then
+        // the A/S/D/Space guide.
+        QQuickItem *onboarding = item(QStringLiteral("onboardingView"));
+        QVERIFY(onboarding);
+        pro->setOnboardingForTesting(QString(), false, false, false, false);
+        QTRY_VERIFY(onboarding->isVisible());
+        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("learn"));
+        shot(QStringLiteral("16a-onboarding-learn-language.png"));
+        QVERIFY(onboarding->setProperty("step", QStringLiteral("native")));
+        QTest::qWait(150);
+        shot(QStringLiteral("16b-onboarding-native-language.png"));
+        QVERIFY(onboarding->setProperty("step", QStringLiteral("signin")));
+        QTest::qWait(150);
+        shot(QStringLiteral("16c-onboarding-google.png"));
+        pro->setOnboardingForTesting(QString(), false, true, false);
+        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("choose"));
+        shot(QStringLiteral("16d-onboarding-choose-pro-free.png"));
+        pro->chooseAccount(QStringLiteral("free"));
+        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("guide"));
+        shot(QStringLiteral("16e-onboarding-key-guide.png"));
+        pro->finishGuide();
+        QVERIFY(!pro->onboardingRequired());
+        // Already Pro before any choice: direct main, no guide.
+        pro->setOnboardingForTesting(QString(), false, true, true);
+        QVERIFY(!pro->onboardingRequired() && !pro->guideRequired());
+        QTRY_VERIFY(!onboarding->isVisible());
+
         // Onboarding, existing Pro with device room, clicked Free:
         // Pro is already on, only the guide remains.
         pro->setOnboardingForTesting(QStringLiteral("free"), false, true, true);
         QVERIFY(pro->isActive() && pro->guideRequired());
-        QQuickItem *onboarding = item(QStringLiteral("onboardingView"));
-        QVERIFY(onboarding);
         QTRY_VERIFY(onboarding->isVisible());
         QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("guide"));
         shot(QStringLiteral("16-onboarding-existing-pro-guide.png"));

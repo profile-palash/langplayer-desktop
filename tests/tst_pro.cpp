@@ -199,6 +199,21 @@ private slots:
         // Existing signed-in user (guide already marked done): skip.
         pro->setOnboardingForTesting(QString(), true, true, false);
         QVERIFY(!pro->onboardingRequired());
+        // #241: already Pro before any choice: direct main, no guide.
+        pro->setOnboardingForTesting(QString(), false, true, true);
+        QVERIFY(!pro->onboardingRequired());
+        QVERIFY(!pro->guideRequired());
+        // #241: new/Free account, no choice yet: Pro-or-Free choice,
+        // no guide until Start free (or Pro paid).
+        pro->setOnboardingForTesting(QString(), false, true, false);
+        QVERIFY(pro->onboardingRequired());
+        QVERIFY(!pro->guideRequired());
+        QVERIFY(!pro->planChosen());
+        pro->chooseAccount(QStringLiteral("free"));
+        QVERIFY(pro->planChosen());
+        QVERIFY(pro->guideRequired());
+        pro->finishGuide();
+        QVERIFY(!pro->onboardingRequired());
         // Sign-out after guide: account gate returns, guide does not.
         pro->setOnboardingForTesting(QStringLiteral("free"), true, false, false);
         QVERIFY(pro->onboardingRequired());
