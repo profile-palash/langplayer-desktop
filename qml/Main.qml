@@ -57,6 +57,7 @@ ApplicationWindow {
     }
     function openSettings() { ensure(settingsLoader).open() }
     function openHistory() { ensure(historyLoader).open() }
+    function openPodcasts() { ensure(podcastLoader).open() }
     function openShortcuts() { ensure(shortcutsLoader).open() }
     property bool subtitlesVisible: true
     property bool learningOpen: false

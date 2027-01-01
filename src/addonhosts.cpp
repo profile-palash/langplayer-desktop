@@ -3,6 +3,7 @@
 #include "appsettings.h"
 #include "plugins.h"
 
+#include <QDate>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QUrl>
@@ -143,13 +144,19 @@ QVariantList AddonHosts::validatedEpisodes(const QJsonValue &value)
         const int duration = qBound(
             0, durationValue.isDouble() ? int(durationValue.toDouble()) : durationValue.toString().left(40).toInt(),
             24 * 60 * 60);
+        // Published date (#243): plain YYYY-MM-DD only, anything
+        // else from an add-on is dropped.
+        QString published = episode.value(QStringLiteral("published")).toString().left(10);
+        if (!QDate::fromString(published, Qt::ISODate).isValid())
+            published.clear();
         out << QVariantMap{
             {QStringLiteral("id"), episode.value(QStringLiteral("id")).toString().left(500)},
             {QStringLiteral("title"), title},
             {QStringLiteral("description"), episode.value(QStringLiteral("description")).toString().left(2000)},
             {QStringLiteral("audioUrl"), audioUrl},
             {QStringLiteral("subtitleUrl"), subtitleUrl},
-            {QStringLiteral("duration"), duration}};
+            {QStringLiteral("duration"), duration},
+            {QStringLiteral("published"), published}};
     }
     return out;
 }
@@ -182,7 +189,8 @@ QVariantList AddonHosts::validatedPodcastFeeds(const QJsonValue &value)
             {QStringLiteral("name"), name},
             {QStringLiteral("description"), feed.value(QStringLiteral("description")).toString().trimmed().left(200)},
             {QStringLiteral("language"), feed.value(QStringLiteral("language")).toString().trimmed().left(8)},
-            {QStringLiteral("category"), feed.value(QStringLiteral("category")).toString().trimmed().left(40)}};
+            {QStringLiteral("category"), feed.value(QStringLiteral("category")).toString().trimmed().left(40)},
+            {QStringLiteral("feedUrl"), feed.value(QStringLiteral("feedUrl")).toString().trimmed().left(2000)}};
     }
     return out;
 }
@@ -270,10 +278,18 @@ void AddonHosts::searchPodcasts(const QString &query)
             plugin = addon;
     if (feedId.isEmpty())
         feedId = QStringLiteral("custom");
-    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("search")},
-                              {QStringLiteral("feedId"), feedId.left(64)},
-                              {QStringLiteral("query"), query.trimmed().left(300)},
-                              {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}};
+    QString foundUrl;
+    for (const QVariant &item : m_podcastFeeds)
+        if (item.toMap().value(QStringLiteral("id")).toString() == m_podcastFeedId)
+            foundUrl = item.toMap().value(QStringLiteral("feedUrl")).toString();
+    if (!foundUrl.isEmpty())
+        feedId = QStringLiteral("found");
+    QJsonObject request{{QStringLiteral("action"), QStringLiteral("search")},
+                        {QStringLiteral("feedId"), feedId.left(64)},
+                        {QStringLiteral("query"), query.trimmed().left(300)},
+                        {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}};
+    if (!foundUrl.isEmpty())
+        request.insert(QStringLiteral("settings"), QJsonObject{{QStringLiteral("feedUrl"), foundUrl}});
     m_podcastBusy = true;
     m_podcastError.clear();
     emit changed();
@@ -289,6 +305,49 @@ void AddonHosts::searchPodcasts(const QString &query)
                 m_episodes = validatedEpisodes(json.value(QStringLiteral("episodes")));
                 if (m_episodes.isEmpty())
                     m_podcastError = tr("No episodes found.");
+            }
+            emit changed();
+        });
+}
+
+void AddonHosts::searchPodcastChannels(const QString &query)
+{
+    if (m_podcastBusy || query.trimmed().isEmpty())
+        return;
+    const auto addons = Plugins::instance()->pluginsOfType(QStringLiteral("podcast"));
+    if (addons.isEmpty())
+        return;
+    const Plugins::Plugin plugin = addons.first();
+    m_podcastBusy = true;
+    m_podcastError.clear();
+    emit changed();
+    Plugins::instance()->runTyped(
+        plugin,
+        QJsonObject{{QStringLiteral("action"), QStringLiteral("searchFeeds")},
+                    {QStringLiteral("query"), query.trimmed().left(300)}},
+        Plugins::kPodcastTimeoutMs, [this, plugin](const QJsonObject &json, const QString &error) {
+            m_podcastBusy = false;
+            if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
+                m_podcastError = error.isEmpty() ? tr("Podcast search is not available yet.") : error;
+            } else {
+                QVariantList found = validatedPodcastFeeds(json.value(QStringLiteral("feeds")));
+                QVariantList list;
+                int i = 0;
+                for (const QVariant &item : found) {
+                    QVariantMap feed = item.toMap();
+                    const QString url = feed.value(QStringLiteral("feedUrl")).toString();
+                    if (!url.startsWith(QStringLiteral("https://")))
+                        continue;
+                    feed.insert(QStringLiteral("feedId"), QStringLiteral("found"));
+                    feed.insert(QStringLiteral("id"), plugin.id + QStringLiteral(":found-") + QString::number(i++));
+                    feed.insert(QStringLiteral("pluginId"), plugin.id);
+                    feed.insert(QStringLiteral("pluginName"), plugin.name);
+                    list << feed;
+                }
+                if (list.isEmpty())
+                    m_podcastError = tr("No podcasts found. Try another name.");
+                else
+                    m_podcastFeeds = list;
             }
             emit changed();
         });
