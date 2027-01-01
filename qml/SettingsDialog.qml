@@ -1791,10 +1791,11 @@ Dialog {
             implicitHeight: devicesCol.implicitHeight + 36
             radius: 18
             color: Theme.glass
-            // Device management is Pro-only (active, or the 4th
-            // computer waiting to remove an old one). Free and
+            // Device management is Pro-only (owned, active or
+            // licence still landing, or the 4th computer waiting
+            // to remove an old one). Free and
             // expired accounts never see a computer list.
-            visible: (Pro.active || Pro.deviceLimitReached) && Pro.devices.length > 0
+            visible: (proPage.owned || Pro.deviceLimitReached) && Pro.devices.length > 0
             ColumnLayout {
                 id: devicesCol
                 anchors.fill: parent

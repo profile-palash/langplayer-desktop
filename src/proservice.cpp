@@ -140,16 +140,42 @@ QList<QByteArray> ProService::resolvePublicKeys(const QString &builtInHexList, c
     return fromEnv.isEmpty() ? builtIn : fromEnv;
 }
 
+namespace {
+// Dev/sandbox builds pointed at the sandbox account server must
+// verify that server's licence and add-on signatures even when the
+// launcher forgot the key environment variables: without them Pro
+// looked owned (subscription active) yet every Install bounced to
+// the Pro page and the computers list stayed hidden. These are the
+// sandbox server's public keys only (GET /api/licence/public-key);
+// production builds never see them.
+bool sandboxServerSelected()
+{
+    QString url = qEnvironmentVariable("LANGPLAYER_ACCOUNT_URL");
+    if (url.isEmpty())
+        url = QSettings().value(QStringLiteral("pro/serverUrl")).toString();
+    const QUrl parsed(url.trimmed());
+    return parsed.scheme() == u"https" && parsed.host().toLower() == u"sandbox-account.palashh.com.bd";
+}
+} // namespace
+
 QList<QByteArray> ProService::licencePublicKeys()
 {
-    return resolvePublicKeys(QStringLiteral(LANGPLAYER_PRO_PUBLIC_KEYS_HEX), qgetenv("LANGPLAYER_PRO_PUBLIC_KEY_HEX"),
-                             productionBuild());
+    QByteArray env = qgetenv("LANGPLAYER_PRO_PUBLIC_KEY_HEX");
+#ifndef LANGPLAYER_PRODUCTION_BUILD
+    if (env.isEmpty() && sandboxServerSelected())
+        env = "22ac2c8c47580823380ffd1abc99b7cc8f720173f6ba85d7149939d76308df58";
+#endif
+    return resolvePublicKeys(QStringLiteral(LANGPLAYER_PRO_PUBLIC_KEYS_HEX), env, productionBuild());
 }
 
 QList<QByteArray> ProService::pluginPublicKeys()
 {
-    return resolvePublicKeys(QStringLiteral(LANGPLAYER_PLUGIN_PUBLIC_KEYS_HEX),
-                             qgetenv("LANGPLAYER_PLUGIN_PUBLIC_KEY_HEX"), productionBuild());
+    QByteArray env = qgetenv("LANGPLAYER_PLUGIN_PUBLIC_KEY_HEX");
+#ifndef LANGPLAYER_PRODUCTION_BUILD
+    if (env.isEmpty() && sandboxServerSelected())
+        env = "4ad73277704cb2ef60cc233f38929fa609f9fed8832e4d677d8cc10e40324c1b";
+#endif
+    return resolvePublicKeys(QStringLiteral(LANGPLAYER_PLUGIN_PUBLIC_KEYS_HEX), env, productionBuild());
 }
 
 QByteArray ProService::licencePublicKey()
