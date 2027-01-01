@@ -18,6 +18,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- First setup is now one step at a time: pick the language you are
+  learning, then your own language (both changeable later in
+  Settings), sign in with Google, and only then choose Pro or start
+  free. If your account already has Pro, you go straight to the
+  main screen. A short guide shows the A, S, D and Space keys.
 - Add-ons copied in by hand no longer run; add-ons installed through
   LangPlayer keep working as before.
 

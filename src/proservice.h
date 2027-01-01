@@ -89,11 +89,16 @@ class ProService : public QObject
     Q_PROPERTY(int deviceRemovalsMax READ deviceRemovalsMax NOTIFY changed)
     Q_PROPERTY(bool deviceRemovalLimitReached READ deviceRemovalLimitReached NOTIFY changed)
     Q_PROPERTY(QString deviceRemovalNote READ deviceRemovalNote NOTIFY changed)
-    // First-run account gate (#207): no other screen until Google
-    // sign-in succeeds; then a short guide once. Existing signed-in
-    // users skip both.
+    // First-run onboarding (#241): learning language, native
+    // language, Google sign-in, then — only for a new/Free account —
+    // Pro-or-Free choice and a short key guide once. An account that
+    // already owns Pro and existing signed-in users go straight to
+    // the main screen.
     Q_PROPERTY(bool onboardingRequired READ onboardingRequired NOTIFY changed)
     Q_PROPERTY(bool guideRequired READ guideRequired NOTIFY changed)
+    Q_PROPERTY(bool languagesChosen READ languagesChosen NOTIFY changed)
+    Q_PROPERTY(bool planChosen READ planChosen NOTIFY changed)
+    Q_PROPERTY(bool proOwned READ proOwned NOTIFY changed)
     Q_PROPERTY(QString accountChoice READ accountChoice NOTIFY changed)
     Q_PROPERTY(QString serverUrl READ serverUrl CONSTANT)
     // Subscription state from the server's plain summary (in every
@@ -189,6 +194,8 @@ public:
     QString serverUrl() const { return m_serverUrl; }
     bool onboardingRequired() const;
     bool guideRequired() const;
+    bool languagesChosen() const { return m_languagesChosen; }
+    bool planChosen() const { return m_planChosen; }
     QString accountChoice() const { return m_accountChoice; }
     bool subscriptionKnown() const { return m_subscriptionKnown; }
     bool hasSubscription() const { return m_hasSubscription; }
@@ -254,6 +261,7 @@ public:
     // Onboarding: "free" or "pro", remembered across restarts so a
     // quit during sign-in/checkout resumes at the same choice.
     Q_INVOKABLE void chooseAccount(const QString &choice);
+    Q_INVOKABLE void finishLanguages();
     Q_INVOKABLE void finishGuide();
 
     // Private signed add-on download (install and update share this).
@@ -318,7 +326,8 @@ public:
     // (instead of the built-in/env list).
     void setPluginKeysForTesting(const QList<QByteArray> &keys);
     void clearForTesting();
-    void setOnboardingForTesting(const QString &choice, bool guideDone, bool signedIn, bool proActive);
+    void setOnboardingForTesting(const QString &choice, bool guideDone, bool signedIn, bool proActive,
+                                 bool languagesChosen = true);
     // Fixture subscription summary, exactly as the server sends it.
     void setSubscriptionForTesting(const QJsonObject &summary);
     // Pending 4th-computer fixture: signed in, Pro owned elsewhere,
@@ -421,6 +430,8 @@ private:
     int m_refreshFixtureOutcome = 0;
     bool m_guideDone = false;
     bool m_onboardingStarted = false;
+    bool m_languagesChosen = false;
+    bool m_planChosen = false;
     mutable qint64 m_lastSeen = 0;
     bool m_wasActive = false;
 
