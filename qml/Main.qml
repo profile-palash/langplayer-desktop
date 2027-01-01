@@ -26,6 +26,12 @@ ApplicationWindow {
     readonly property bool cinemaOverlay: appSession.hasMedia && !learningOpen && Settings.layout === "cinema" && !fullscreen
     readonly property bool typing: activeFocusItem instanceof TextInput || activeFocusItem instanceof TextEdit
     readonly property bool onboarding: Pro.onboardingRequired
+    // Signing out (or deleting the account) brings the account gate
+    // back over a playing video. Pause it there: the welcome/guide
+    // screen after signing in again must never have the video still
+    // playing behind it. It stays paused until the user resumes.
+    onOnboardingChanged: if (onboarding)
+        window.player.paused = true
     // Back from browser checkout: re-check entitlement by itself
     // (throttled in Pro.refreshIfNeeded, no refresh loops).
     onActiveChanged: if (active) Pro.refreshIfNeeded()

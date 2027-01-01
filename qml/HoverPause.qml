@@ -14,6 +14,17 @@ QtObject {
     // wherever the pointer is, so travelling to it never counts as hover-out.
     readonly property bool inside: textInside || HoverHub.popupOpen
     property bool hoverPaused: false
+    // The account/welcome gate pauses playback itself (sign-out while
+    // playing). Hover must not resume it behind that screen, even if
+    // hover was what had paused the video before signing out.
+    readonly property bool blocked: Pro.onboardingRequired
+    onBlockedChanged: if (blocked) {
+        enterTimer.stop()
+        leaveTimer.stop()
+        hoverPaused = false
+        committed = false
+        hold = false
+    }
     signal pausedByHover()
     property bool hold: false
     // mpv reports pause on a later event, after setPaused returns. One matching report is ours.
@@ -26,6 +37,8 @@ QtObject {
     }
 
     function sync() {
+        if (blocked)
+            return
         const on = inside
         if (on) {
             leaveTimer.stop()
@@ -42,6 +55,11 @@ QtObject {
     property bool committed: false
 
     function commit(on) {
+        if (blocked) {
+            hoverPaused = false
+            committed = false
+            return
+        }
         committed = on
         if (!player)
             return
