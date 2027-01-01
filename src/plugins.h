@@ -121,6 +121,20 @@ class Plugins : public QObject
     Q_PROPERTY(QVariantMap subtitleQuota READ subtitleQuota NOTIFY subtitleQuotaChanged)
     Q_PROPERTY(bool subtitleTestBusy READ subtitleTestBusy NOTIFY subtitleQuotaChanged)
     Q_PROPERTY(QString subtitleTestStatus READ subtitleTestStatus NOTIFY subtitleQuotaChanged)
+    // Generic capability/provider discovery (#227, #232): one group
+    // per capability that has installed providers, for the preferred
+    // add-on picker. [{capability, label, preferredId, providers:
+    // [{id, name, type, category}]}]. Same shape with 1 or many.
+    Q_PROPERTY(QVariantList providerGroups READ providerGroups NOTIFY changed)
+    // Per-plugin state (#229, #227): voice catalogues and subtitle
+    // quota/test keyed by plugin id, never one global slot.
+    Q_PROPERTY(QVariantMap voiceCatalogues READ voiceCatalogues NOTIFY voiceLanguagesChanged)
+    Q_PROPERTY(QVariantMap voiceStates READ voiceStates NOTIFY voiceLanguagesChanged)
+    Q_PROPERTY(QVariantMap subtitleQuotas READ subtitleQuotas NOTIFY subtitleQuotaChanged)
+    Q_PROPERTY(QVariantMap subtitleTestStates READ subtitleTestStates NOTIFY subtitleQuotaChanged)
+    // Capability -> any enabled provider, for installed-only UI of
+    // capabilities core has no named boolean for (#232).
+    Q_PROPERTY(QVariantMap capabilities READ capabilities NOTIFY changed)
 
 public:
     // A resolve may spend ~80 s across the plugin's own attempts, plus a
@@ -204,6 +218,45 @@ public:
         QJsonObject theme;
         // Validated manifest "settings" schema (generic, see above).
         QJsonArray settingsSchema;
+        // Pluggable-core manifest extensions (#227-#235). All optional;
+        // old manifests get defaults from their type for one release.
+        // category: plain group for the Add-ons list ("subtitle", "ai",
+        // "dictionary", "video", "games", "themes", "backup",
+        // "translation", or a new word -> its own group, never Video).
+        QString category;
+        // capabilities: setup, quota, testConnection,
+        // downloadableVoices, downloadableModels, authProvider,
+        // batchTranslate, hideUndirectTranslated, pluginSubtitleDownload.
+        QStringList capabilities;
+        // Declared modes (ai-tutor chat/grammar/... or any type):
+        // [{id, label}] validated; empty = the type's old defaults.
+        QJsonArray modes;
+        // Theme/game/etc. migration data declared by the add-on itself
+        // instead of core id/name special cases (#235): this add-on
+        // replaces those ids; a stored variant named by a key of
+        // variantAliases now lives in the named add-on/variant;
+        // retiredSettings keys are deleted from stored settings.
+        QStringList replaces;
+        QJsonObject variantAliases;
+        QStringList retiredSettings;
+        // Add-on-declared model/language catalogue (#228, #234):
+        // validated [{id,label,sizeBytes,url,sha256,file,languages,
+        // maxVersion}] core can render/download/verify generically.
+        QJsonArray modelCatalogue;
+        // Speech contract: "session" (one process, chunk lines) or
+        // "chunk" (one process per chunk). Empty = by engine (legacy).
+        QString sessionMode;
+        // Source contract: lower runs first after the user's per-host
+        // choice; retryClass permanent|transient|"" (answer errorCode
+        // wins); subtitleCapabilities mirrors capabilities for sources.
+        int priority = 0;
+        QString retryClass;
+        // Install policy (#234): true when installed through the
+        // signed Pro download (marker written by core), or grandfathered
+        // once for installs that predate the marker. Manual folder
+        // copies are unsigned and do not run in production builds.
+        bool signedInstall = false;
+        bool policyBlocked = false;
     };
 
     // No default parent: QML must use create() below, so QML and C++ share one instance.
@@ -234,8 +287,38 @@ public:
     QString voiceStatus() const { return m_voiceStatus; }
     // Enabled add-ons of one type, install order. Each provider/service
     // is its own add-on; core never combines providers (#145-#149).
+    // Enabled add-ons of one type in provider order: the user's
+    // preferred provider for that capability first, then install
+    // order. With no preference this is exactly the old order, so
+    // single-plugin behaviour is unchanged (#227).
     QList<Plugin> pluginsOfType(const QString &type) const;
     const Plugin *pluginOfType(const QString &type, const QString &id) const;
+    // Generic discovery: enabled providers for a capability key
+    // (a type, "source:<host>", "translate:<from>><to>",
+    // "dictionary:<lang>><native>", "word-game:<kind>"), preferred
+    // first. Labels always come from the manifest name.
+    QList<Plugin> providersFor(const QString &capability) const;
+    QVariantList providerGroups() const;
+    QVariantMap capabilities() const;
+    bool capabilityAvailable(const QString &capability) const;
+    Q_INVOKABLE QString preferredProvider(const QString &capability) const;
+    Q_INVOKABLE void setPreferredProvider(const QString &capability, const QString &pluginId);
+    static bool hasCapability(const Plugin &plugin, const QString &capability);
+    // Category for grouping/filtering; unknown types are "other",
+    // never silently Video sources (#232).
+    static QString categoryOf(const QString &type, const QString &kind, const QString &declared);
+    // Install policy (#234), public for tests: may an unsigned manual
+    // folder copy run? Production: no. Dev build: yes. The explicit
+    // dev override only counts outside production.
+    static bool unsignedMayRun(bool production, bool devOverride);
+    // Settings schema v2 validation of one stored value (#233):
+    // returns the value to store/use, or an invalid QVariant to reject.
+    static QVariant validatedSettingValue(const QJsonObject &field, const QVariant &value);
+    // Generic model catalogue validation (#228/#234), public for tests.
+    static QJsonArray validatedModelCatalogue(const QJsonValue &value);
+    // Order providers: preferred id first, then priority, then the
+    // given (install) order. Public for two-of-a-type tests (#238).
+    static QList<Plugin> orderedProviders(QList<Plugin> providers, const QString &preferredId);
     // Run a contract request, re-looked up by id/type so updated add-ons
     // apply without restart and removed/disabled ones fail plainly.
     void runTyped(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
@@ -279,12 +362,17 @@ public:
     // are downloaded: {"action":"status"}. Updates voiceLanguages,
     // voiceBusy and voiceStatus; a no-op while a voice run is busy or
     // no voice add-on is enabled (the list is then cleared).
-    Q_INVOKABLE void refreshVoiceLanguages();
+    // Per-plugin catalogue/state (#229). The no-id forms act on the
+    // preferred/first voice add-on, as before.
+    QVariantMap voiceCatalogues() const;
+    QVariantMap voiceStates() const;
+    Q_INVOKABLE QVariantList voiceCatalogue(const QString &pluginId) const;
+    Q_INVOKABLE void refreshVoiceLanguages(const QString &pluginId = QString());
     // Download or remove one language voice at the user's request:
     // {"action":"download"|"remove","lang":code}. The list refreshes
     // afterwards either way, so Settings always shows the real state.
-    Q_INVOKABLE void downloadVoice(const QString &lang);
-    Q_INVOKABLE void removeVoice(const QString &lang);
+    Q_INVOKABLE void downloadVoice(const QString &lang, const QString &pluginId = QString());
+    Q_INVOKABLE void removeVoice(const QString &lang, const QString &pluginId = QString());
     // Status-answer validation, public for tests: keeps only sane
     // {code, name, sizeBytes, downloaded} rows, capped and deduped.
     static QVariantList validatedVoiceLanguages(const QJsonObject &answer, const QString &pluginId,
@@ -337,9 +425,11 @@ public:
     // removed/disabled one fails plainly. Settings ride along.
     void runSubtitleSearch(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
                            std::function<void(const QJsonObject &, const QString &)> done);
-    QVariantMap subtitleQuota() const { return m_subtitleQuota; }
-    bool subtitleTestBusy() const { return m_subtitleTestBusy; }
-    QString subtitleTestStatus() const { return m_subtitleTestStatus; }
+    QVariantMap subtitleQuota() const;
+    QVariantMap subtitleQuotas() const;
+    QVariantMap subtitleTestStates() const;
+    bool subtitleTestBusy() const;
+    QString subtitleTestStatus() const;
     // Settings -> Installed plugins "Test connection" (#165): asks the
     // subtitle-search add-on to check its service and key without
     // using a download; the plain result lands in subtitleTestStatus.
@@ -369,6 +459,19 @@ public:
     // masked, and are never included in backup exports.
     QJsonObject pluginSettings(const Plugin &plugin) const;
     Q_INVOKABLE void setPluginSetting(const QString &id, const QString &key, const QVariant &value);
+    // Settings schema v2 dynamic options (#233): ask the add-on
+    // {"action":"options","key":...} and merge its validated answer
+    // into that field's options in plugins(). No-op for other fields.
+    Q_INVOKABLE void refreshSettingOptions(const QString &id, const QString &key);
+    // Generic model-catalogue installer (#234): download one declared
+    // catalogue item of any add-on (HTTPS + SHA-256 verified, streamed)
+    // into plugin-data/<id>/models/, or remove it. Status rides the
+    // normal add-on status line. Speech/voice keep their own richer
+    // flows; this is the shared contract for everything else.
+    Q_INVOKABLE void downloadCatalogueItem(const QString &pluginId, const QString &itemId);
+    Q_INVOKABLE void removeCatalogueItem(const QString &pluginId, const QString &itemId);
+    Q_INVOKABLE bool catalogueItemInstalled(const QString &pluginId, const QString &itemId) const;
+    static QString catalogueItemPath(const QString &pluginId, const QJsonObject &item);
     // Schema validation, public for tests: drops unsafe/unknown fields.
     static QJsonArray validatedSettingsSchema(const QJsonValue &value);
     // Theme validation, public for tests: keeps only known colour tokens
@@ -402,8 +505,11 @@ public:
     struct SpeechPluginInfo {
         QString id;
         QString name;
-        QString engine; // "whisper" | "tinyasr"
-        QString path;   // executable
+        QString engine; // manifest speechEngine, legacy "whisper"/"tinyasr"
+        QString path;   // executable (manifest entry)
+        QString sessionMode; // "session" | "chunk"
+        QJsonArray modelCatalogue;
+        QStringList capabilities;
     };
     QList<SpeechPluginInfo> speechPlugins() const;
     Q_INVOKABLE bool speechPluginInstalled() const;
@@ -419,10 +525,11 @@ signals:
 private:
     void setStatus(const QString &text, bool busy = false);
     void setVoiceState(bool busy, const QString &status);
+    void setVoiceStateFor(const QString &pluginId, bool busy, const QString &status);
     // Status run that keeps a just-finished download/remove message on
     // screen instead of replacing it with "Checking…".
-    void refreshVoiceLanguagesKeeping(const QString &statusAfter);
-    void changeVoice(const QString &lang, bool download);
+    void refreshVoiceLanguagesKeeping(const QString &statusAfter, const QString &pluginId = QString());
+    void changeVoice(const QString &lang, bool download, const QString &pluginId = QString());
     // Issue #162: Tokyo Night / Catppuccin no longer carry a Glass
     // variant; Glass is its own theme add-on. If the active theme is
     // one of those, its stored variant is "glass", and that variant is
@@ -473,9 +580,14 @@ private:
     QVariantList m_voiceLanguages;
     bool m_voiceBusy = false;
     QString m_voiceStatus;
-    QVariantMap m_subtitleQuota;
-    bool m_subtitleTestBusy = false;
-    QString m_subtitleTestStatus;
+    // Per-plugin voice catalogue/state (#229); the singular members
+    // above mirror the preferred/first voice add-on for old bindings.
+    QMap<QString, QVariantList> m_voiceCatalogues;
+    QMap<QString, QVariantMap> m_voiceStates;
+    QMap<QString, QVariantMap> m_subtitleQuotas;
+    QMap<QString, QVariantMap> m_subtitleTestStates;
+    // Dynamic settings options by "pluginId/key" (#233).
+    QMap<QString, QJsonArray> m_dynamicOptions;
     void noteSubtitleQuota(const QString &pluginId, const QJsonObject &answer);
     void loadSubtitleQuota();
 };

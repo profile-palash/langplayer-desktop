@@ -10,7 +10,7 @@
 
 class QJSEngine;
 class QQmlEngine;
-class QTcpServer;
+class OAuthLoopback;
 
 namespace GoogleApi {
 
@@ -85,12 +85,11 @@ private:
     void setBusy(bool on);
     void setEmail(const QString &email);
     void fail(const QString &text);
-    void onRedirect();
     void exchangeCode(const QString &code);
     void fetchEmail(const QString &accessToken, const QString &refreshToken, int expiresIn);
     void refreshAccessToken(const std::function<void(const QString &token, const QString &error)> &callback);
 
-    QTcpServer *m_server = nullptr;
+    OAuthLoopback *m_server = nullptr;
     QString m_email;
     QString m_accessToken;
     QString m_verifier;

@@ -16,7 +16,7 @@
 #include <QQmlEngine>
 #include <QRandomGenerator>
 #include <QSettings>
-#include <QTcpServer>
+#include "oauthloopback.h"
 #include <QTcpSocket>
 #include <QUrl>
 #include <QUrlQuery>
@@ -89,17 +89,6 @@ QString codeChallenge(const QString &verifier)
     return base64Url(QCryptographicHash::hash(verifier.toUtf8(), QCryptographicHash::Sha256));
 }
 
-void replyHtml(QTcpSocket *socket, const QString &body)
-{
-    const QByteArray html = body.toUtf8();
-    const QByteArray head =
-        QByteArrayLiteral("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: "
-                          "close\r\nContent-Length: ") +
-        QByteArray::number(html.size()) + QByteArrayLiteral("\r\n\r\n");
-    socket->write(head);
-    socket->write(html);
-    socket->disconnectFromHost();
-}
 } // namespace
 
 GoogleAuth::GoogleAuth(QObject *parent)
@@ -194,17 +183,14 @@ void GoogleAuth::fail(const QString &text)
 {
     setBusy(false);
     setError(text);
-    if (m_server) {
+    if (m_server)
         m_server->close();
-        m_server->deleteLater();
-        m_server = nullptr;
-    }
     emit signInFinished(false);
 }
 
 void GoogleAuth::cancel()
 {
-    if (!m_busy && !m_server)
+    if (!m_busy && !(m_server && m_server->listening()))
         return;
     fail(tr("Sign-in cancelled."));
 }
@@ -237,17 +223,31 @@ void GoogleAuth::signIn()
     setBusy(true);
     m_verifier = randomToken(32);
     m_state = randomToken(16);
-    if (m_server) {
-        m_server->close();
-        m_server->deleteLater();
-    }
-    m_server = new QTcpServer(this);
-    if (!m_server->listen(QHostAddress::LocalHost, 0)) {
+    if (!m_server)
+        m_server = new OAuthLoopback(this);
+    const bool started = m_server->start([this](const QUrlQuery &query) -> QString {
+        if (query.queryItemValue(QStringLiteral("state")) != m_state) {
+            fail(tr("Google sign-in was rejected (state mismatch)."));
+            return QStringLiteral("Sign-in could not be confirmed. You can close this window.");
+        }
+        if (!query.queryItemValue(QStringLiteral("error")).isEmpty()) {
+            fail(tr("Google sign-in was cancelled."));
+            return QStringLiteral("Sign-in was cancelled. You can close this window.");
+        }
+        const QString code = query.queryItemValue(QStringLiteral("code"));
+        if (code.isEmpty())
+            return {};
+        m_server->markAnswered();
+        m_server->setDonePage(QStringLiteral("LangPlayer is signed in. You can close this window."));
+        m_server->closeAfter(120000);
+        exchangeCode(code);
+        return QStringLiteral("LangPlayer is signed in. You can close this window.");
+    });
+    if (!started) {
         fail(tr("Couldn't open a local port for Google sign-in."));
         return;
     }
-    connect(m_server, &QTcpServer::newConnection, this, &GoogleAuth::onRedirect);
-    m_redirect = QStringLiteral("http://127.0.0.1:%1").arg(m_server->serverPort());
+    m_redirect = m_server->redirectUri();
 
     QUrl url(QStringLiteral("https://accounts.google.com/o/oauth2/v2/auth"));
     QUrlQuery query;
@@ -265,42 +265,6 @@ void GoogleAuth::signIn()
     url.setQuery(query);
     if (!QDesktopServices::openUrl(url))
         fail(tr("Couldn't open a browser for Google sign-in."));
-}
-
-void GoogleAuth::onRedirect()
-{
-    QTcpSocket *socket = m_server ? m_server->nextPendingConnection() : nullptr;
-    if (!socket)
-        return;
-    connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
-        const QByteArray raw = socket->readAll();
-        const int lineEnd = raw.indexOf("\r\n");
-        const QByteArray request = lineEnd > 0 ? raw.left(lineEnd) : raw;
-        const QList<QByteArray> parts = request.split(' ');
-        QUrl url(QStringLiteral("http://127.0.0.1"));
-        if (parts.size() >= 2)
-            url = QUrl(QStringLiteral("http://127.0.0.1") + QString::fromLatin1(parts.at(1)));
-        const QUrlQuery query(url);
-        if (query.queryItemValue(QStringLiteral("state")) != m_state) {
-            replyHtml(socket, QStringLiteral("<p>Sign-in could not be confirmed. You can close this window.</p>"));
-            fail(tr("Google sign-in was rejected (state mismatch)."));
-            return;
-        }
-        const QString error = query.queryItemValue(QStringLiteral("error"));
-        if (!error.isEmpty()) {
-            replyHtml(socket, QStringLiteral("<p>Sign-in was cancelled. You can close this window.</p>"));
-            fail(tr("Google sign-in was cancelled."));
-            return;
-        }
-        const QString code = query.queryItemValue(QStringLiteral("code"));
-        replyHtml(socket, QStringLiteral("<p>LangPlayer is signed in. You can close this window.</p>"));
-        if (m_server) {
-            m_server->close();
-            m_server->deleteLater();
-            m_server = nullptr;
-        }
-        exchangeCode(code);
-    });
 }
 
 void GoogleAuth::exchangeCode(const QString &code)

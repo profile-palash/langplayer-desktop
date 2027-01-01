@@ -1,3 +1,4 @@
+#include "envgate.h"
 #include "dictionarypacks.h"
 
 #include "apppaths.h"
@@ -56,7 +57,7 @@ DictionaryPacks *DictionaryPacks::create(QQmlEngine *, QJSEngine *)
 }
 QString DictionaryPacks::packsDir()
 {
-    auto o = qEnvironmentVariable("LANGPLAYER_DICTIONARY_PACK_DIR");
+    auto o = EnvGate::devEnv("LANGPLAYER_DICTIONARY_PACK_DIR");
     return o.isEmpty() ? AppPaths::dataDir() + "/dictionary-packs" : o;
 }
 bool DictionaryPacks::versionNewer(const QString &a, const QString &b)

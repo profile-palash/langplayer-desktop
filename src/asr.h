@@ -39,7 +39,7 @@ class AsrEngine : public QObject
     // Speech add-ons the user can pick (#226): [{id, name, engine}].
     Q_PROPERTY(QVariantList engines READ engines NOTIFY pluginChanged)
     Q_PROPERTY(QString currentEngine READ currentEngine NOTIFY currentEngineChanged)
-    // TinyASR downloadable languages: [{code, name, sizeBytes,
+    // Session add-on downloadable languages: [{code, name, sizeBytes,
     // downloaded, alsoIncludes}], downloaded first then A-Z.
     Q_PROPERTY(QVariantList languages READ languages NOTIFY languagesChanged)
     Q_PROPERTY(bool languageBusy READ languageBusy NOTIFY languagesChanged)
@@ -105,10 +105,13 @@ private:
         QString sha256;
     };
 
-    static const QList<ModelInfo> &catalog();
-    static QString modelsDir();
+    static const QList<ModelInfo> &legacyCatalog();
+    // Effective catalogue: the selected speech add-on's declared
+    // modelCatalogue, or the legacy Whisper list for old manifests.
+    QList<ModelInfo> catalog() const;
+    QString modelsDir() const;
     QString modelPath(const QString &id) const;
-    const ModelInfo *findModel(const QString &id) const;
+    bool findModel(const QString &id, ModelInfo *out) const;
     bool modelInstalled(const QString &id) const;
 
     void setStatus(const QString &text);
@@ -132,12 +135,14 @@ private:
     double skipCovered(double t) const;
     bool isCovered(double from, double to) const;
     void onPlayerSeekSettled();
-    CueList runWhisper(const QString &modelFile, const QVector<float> &pcm, double offsetSec, const QString &language);
-    // TinyASR (#226): one session process per generation, model loaded
-    // once, chunks fed as extracted, cues stream back line by line.
-    bool tinyAsrSelected() const;
-    QString tinyAsrPath() const;
-    static QString tinyAsrDataDir();
+    CueList runChunkPlugin(const QString &modelFile, const QVector<float> &pcm, double offsetSec,
+                           const QString &language);
+    // Session speech add-ons (#226/#228): one process per generation,
+    // model loaded once, chunks fed as extracted, cues stream back
+    // line by line, process exits after generation (RAM only active).
+    bool sessionSelected() const;
+    QString selectedSpeechPath() const;
+    QString speechDataDir() const;
     void runLanguageAction(const QString &action, const QString &code, bool thenGenerate);
     void startTinySession();
     void stopTinySession(bool sendDone);

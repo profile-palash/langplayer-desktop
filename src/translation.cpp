@@ -243,6 +243,8 @@ bool TranslationService::yieldToPriority(const JobPtr &job)
     // translation is delayed by one word, never starved (#175).
     if (m_active == job)
         m_active.reset();
+    // Paused, not failed: the same provider resumes this job.
+    job->triedAddonIds.clear();
     qsizetype at = 0;
     while (at < m_queue.size() && m_queue.at(at)->priority)
         ++at;
@@ -257,18 +259,32 @@ void TranslationService::dispatch(JobPtr job)
     // not a LangPlayer release, and there is no built-in provider behind
     // it. The add-on is looked up for every job, so installing or
     // updating one takes effect for new lines without restarting.
-    if (const Plugins::Plugin *addon = Plugins::instance()->translatePluginFor(job->from, job->to)) {
-        dispatchViaAddon(job, addon->id);
+    // Preferred provider for the pair first; providers already tried
+    // for this job are skipped, so a failure falls through to the
+    // next enabled provider before any plain error (#227).
+    const QString pair = QStringLiteral("translate:") + job->from.trimmed().toLower() + u'>' +
+                         job->to.trimmed().toLower();
+    for (const Plugins::Plugin &addon : Plugins::instance()->providersFor(pair)) {
+        if (job->triedAddonIds.contains(addon.id))
+            continue;
+        if (!Plugins::languageMatches(addon.languages, job->from) ||
+            !Plugins::languageMatches(addon.languages, job->to))
+            continue;
+        job->triedAddonIds << addon.id;
+        dispatchViaAddon(job, addon.id);
         return;
     }
-    completeJob(job, tr("Install a translation add-on in Settings → Add-ons to translate new lines."));
+    completeJob(job, job->triedAddonIds.isEmpty()
+                         ? tr("Install a translation add-on in Settings → Add-ons to translate new lines.")
+                         : tr("The translation add-on could not translate that. Check it in "
+                              "Settings → Add-ons, or try again."));
 }
 
 void TranslationService::dispatchViaAddon(JobPtr job, const QString &addonId)
 {
-    const Plugins::Plugin *found = Plugins::instance()->translatePluginFor(job->from, job->to);
-    if (!found || found->id != addonId) {
-        completeJob(job, tr("Install a translation add-on in Settings → Add-ons to translate new lines."));
+    const Plugins::Plugin *found = Plugins::instance()->pluginOfType(QStringLiteral("translate"), addonId);
+    if (!found) {
+        dispatch(job); // removed mid-job: next provider, or plain error
         return;
     }
     // One line, or an older add-on with no batch support: the original
@@ -311,11 +327,9 @@ void TranslationService::dispatchViaAddonSequential(JobPtr job, const QString &a
     }
     if (yieldToPriority(job))
         return;
-    const Plugins::Plugin *found = Plugins::instance()->translatePluginFor(job->from, job->to);
-    if (!found || found->id != addonId) {
-        // Removed or switched off mid-batch: lines already done stay
-        // cached and shown, the rest get the plain install message.
-        completeJob(job, tr("Install a translation add-on in Settings → Add-ons to translate new lines."));
+    const Plugins::Plugin *found = Plugins::instance()->pluginOfType(QStringLiteral("translate"), addonId);
+    if (!found) {
+        dispatch(job);
         return;
     }
     const Plugins::Plugin plugin = *found;
@@ -324,10 +338,9 @@ void TranslationService::dispatchViaAddonSequential(JobPtr job, const QString &a
         plugin, job->texts[at], job->from, job->to,
         [this, job, at, addonId](const QString &translated, const QString &error) {
             if (!error.isEmpty() || translated.isEmpty()) {
-                // Plain message only, never the provider's own words:
-                // lines already done stay cached and shown.
-                completeJob(job, tr("The translation add-on could not translate that. Check it in "
-                                    "Settings → Add-ons, or try again."));
+                // Try the next enabled provider for the remaining
+                // lines; lines already done stay cached and shown.
+                dispatch(job);
                 return;
             }
             job->results[at] = translated;
@@ -445,52 +458,74 @@ void TranslationService::lookup(const QString &input, const QString &lang, const
         callback(result);
         return;
     }
-    const QList<Plugins::Plugin> addons = Plugins::instance()->pluginsOfType(QStringLiteral("dictionary"));
+    // Language routing (#227): providers naming the study/native
+    // languages beat claim-all ones; preferred first; failure tries
+    // the next. nativeLang rides along so meanings can come back in
+    // the user's language.
+    const QString pair = QStringLiteral("dictionary:") + lang.trimmed().toLower() + u'>' +
+                         nativeLang.trimmed().toLower();
+    QList<Plugins::Plugin> addons = Plugins::instance()->providersFor(pair);
+    if (addons.isEmpty())
+        // Old manifests may name only the study language; they still
+        // answer, after any provider naming the pair.
+        addons = Plugins::instance()->providersFor(QStringLiteral("dictionary"));
     if (addons.isEmpty()) {
         callback({});
         return;
     }
     QPointer<QObject> guard(context);
-    const Plugins::Plugin plugin = addons.first();
-    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("lookup")},
-                              {QStringLiteral("word"), word},
-                              {QStringLiteral("lang"), lang}};
-    Plugins::instance()->runTyped(
-        plugin, request, Plugins::kDictionaryTimeoutMs,
-        [guard, callback, plugin](const QJsonObject &json, const QString &error) {
-            if (!guard)
-                return;
-            DictResult result;
-            if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
-                callback(result);
-                return;
-            }
-            result.phonetic = json.value(QStringLiteral("phonetic")).toString().left(200);
-            result.source = json.value(QStringLiteral("source")).toString().left(120);
-            if (result.source.isEmpty())
-                result.source = plugin.name;
-            for (const QJsonValue &item : json.value(QStringLiteral("entries")).toArray()) {
-                if (result.entries.size() >= 3)
-                    break;
-                const QJsonObject entry = item.toObject();
-                DictEntry e;
-                e.partOfSpeech = entry.value(QStringLiteral("pos")).toString().left(80);
-                const QJsonArray defs = entry.value(QStringLiteral("definitions")).toArray();
-                const QJsonArray examples = entry.value(QStringLiteral("examples")).toArray();
-                for (int i = 0; i < defs.size() && e.definitions.size() < 2; ++i) {
-                    const QString def = defs[i].toString().trimmed().left(2000);
-                    if (def.isEmpty())
-                        continue;
-                    e.definitions << def;
-                    e.examples << (i < examples.size() ? examples[i].toString() : QString()).trimmed().left(1000);
+    auto tryNext = std::make_shared<std::function<void(int)>>();
+    *tryNext = [this, guard, callback, addons, word, lang, nativeLang, tryNext](int index) {
+        if (index >= addons.size()) {
+            if (guard)
+                callback({});
+            return;
+        }
+        const Plugins::Plugin plugin = addons.at(index);
+        const QJsonObject request{{QStringLiteral("action"), QStringLiteral("lookup")},
+                                  {QStringLiteral("word"), word},
+                                  {QStringLiteral("lang"), lang},
+                                  {QStringLiteral("nativeLang"), nativeLang}};
+        Plugins::instance()->runTyped(
+            plugin, request, Plugins::kDictionaryTimeoutMs,
+            [guard, callback, plugin, index, tryNext](const QJsonObject &json, const QString &error) {
+                if (!guard)
+                    return;
+                DictResult result;
+                if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
+                    (*tryNext)(index + 1);
+                    return;
                 }
-                if (!e.definitions.isEmpty())
-                    result.entries << e;
-            }
-            if (result.entries.isEmpty())
-                result.source.clear();
-            callback(result);
-        });
+                result.phonetic = json.value(QStringLiteral("phonetic")).toString().left(200);
+                result.source = json.value(QStringLiteral("source")).toString().left(120);
+                if (result.source.isEmpty())
+                    result.source = plugin.name;
+                for (const QJsonValue &item : json.value(QStringLiteral("entries")).toArray()) {
+                    if (result.entries.size() >= 3)
+                        break;
+                    const QJsonObject entry = item.toObject();
+                    DictEntry e;
+                    e.partOfSpeech = entry.value(QStringLiteral("pos")).toString().left(80);
+                    const QJsonArray defs = entry.value(QStringLiteral("definitions")).toArray();
+                    const QJsonArray examples = entry.value(QStringLiteral("examples")).toArray();
+                    for (int i = 0; i < defs.size() && e.definitions.size() < 2; ++i) {
+                        const QString def = defs[i].toString().trimmed().left(2000);
+                        if (def.isEmpty())
+                            continue;
+                        e.definitions << def;
+                        e.examples << (i < examples.size() ? examples[i].toString() : QString()).trimmed().left(1000);
+                    }
+                    if (!e.definitions.isEmpty())
+                        result.entries << e;
+                }
+                if (result.entries.isEmpty()) {
+                    (*tryNext)(index + 1);
+                    return;
+                }
+                callback(result);
+            });
+    };
+    (*tryNext)(0);
 }
 
 // ── WordLookup ──────────────────────────────────────────────────────────────
@@ -667,8 +702,8 @@ void WordLookup::speak()
     // switched off, the computer voice speaks instead and the choice
     // is kept for when it returns.
     Plugins *plugins = Plugins::instance();
-    if (AppSettings::instance()->speechProvider() == QStringLiteral("voice")) {
-        const Plugins::Plugin *voice = plugins->voicePluginFor(speechLangBase(lang));
+    if (AppSettings::instance()->speechProvider() != QStringLiteral("system")) {
+        const Plugins::Plugin *voice = plugins->voicePluginFor(lang);
         if (!voice)
             voice = plugins->voicePlugin();
         if (voice) {
@@ -683,7 +718,8 @@ void WordLookup::speak()
             plugins->speak(plugin, word, lang, [this, serial](bool spoken, const QString &message) {
                 if (serial != m_speechSerial || spoken)
                     return;
-                if (message.contains(QStringLiteral("download"), Qt::CaseInsensitive))
+                if (message.startsWith(QStringLiteral("voice-not-downloaded")) ||
+                    message.contains(QStringLiteral("download"), Qt::CaseInsensitive))
                     setSpeechError(tr("This downloaded voice is not downloaded yet. Download it in "
                                       "Settings → Installed plugins, then try again."));
                 else
@@ -707,7 +743,7 @@ bool WordLookup::speakWithTts(const QString &word, const QString &lang)
     // and stay silent; report no voice instead.
     if (!tts || tts->state() == QTextToSpeech::Error)
         return false;
-    const QLocale locale(speechLangBase(lang));
+    const QLocale locale(lang.trimmed().replace(u'_', u'-'));
     const QList<QVoice> voices = tts->availableVoices();
     bool matched = false;
     for (const QVoice &voice : voices) {

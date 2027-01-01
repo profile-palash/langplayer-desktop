@@ -198,16 +198,65 @@ void AppSettings::setAutoPlayWordAudio(bool v) { store("dictionary/autoPlayAudio
 
 QString AppSettings::speechProvider() const
 {
-    // Anything unknown (an old or hand-edited value) means the computer voice.
-    return m_settings.value("dictionary/speechProvider", "system").toString() == QStringLiteral("voice")
-               ? QStringLiteral("voice")
-               : QStringLiteral("system");
+    // "system", the legacy "voice" (migrated to a plugin id by Plugins
+    // once the installed voice add-ons are known), or a voice plugin id.
+    const QString value = m_settings.value("dictionary/speechProvider", "system").toString().trimmed().left(120);
+    return value.isEmpty() ? QStringLiteral("system") : value;
 }
 void AppSettings::setSpeechProvider(const QString &v)
 {
-    store("dictionary/speechProvider", v == QStringLiteral("voice") ? QStringLiteral("voice")
-                                                                     : QStringLiteral("system"),
+    const QString value = v.trimmed().left(120);
+    store("dictionary/speechProvider", value.isEmpty() ? QStringLiteral("system") : value,
           &AppSettings::speechProviderChanged);
+}
+
+// Preferred add-on per capability (#227). Stored as one JSON object so
+// capability keys containing ':' '>' or a host name survive every
+// settings backend (registry subkeys would mangle them on Windows).
+namespace {
+QJsonObject preferredObject(const QSettings &settings)
+{
+    return QJsonDocument::fromJson(settings.value(QStringLiteral("preferredProviders")).toString().toUtf8()).object();
+}
+bool safeCapabilityKey(const QString &capability)
+{
+    if (capability.isEmpty() || capability.size() > 160)
+        return false;
+    for (const QChar c : capability)
+        if (!(c.isLetterOrNumber() || c == u'-' || c == u'_' || c == u':' || c == u'>' || c == u'.'))
+            return false;
+    return true;
+}
+} // namespace
+
+QString AppSettings::preferredProvider(const QString &capability) const
+{
+    if (!safeCapabilityKey(capability))
+        return {};
+    return preferredObject(m_settings).value(capability).toString().left(120);
+}
+
+void AppSettings::setPreferredProvider(const QString &capability, const QString &pluginId)
+{
+    if (!safeCapabilityKey(capability))
+        return;
+    QJsonObject object = preferredObject(m_settings);
+    const QString id = pluginId.trimmed().left(120);
+    if (object.value(capability).toString() == id)
+        return;
+    if (id.isEmpty())
+        object.remove(capability);
+    else
+        object.insert(capability, id);
+    m_settings.setValue(QStringLiteral("preferredProviders"),
+                        QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact)));
+    m_settings.sync();
+    emit preferredProvidersChanged();
+}
+
+QVariantMap AppSettings::preferredProviders() const
+{
+    return preferredObject(m_settings).toVariantMap();
 }
 
 int AppSettings::autoRepeatCount() const
@@ -695,6 +744,11 @@ QString AppSettings::recentSource(const QString &location) const
         q.addBindValue(location);
         if (q.exec() && q.next()) {
             const QString stored = q.value(0).toString().trimmed();
+            if (stored.startsWith(QStringLiteral("plugin:"))) {
+                const qsizetype bar = stored.indexOf(u'|');
+                if (bar > 0)
+                    return stored.mid(bar + 1);
+            }
             if (!stored.isEmpty())
                 return stored;
         }
@@ -829,4 +883,24 @@ void AppSettings::importJson(const QJsonObject &object, bool mergeHistory)
     emit backupPluginIdChanged();
     emit backupStateChanged();
     emit recentChanged();
+    emit preferredProvidersChanged();
+    emit asrPluginIdChanged();
+}
+
+QString AppSettings::recentSourcePluginId(const QString &location) const
+{
+    QSqlDatabase db = historyDb();
+    if (!db.isOpen())
+        return {};
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT source FROM watch_history WHERE location = ?"));
+    q.addBindValue(location);
+    if (q.exec() && q.next()) {
+        const QString stored = q.value(0).toString().trimmed();
+        if (stored.startsWith(QStringLiteral("plugin:"))) {
+            const qsizetype bar = stored.indexOf(u'|');
+            return bar > 0 ? stored.mid(7, bar - 7) : stored.mid(7);
+        }
+    }
+    return {};
 }

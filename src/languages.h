@@ -14,7 +14,8 @@ struct Language {
 namespace Languages {
 
 const QVector<Language> &all();
-// Index into all() for an ISO 639-1, ISO 639-2 or BCP 47 code, or -1.
+// Index into all() for an ISO 639-1, ISO 639-2 or full BCP 47 locale, or -1.
+// all() is data-driven (QLocale) beyond the original list; see languages.cpp.
 int indexOf(const QString &anyCode);
 bool sameLanguage(const QString &a, const QString &b);
 QString displayName(const QString &anyCode);

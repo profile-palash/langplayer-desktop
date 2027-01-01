@@ -28,11 +28,13 @@ class AppSettings : public QObject
     Q_PROPERTY(double gameFontScale READ gameFontScale WRITE setGameFontScale NOTIFY gameFontScaleChanged)
     // Speak a word with Qt text-to-speech when it is clicked.
     Q_PROPERTY(bool autoPlayWordAudio READ autoPlayWordAudio WRITE setAutoPlayWordAudio NOTIFY autoPlayWordAudioChanged)
-    // Who speaks a word (#161): "system" (the computer voice, Qt
-    // text-to-speech, always available as a choice) or "voice" (the
-    // downloaded voice add-on, only offered while that add-on is
-    // installed and switched on; if it is removed or switched off the
-    // computer voice speaks instead, and this choice is kept).
+    // Who speaks a word (#161, #229): "system" (the computer voice,
+    // Qt text-to-speech, always available as a choice) or the id of
+    // one installed voice add-on, named by its manifest name in the
+    // picker. The old stored value "voice" is migrated once to the
+    // installed voice add-on's id. If the chosen add-on is removed or
+    // switched off the computer voice speaks instead, and the choice
+    // is kept for when it returns.
     Q_PROPERTY(QString speechProvider READ speechProvider WRITE setSpeechProvider NOTIFY speechProviderChanged)
     // How many times Auto plays each subtitle before continuing: 3, 5, 10, 20, or 0 = keep repeating.
     Q_PROPERTY(int autoRepeatCount READ autoRepeatCount WRITE setAutoRepeatCount NOTIFY autoRepeatCountChanged)
@@ -62,6 +64,11 @@ class AppSettings : public QObject
     Q_PROPERTY(QString backupSchedule READ backupSchedule WRITE setBackupSchedule NOTIFY backupScheduleChanged)
     Q_PROPERTY(QString backupPluginId READ backupPluginId WRITE setBackupPluginId NOTIFY backupPluginIdChanged)
     Q_PROPERTY(QStringList recent READ recent NOTIFY recentChanged)
+    // Preferred add-on per capability (#227): capability -> plugin id,
+    // empty/absent = automatic (today's choice). Capabilities are
+    // plain keys like "translate", "translate:en>bn", "source:host",
+    // "word-game:match"; see Plugins::providerGroups().
+    Q_PROPERTY(QVariantMap preferredProviders READ preferredProviders NOTIFY preferredProvidersChanged)
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)
 
 public:
@@ -134,6 +141,10 @@ public:
     QStringList recent() const;
     QVariantList languages() const;
 
+    QString preferredProvider(const QString &capability) const;
+    Q_INVOKABLE void setPreferredProvider(const QString &capability, const QString &pluginId);
+    QVariantMap preferredProviders() const;
+
     Q_INVOKABLE void addRecent(const QString &location, const QString &title = QString());
     Q_INVOKABLE void removeRecent(const QString &location);
     // Remember the real title (e.g. from an online video) for a history entry.
@@ -144,6 +155,9 @@ public:
     Q_INVOKABLE QString recentLabel(const QString &location) const;
     // Small source tag: "Local" file, "Web" direct link, or the source plugin name.
     Q_INVOKABLE QString recentSource(const QString &location) const;
+    // Source plugin id recorded with the entry (#230), empty for
+    // local/web/legacy entries that only stored a display name.
+    Q_INVOKABLE QString recentSourcePluginId(const QString &location) const;
     // The subtitle track/language the user chose as the translation for one
     // video (keyed by its source link/path, like watch history), as an opaque
     // descriptor string Session builds. Empty means automatic translation.
@@ -179,6 +193,7 @@ signals:
     void backupPluginIdChanged();
     void backupStateChanged();
     void recentChanged();
+    void preferredProvidersChanged();
 
 private:
     template <typename T>

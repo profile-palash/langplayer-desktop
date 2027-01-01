@@ -194,7 +194,7 @@ void Session::setPlayer(MpvItem *player)
             if (m_hasMedia && !m_location.isEmpty()) {
                 AppSettings::instance()->addRecent(m_location);
                 if (m_plugin)
-                    AppSettings::instance()->setRecentSource(m_location, m_plugin->name);
+                    AppSettings::instance()->setRecentSource(m_location, QStringLiteral("plugin:") + m_plugin->id + u'|' + m_plugin->name);
             }
             // Title is only trustworthy for this file once it has loaded (mpv may still
             // report the previous file's title while the new one opens).
@@ -319,10 +319,14 @@ void Session::open(const QString &input)
 
     if (plugin) {
         m_plugin = *plugin;
+        m_pluginCandidates.clear();
+        for (const Plugins::Plugin &candidate :
+             Plugins::instance()->providersFor(QStringLiteral("source:") + url.host().toLower()))
+            m_pluginCandidates << candidate.id;
         m_hasMedia = true;
         m_loaded = false;
         AppSettings::instance()->addRecent(m_location);
-        AppSettings::instance()->setRecentSource(m_location, plugin->name);
+        AppSettings::instance()->setRecentSource(m_location, QStringLiteral("plugin:") + plugin->id + u'|' + plugin->name);
         emit mediaChanged();
         emit tracksChanged();
         emit subtitleStatusChanged();
@@ -391,6 +395,7 @@ void Session::close()
     m_asr.cancel();
     ++m_pluginGeneration;
     m_plugin.reset();
+    m_pluginCandidates.clear();
     m_pluginRetries = 0;
     m_pluginRetryPending = false;
     m_pluginPosition = 0;
@@ -1489,25 +1494,55 @@ void Session::onPluginResolved(const QJsonObject &json, const QString &error, in
 {
     if (generation != m_pluginGeneration || !m_hasMedia)
         return;
-    if (!error.isEmpty() || json.isEmpty()) {
-        // Asking the plugin can fail transiently too (its helper hit a network
-        // error or a refused request); retry those, but not errors a retry
-        // cannot fix, like a missing helper the user must install.
-        static const QStringList permanent = {QStringLiteral("install"),    QStringLiteral("not supported"),
-                                              QStringLiteral("private"),    QStringLiteral("sign in"),
-                                              QStringLiteral("age"),        QStringLiteral("removed"),
-                                              QStringLiteral("unavailable")};
-        bool retryable = true;
-        for (const QString &word : permanent) {
-            if (error.contains(word, Qt::CaseInsensitive))
-                retryable = false;
+    if (!error.isEmpty() || json.isEmpty() || !json.value(QStringLiteral("ok")).toBool(true)) {
+        // Structured errorCode / manifest retryClass decide (#230);
+        // substring sniffing is only the legacy fallback for add-ons
+        // that declare neither.
+        const QString code = json.value(QStringLiteral("errorCode")).toString().trimmed().toLower();
+        bool retryable;
+        if (code == QStringLiteral("permanent") || code == QStringLiteral("not-supported") ||
+            code == QStringLiteral("private") || code == QStringLiteral("sign-in-required"))
+            retryable = false;
+        else if (code == QStringLiteral("transient") || code == QStringLiteral("network"))
+            retryable = true;
+        else if (m_plugin && m_plugin->retryClass == QStringLiteral("permanent"))
+            retryable = false;
+        else if (m_plugin && m_plugin->retryClass == QStringLiteral("transient"))
+            retryable = true;
+        else {
+            static const QStringList permanent = {QStringLiteral("install"),    QStringLiteral("not supported"),
+                                                  QStringLiteral("private"),    QStringLiteral("sign in"),
+                                                  QStringLiteral("age"),        QStringLiteral("removed"),
+                                                  QStringLiteral("unavailable")};
+            retryable = true;
+            for (const QString &word : permanent)
+                if (error.contains(word, Qt::CaseInsensitive))
+                    retryable = false;
         }
         if (retryable && schedulePluginRetry())
             return;
+        // Next source provider for this host (#230), then plain error.
+        if (m_plugin) {
+            const qsizetype at = m_pluginCandidates.indexOf(m_plugin->id);
+            for (qsizetype i = at + 1; i < m_pluginCandidates.size(); ++i) {
+                const Plugins::Plugin *next =
+                    Plugins::instance()->pluginOfType(QStringLiteral("source"), m_pluginCandidates.at(i));
+                if (!next)
+                    continue;
+                m_plugin = *next;
+                m_pluginRetries = 0;
+                AppSettings::instance()->setRecentSource(
+                    m_location, QStringLiteral("plugin:") + next->id + u'|' + next->name);
+                resolveWithPlugin(m_qualityHeight, position, paused);
+                return;
+            }
+        }
         const QString name = m_mediaName;
-        // The opened link stays in history even though it failed.
+        const QString message = json.value(QStringLiteral("message")).toString().trimmed();
         close();
-        setError(error.isEmpty() ? tr("Couldn't open %1").arg(name) : error);
+        setError(!error.isEmpty() ? error
+                 : !message.isEmpty() ? message.left(400)
+                                      : tr("Couldn't open %1").arg(name));
         return;
     }
     applyMediaTitle(json.value(QStringLiteral("title")).toString(), true);
@@ -1651,8 +1686,24 @@ void Session::queuePluginSubtitles(const QJsonArray &subtitles)
         entry.impersonate = sub.value(QStringLiteral("impersonate")).toBool();
         entry.translated = sub.value(QStringLiteral("translated")).toBool();
         entry.sourceLanguage = sub.value(QStringLiteral("sourceLanguage")).toString();
+        // Capability flags (#230): an add-on may mark a track
+        // loadable:false / direct:true itself. Core's legacy
+        // translated-track hiding only applies when the add-on
+        // declares hideUndirectTranslated, or declares no subtitle
+        // capability at all (old manifests, behaviour unchanged).
+        if (sub.contains(QStringLiteral("loadable")) && !sub.value(QStringLiteral("loadable")).toBool()) {
+            hidden << entry;
+            continue;
+        }
+        const bool declaredSubtitleCaps =
+            m_plugin && (Plugins::hasCapability(*m_plugin, QStringLiteral("hideUndirectTranslated")) ||
+                         Plugins::hasCapability(*m_plugin, QStringLiteral("pluginSubtitleDownload")) ||
+                         Plugins::hasCapability(*m_plugin, QStringLiteral("directPlaylist")));
+        const bool hideUndirect = !declaredSubtitleCaps ||
+                                  (m_plugin && Plugins::hasCapability(
+                                                   *m_plugin, QStringLiteral("hideUndirectTranslated")));
         bool tlangOnly = false;
-        if (entry.autoGenerated) {
+        if (entry.autoGenerated && hideUndirect && !sub.value(QStringLiteral("direct")).toBool()) {
             // Older add-on (or a video opened before it updated): an
             // auto-translated track's caption URL still names the
             // original language and the translation target.

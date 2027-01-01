@@ -79,7 +79,7 @@ void AsrEngine::setPlayer(MpvItem *player)
     });
 }
 
-const QList<AsrEngine::ModelInfo> &AsrEngine::catalog()
+const QList<AsrEngine::ModelInfo> &AsrEngine::legacyCatalog()
 {
     // Quantized ggml models from the official whisper.cpp Hugging Face repo.
     static const QList<ModelInfo> list = {
@@ -103,24 +103,60 @@ const QList<AsrEngine::ModelInfo> &AsrEngine::catalog()
     return list;
 }
 
-QString AsrEngine::modelsDir()
+QList<AsrEngine::ModelInfo> AsrEngine::catalog() const
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/models/whisper");
+    const QString id = currentEngine();
+    for (const Plugins::SpeechPluginInfo &info : Plugins::instance()->speechPlugins()) {
+        if (info.id != id || info.modelCatalogue.isEmpty())
+            continue;
+        QList<ModelInfo> out;
+        for (const QJsonValue &item : info.modelCatalogue) {
+            const QJsonObject row = item.toObject();
+            out << ModelInfo{row.value(QStringLiteral("id")).toString(),
+                             row.value(QStringLiteral("label")).toString(),
+                             row.value(QStringLiteral("file")).toString(),
+                             row.value(QStringLiteral("url")).toString(),
+                             row.value(QStringLiteral("sizeBytes")).toVariant().toLongLong(),
+                             row.value(QStringLiteral("sha256")).toString()};
+        }
+        if (!out.isEmpty())
+            return out;
+    }
+    return legacyCatalog();
+}
+
+QString AsrEngine::modelsDir() const
+{
+    const QString id = currentEngine();
+    return AppPaths::dataDir() + QStringLiteral("/plugin-data/") +
+           (id.isEmpty() ? QStringLiteral("speech") : id) + QStringLiteral("/models");
 }
 
 QString AsrEngine::modelPath(const QString &id) const
 {
-    const ModelInfo *m = findModel(id);
-    return m ? modelsDir() + u'/' + m->fileName : QString();
+    ModelInfo model;
+    if (!findModel(id, &model))
+        return {};
+    const QString path = modelsDir() + u'/' + model.fileName;
+    if (QFileInfo::exists(path))
+        return path;
+    // Dual-read legacy Whisper models (#228): never force a
+    // re-download of a model already on disk.
+    const QString legacy = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                           QStringLiteral("/models/whisper/") + model.fileName;
+    return QFileInfo::exists(legacy) ? legacy : path;
 }
 
-const AsrEngine::ModelInfo *AsrEngine::findModel(const QString &id) const
+bool AsrEngine::findModel(const QString &id, ModelInfo *out) const
 {
     for (const ModelInfo &m : catalog()) {
-        if (m.id == id)
-            return &m;
+        if (m.id == id) {
+            if (out)
+                *out = m;
+            return true;
+        }
     }
-    return nullptr;
+    return false;
 }
 
 bool AsrEngine::modelInstalled(const QString &id) const
@@ -146,7 +182,7 @@ QVariantList AsrEngine::models() const
 
 void AsrEngine::setCurrentModel(const QString &id)
 {
-    if (!findModel(id))
+    if (!findModel(id, nullptr))
         return;
     AppSettings::instance()->setAsrModel(id);
     emit currentModelChanged();
@@ -211,11 +247,12 @@ void AsrEngine::downloadModel(const QString &id)
         setError(ProService::lockedMessage());
         return;
     }
-    const ModelInfo *info = findModel(id);
-    if (!info) {
+    ModelInfo found;
+    if (!findModel(id, &found)) {
         setError(tr("Unknown model."));
         return;
     }
+    const ModelInfo *info = &found;
     if (busy()) {
         setError(tr("Already busy."));
         return;
@@ -231,10 +268,14 @@ void AsrEngine::downloadModel(const QString &id)
 
 void AsrEngine::deleteModel(const QString &id)
 {
-    const QString path = modelPath(id);
-    if (!path.isEmpty()) {
-        QFile::remove(path);
-        QFile::remove(path + QStringLiteral(".part"));
+    ModelInfo model;
+    if (findModel(id, &model)) {
+        QFile::remove(modelsDir() + u'/' + model.fileName);
+        QFile::remove(modelsDir() + u'/' + model.fileName + QStringLiteral(".part"));
+        const QString legacy = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                               QStringLiteral("/models/whisper/") + model.fileName;
+        QFile::remove(legacy);
+        QFile::remove(legacy + QStringLiteral(".part"));
     }
     emit modelsChanged();
     setStatus(tr("Model removed."));
@@ -319,7 +360,7 @@ void AsrEngine::generate(const QString &mediaPath, double startSeconds, double d
         emit failed(m_errorText);
         return;
     }
-    if (tinyAsrSelected()) {
+    if (sessionSelected()) {
         // Language pack downloads to storage first (no-op when already
         // there), then one session process makes subtitles chunk by chunk.
         m_generateAfterDownload = true;
@@ -334,8 +375,8 @@ void AsrEngine::generate(const QString &mediaPath, double startSeconds, double d
         return;
     }
     const QString id = currentModel();
-    const ModelInfo *info = findModel(id);
-    if (!info) {
+    ModelInfo found;
+    if (!findModel(id, &found)) {
         setError(tr("Pick an ASR model in Settings."));
         emit failed(m_errorText);
         return;
@@ -349,7 +390,7 @@ void AsrEngine::generate(const QString &mediaPath, double startSeconds, double d
         m_pendingAudioTrackId = audioTrackId;
         m_pendingStreaming = streaming;
         m_pendingHeaders = httpHeaders;
-        startDownload(*info);
+        startDownload(found);
         return;
     }
     startTranscription(mediaPath, startSeconds, durationSeconds, language, modelPath(id), audioTrackId, streaming,
@@ -382,7 +423,7 @@ void AsrEngine::startTranscription(const QString &mediaPath, double startSeconds
     m_covered.clear();
     setTranscribing(true);
     setProgress(0);
-    if (tinyAsrSelected())
+    if (sessionSelected())
         startTinySession();
     setStatus(streaming ? tr("Waiting for stream buffer…") : tr("Extracting audio…"));
     followPlayhead();
@@ -652,9 +693,9 @@ void AsrEngine::runChunk(double chunkStart, double span)
         const QVector<float> pcm = extractPcm(media, chunkStart, span, aid, headers);
         const bool extractOk = !pcm.isEmpty();
         CueList cues;
-        const bool tiny = tinyAsrSelected();
+        const bool tiny = sessionSelected();
         if (extractOk && !cancel->load() && !tiny)
-            cues = runWhisper(model, pcm, chunkStart, lang);
+            cues = runChunkPlugin(model, pcm, chunkStart, lang);
 
         QMetaObject::invokeMethod(
             this,
@@ -911,13 +952,19 @@ QVariantList AsrEngine::engines() const
 {
     QVariantList out;
     for (const Plugins::SpeechPluginInfo &info : Plugins::instance()->speechPlugins())
-        out << QVariantMap{{"id", info.id}, {"name", info.name}, {"engine", info.engine}};
+        out << QVariantMap{{"id", info.id},
+                           {"name", info.name},
+                           {"engine", info.engine},
+                           {"sessionMode", info.sessionMode},
+                           {"catalogueSize", int(info.modelCatalogue.size())}};
     return out;
 }
 
 QString AsrEngine::currentEngine() const
 {
-    const QString wanted = AppSettings::instance()->asrPluginId();
+    QString wanted = AppSettings::instance()->preferredProvider(QStringLiteral("speech"));
+    if (wanted.isEmpty())
+        wanted = AppSettings::instance()->asrPluginId();
     const auto list = Plugins::instance()->speechPlugins();
     for (const Plugins::SpeechPluginInfo &info : list)
         if (info.id == wanted)
@@ -934,15 +981,17 @@ void AsrEngine::setCurrentEngine(const QString &id)
     for (const Plugins::SpeechPluginInfo &info : Plugins::instance()->speechPlugins()) {
         if (info.id == id) {
             AppSettings::instance()->setAsrPluginId(id);
+            Plugins::instance()->setPreferredProvider(QStringLiteral("speech"), id);
             emit currentEngineChanged();
-            if (info.engine == QStringLiteral("tinyasr"))
+            emit modelsChanged();
+            if (info.sessionMode == QStringLiteral("session"))
                 refreshLanguages();
             return;
         }
     }
 }
 
-bool AsrEngine::tinyAsrSelected() const
+bool AsrEngine::sessionSelected() const
 {
     const QString id = currentEngine();
     for (const Plugins::SpeechPluginInfo &info : Plugins::instance()->speechPlugins())
@@ -951,7 +1000,7 @@ bool AsrEngine::tinyAsrSelected() const
     return false;
 }
 
-QString AsrEngine::tinyAsrPath() const
+QString AsrEngine::selectedSpeechPath() const
 {
     for (const Plugins::SpeechPluginInfo &info : Plugins::instance()->speechPlugins())
         if (info.engine == QStringLiteral("tinyasr"))
@@ -959,7 +1008,7 @@ QString AsrEngine::tinyAsrPath() const
     return {};
 }
 
-QString AsrEngine::tinyAsrDataDir()
+QString AsrEngine::speechDataDir() const
 {
     // Downloaded language packs live in storage, never in RAM; the
     // model only loads while subtitles are being made.
@@ -968,7 +1017,7 @@ QString AsrEngine::tinyAsrDataDir()
 
 void AsrEngine::refreshLanguages()
 {
-    if (!m_languageBusy && !tinyAsrPath().isEmpty())
+    if (!m_languageBusy && !selectedSpeechPath().isEmpty())
         runLanguageAction(QStringLiteral("status"), {}, false);
 }
 
@@ -988,7 +1037,7 @@ void AsrEngine::removeLanguage(const QString &code)
 
 void AsrEngine::runLanguageAction(const QString &action, const QString &code, bool thenGenerate)
 {
-    const QString plugin = tinyAsrPath();
+    const QString plugin = selectedSpeechPath();
     if (plugin.isEmpty() || m_languageBusy)
         return;
     m_languageBusy = true;
@@ -1000,7 +1049,7 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
     auto *proc = new QProcess(this);
     m_languageProc = proc;
     AddonProcess::prepare(proc);
-    QStringList args{QStringLiteral("--action"), action, QStringLiteral("--data-dir"), tinyAsrDataDir()};
+    QStringList args{QStringLiteral("--action"), action, QStringLiteral("--data-dir"), speechDataDir()};
     if (!code.isEmpty())
         args << QStringLiteral("--lang") << code;
     connect(proc, &QProcess::finished, this, [this, proc, action, thenGenerate](int exitCode, QProcess::ExitStatus) {
@@ -1012,8 +1061,17 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
         const QJsonObject json = QJsonDocument::fromJson(out).object();
         if (action == QStringLiteral("status") && json.value(QStringLiteral("ok")).toBool()) {
             QVariantList rows;
+            const int supported = json.value(QStringLiteral("supportedVersion")).toInt(0);
             for (const QJsonValue &v : json.value(QStringLiteral("languages")).toArray()) {
                 const QJsonObject o = v.toObject();
+                // Newer packs than this add-on build understands stay
+                // hidden (#226); the add-on also filters its own list.
+                const int minVersion = o.value(QStringLiteral("minVersion")).toInt(
+                    o.value(QStringLiteral("version")).toInt(0));
+                if (supported > 0 && minVersion > supported)
+                    continue;
+                if (o.value(QStringLiteral("code")).toString().isEmpty())
+                    continue;
                 rows << QVariantMap{{"code", o.value(QStringLiteral("code")).toString()},
                                     {"name", o.value(QStringLiteral("name")).toString()},
                                     {"sizeBytes", o.value(QStringLiteral("sizeBytes")).toVariant()},
@@ -1048,7 +1106,7 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
 void AsrEngine::startTinySession()
 {
     stopTinySession(false);
-    const QString plugin = tinyAsrPath();
+    const QString plugin = selectedSpeechPath();
     if (plugin.isEmpty())
         return;
     m_tinyProc = new QProcess(this);
@@ -1059,7 +1117,7 @@ void AsrEngine::startTinySession()
             m_tinyPendingId = -1;
             m_extractInFlight = false;
             setTranscribing(false);
-            const QString msg = tr("TinyASR stopped. Try again, or pick Whisper.");
+            const QString msg = tr("The speech add-on stopped. Try again, or pick another speech add-on.");
             setError(msg);
             emit failed(msg);
         }
@@ -1067,7 +1125,7 @@ void AsrEngine::startTinySession()
     m_tinyBuffer.clear();
     m_tinyPendingId = -1;
     m_tinyProc->start(plugin, {QStringLiteral("--session"), QStringLiteral("--language"), m_language,
-                               QStringLiteral("--data-dir"), tinyAsrDataDir()});
+                               QStringLiteral("--data-dir"), speechDataDir()});
 }
 
 void AsrEngine::stopTinySession(bool sendDone)
@@ -1210,13 +1268,13 @@ void AsrEngine::finishTinyChunk(const CueList &cues, bool ok)
 // this binary. Contract: langplayer-whisper-plugin --model <path>
 // --language <code|auto> --offset <seconds> --pcm <float32le 16kHz mono file>
 // prints {"cues":[{"start":s,"end":s,"text":"..."}]} on stdout.
-CueList AsrEngine::runWhisper(const QString &modelFile, const QVector<float> &pcm, double offsetSec,
+CueList AsrEngine::runChunkPlugin(const QString &modelFile, const QVector<float> &pcm, double offsetSec,
                               const QString &language)
 {
     CueList out;
     if (!ProService::instance()->isActive())
         return out;
-    const QString plugin = Plugins::speechPluginPath();
+    const QString plugin = selectedSpeechPath();
     if (pcm.isEmpty() || modelFile.isEmpty() || plugin.isEmpty())
         return out;
     QTemporaryFile pcmFile(QDir::tempPath() + QStringLiteral("/langplayer-asr-XXXXXX.raw"));

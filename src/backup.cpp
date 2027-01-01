@@ -198,6 +198,9 @@ QVariantList BackupService::sections() const
                            {QStringLiteral("name"), plugin.name},
                            {QStringLiteral("version"), plugin.version},
                            {QStringLiteral("auth"), plugin.auth},
+                           {QStringLiteral("authProvider"),
+                            Plugins::hasCapability(plugin, QStringLiteral("authProvider")) ? plugin.auth
+                                                                                           : QString()},
                            {QStringLiteral("fileExport"), plugin.fileExport},
                            {QStringLiteral("lastLabel"), formatWhen(parseIso(lastAt))},
                            {QStringLiteral("sizeLabel"),
@@ -323,18 +326,27 @@ void BackupService::runBackupOnce(const QString &pluginId, const QJsonObject &re
         return;
     }
     const Plugins::Plugin plugin = *found;
-    auto deliver = [this, pluginId, request, retried, done](const QJsonObject &json, const QString &error) {
+    auto deliver = [this, pluginId, request, retried, done, plugin](const QJsonObject &json, const QString &error) {
         const bool unauthorized = error == QStringLiteral("unauthorized") ||
-                                  json.value(QStringLiteral("error")).toString() == QStringLiteral("unauthorized");
-        if (unauthorized && !retried) {
+                                  json.value(QStringLiteral("error")).toString() == QStringLiteral("unauthorized") ||
+                                  json.value(QStringLiteral("errorCode")).toString() ==
+                                      QStringLiteral("unauthorized");
+        if (unauthorized && !retried && plugin.auth == QStringLiteral("google")) {
             GoogleAuth::instance()->invalidateAccessToken();
             runBackupOnce(pluginId, request, true, done);
             return;
         }
         done(json, error);
     };
+    // Generic auth capability (#232): core hands a short-lived token
+    // only for auth providers core itself signs in to (google). Any
+    // other declared authProvider keeps its own credentials in its
+    // generic settings; core just names the provider in the request.
     if (plugin.auth != QStringLiteral("google")) {
-        Plugins::instance()->runBackup(plugin, request, deliver);
+        QJsonObject named = request;
+        if (Plugins::hasCapability(plugin, QStringLiteral("authProvider")) && !plugin.auth.isEmpty())
+            named.insert(QStringLiteral("authProvider"), plugin.auth);
+        Plugins::instance()->runBackup(plugin, named, deliver);
         return;
     }
     if (!GoogleAuth::instance()->signedIn()) {

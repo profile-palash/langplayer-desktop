@@ -6,6 +6,9 @@
 #include <QJsonArray>
 #include <QJsonObject>
 
+#include <functional>
+#include <memory>
+
 ContextAi::ContextAi(QObject *parent)
     : QObject(parent)
 {}
@@ -54,9 +57,9 @@ void ContextAi::explain(const QString &word, const QStringList &lines, const QSt
     // Plugins. Core sends only the word and its dialogue. The add-on is
     // looked up on every explain, so installing or updating it takes
     // effect without restarting. No built-in provider behind it.
-    const Plugins::Plugin *addon = Plugins::instance()->contextPlugin();
-    if (!addon) {
-        finish(serial, {}, tr("Install the Context AI add-on in Settings → Add-ons for word help."));
+    const QList<Plugins::Plugin> addons = Plugins::instance()->pluginsOfType(QStringLiteral("context"));
+    if (addons.isEmpty()) {
+        finish(serial, {}, tr("Install a word help add-on in Settings → Add-ons for word help."));
         return;
     }
     QJsonArray lineArray;
@@ -67,15 +70,23 @@ void ContextAi::explain(const QString &word, const QStringList &lines, const QSt
                               {QStringLiteral("lines"), lineArray},
                               {QStringLiteral("studyLang"), studyLang},
                               {QStringLiteral("nativeLang"), nativeLang}};
-    Plugins::instance()->explain(*addon, request, [this, serial](const QString &text, const QString &error) {
-        if (serial != m_serial)
-            return;
-        if (!text.isEmpty())
-            finish(serial, text, {});
-        else
+    // Preferred word-help provider first, next on failure (#227).
+    auto tryNext = std::make_shared<std::function<void(int)>>();
+    *tryNext = [this, serial, addons, request, tryNext](int index) {
+        if (index >= addons.size()) {
             finish(serial, {},
-                   tr("The Context AI add-on could not explain that. Check it in Settings → Add-ons, "
+                   tr("The word help add-on could not explain that. Check it in Settings → Add-ons, "
                       "or try again."));
-        Q_UNUSED(error);
-    });
+            return;
+        }
+        Plugins::instance()->explain(addons.at(index), request,
+                                     [this, serial, index, tryNext](const QString &text, const QString &error) {
+                                         Q_UNUSED(error);
+                                         if (!text.isEmpty())
+                                             finish(serial, text, {});
+                                         else
+                                             (*tryNext)(index + 1);
+                                     });
+    };
+    (*tryNext)(0);
 }

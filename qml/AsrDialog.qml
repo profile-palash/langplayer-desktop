@@ -22,7 +22,7 @@ Dialog {
     background: Rectangle { color: Theme.bg; radius: 12; border.color: Theme.border }
     standardButtons: Dialog.Close
 
-    readonly property bool tinySelected: dialog.asr && dialog.asr.engines.some(e => e.id === dialog.asr.currentEngine && e.engine === "tinyasr")
+    readonly property bool tinySelected: dialog.asr && dialog.asr.engines.some(e => e.id === dialog.asr.currentEngine && e.sessionMode === "session")
     onOpened: {
         if (dialog.asr) { dialog.asr.refreshPlugin(); if (dialog.tinySelected) dialog.asr.refreshLanguages() }
         const tracks = dialog.session ? dialog.session.audioOptions : []
@@ -47,14 +47,14 @@ Dialog {
             wrapMode: Text.Wrap
             visible: dialog.asr && !dialog.asr.pluginInstalled
             color: Theme.amber
-            text: qsTr("No speech add-on installed. Install Whisper or TinyASR in Settings → Add-ons first.")
+            text: qsTr("No speech add-on installed. Install a speech add-on in Settings → Add-ons first.")
         }
 
-        Label { text: qsTr("Make subtitles with"); font.bold: true; color: Theme.cyan; visible: dialog.asr && dialog.asr.engines.length > 1 }
+        Label { text: qsTr("Make subtitles with"); font.bold: true; color: Theme.cyan; visible: dialog.asr && dialog.asr.engines.length > 0 }
         PlainComboBox {
             Layout.fillWidth: true
             focusPolicy: Qt.NoFocus
-            visible: dialog.asr && dialog.asr.engines.length > 1
+            visible: dialog.asr && dialog.asr.engines.length > 0
             enabled: !dialog.asr || !dialog.asr.busy
             model: dialog.asr ? dialog.asr.engines : []
             textRole: "name"

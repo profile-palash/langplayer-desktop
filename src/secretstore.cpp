@@ -1,3 +1,4 @@
+#include "envgate.h"
 #include "secretstore.h"
 
 #include <QCoreApplication>
@@ -298,7 +299,7 @@ std::unique_ptr<SecretStore::Keychain> makeNativeKeychain()
 {
     // Explicit opt-out (also used by tests): plain settings storage,
     // reported as the plain fallback, never as secure.
-    if (qEnvironmentVariable("LANGPLAYER_SECRET_STORE") == QStringLiteral("plain"))
+    if (EnvGate::devEnv("LANGPLAYER_SECRET_STORE") == QStringLiteral("plain"))
         return nullptr;
 #if defined(Q_OS_WIN)
     return std::make_unique<WindowsKeychain>();

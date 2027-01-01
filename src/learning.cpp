@@ -170,13 +170,18 @@ void LearningGame::setMeaningSource(const QString &source)
     // The choice belongs to the Match add-on's settings (#135); core only
     // mirrors it for readiness counts. Writing it emits Plugins::changed,
     // which reloads through onPluginsChanged.
+    bool wrote = false;
     for (const Plugins::Plugin &plugin : Plugins::instance()->gamePlugins()) {
-        if (plugin.gameKind == u"match") {
-            Plugins::instance()->setPluginSetting(plugin.id, QStringLiteral("meaningSource"), source);
-            return;
-        }
+        if (plugin.gameKind != u"match")
+            continue;
+        for (const QJsonValue &field : plugin.settingsSchema)
+            if (field.toObject().value(QStringLiteral("key")).toString() == QStringLiteral("meaningSource")) {
+                Plugins::instance()->setPluginSetting(plugin.id, QStringLiteral("meaningSource"), source);
+                wrote = true;
+            }
     }
-    reload();
+    if (!wrote)
+        reload();
 }
 
 double LearningGame::accuracy() const
@@ -260,13 +265,17 @@ void LearningGame::refreshCounts()
     // Games exist only while their add-on is installed+enabled (#135).
     bool hasMatch = false;
     bool hasRecall = false;
+    bool meaningRead = false;
     for (const Plugins::Plugin &plugin : Plugins::instance()->gamePlugins()) {
         if (plugin.gameKind == u"match") {
             hasMatch = true;
-            const QString source =
-                Plugins::instance()->pluginSettings(plugin).value(QStringLiteral("meaningSource")).toString();
-            if (source == u"mixed" || source == u"ai" || source == u"dictionary")
-                m_meaningSource = source;
+            if (!meaningRead) {
+                meaningRead = true;
+                const QString source =
+                    Plugins::instance()->pluginSettings(plugin).value(QStringLiteral("meaningSource")).toString();
+                if (source == u"mixed" || source == u"ai" || source == u"dictionary")
+                    m_meaningSource = source;
+            }
         }
         if (plugin.gameKind == u"recall")
             hasRecall = true;
@@ -414,40 +423,50 @@ void LearningGame::reload()
     emit changed();
 }
 
-void LearningGame::deal(const QList<qint64> &avoid)
+void LearningGame::deal(const QList<qint64> &avoid, const QString &wantedId)
 {
-    QString pluginId;
-    for (const Plugins::Plugin &plugin : Plugins::instance()->gamePlugins())
-        if (plugin.gameKind == u"match")
-            pluginId = plugin.id;
-    if (pluginId.isEmpty()) {
-        m_gameError = tr("Install the Match Game add-on in Settings → Add-ons → Games.");
+    // Per-id (#231): two match-kind games are two tabs, each dealing
+    // its own round. No id = preferred/first match game, as before.
+    const Plugins::Plugin *chosen = nullptr;
+    for (const Plugins::Plugin &plugin : Plugins::instance()->gamePlugins()) {
+        if (plugin.gameKind != u"match")
+            continue;
+        if (wantedId.isEmpty() || plugin.id == wantedId) {
+            chosen = Plugins::instance()->gamePlugin(plugin.id);
+            break;
+        }
+    }
+    if (!chosen) {
+        m_gameError = tr("Install a matching game add-on in Settings → Add-ons → Games.");
         clearMatch();
         emit changed();
         return;
     }
     refreshCounts();
     if (!m_matchReady) {
-        m_gameError = tr("Save at least 4 words with meanings to play Match Game.");
+        m_gameError = tr("Save at least 4 words with meanings to play %1.").arg(chosen->name);
         clearMatch();
         emit changed();
         return;
     }
-    requestRound(pluginId, avoid);
+    requestRound(chosen->id, avoid);
 }
 
-void LearningGame::startRound()
+void LearningGame::startRound(const QString &pluginId)
 {
-    if (m_roundActive || m_gameBusy)
+    if (m_gameBusy)
         return;
-    deal(m_lastIds);
+    if (m_roundActive && (pluginId.isEmpty() || pluginId == m_matchPluginId))
+        return;
+    deal(m_lastIds, pluginId);
 }
 
-void LearningGame::nextRound()
+void LearningGame::nextRound(const QString &pluginId)
 {
     const QList<qint64> avoid = m_lastIds;
+    const QString id = pluginId.isEmpty() ? m_matchPluginId : pluginId;
     clearMatch();
-    deal(avoid);
+    deal(avoid, id);
 }
 
 void LearningGame::selectWord(qint64 id)
@@ -688,28 +707,33 @@ int LearningGame::deleteWords(const QVariantList &ids)
     return WordStore::instance()->deleteWords(list);
 }
 
-void LearningGame::startRecall()
+void LearningGame::startRecall(const QString &wantedId)
 {
     if (m_gameBusy)
         return;
-    QString pluginId;
-    for (const Plugins::Plugin &plugin : Plugins::instance()->gamePlugins())
-        if (plugin.gameKind == u"recall")
-            pluginId = plugin.id;
-    if (pluginId.isEmpty()) {
-        m_gameError = tr("Install the Context Recall add-on in Settings → Add-ons → Games.");
+    const Plugins::Plugin *chosen = nullptr;
+    for (const Plugins::Plugin &plugin : Plugins::instance()->gamePlugins()) {
+        if (plugin.gameKind != u"recall")
+            continue;
+        if (wantedId.isEmpty() || plugin.id == wantedId) {
+            chosen = Plugins::instance()->gamePlugin(plugin.id);
+            break;
+        }
+    }
+    if (!chosen) {
+        m_gameError = tr("Install a recall game add-on in Settings → Add-ons → Games.");
         clearRecall();
         emit changed();
         return;
     }
     refreshCounts();
     if (!m_recallReady) {
-        m_gameError = tr("Save at least 4 words with meanings to play Context Recall.");
+        m_gameError = tr("Save at least 4 words with meanings to play %1.").arg(chosen->name);
         clearRecall();
         emit changed();
         return;
     }
-    requestRound(pluginId, m_recallLastIds);
+    requestRound(chosen->id, m_recallLastIds);
 }
 
 void LearningGame::pickRecall(int index)
@@ -762,7 +786,7 @@ void LearningGame::nextRecallRound()
     m_recallComplete = false;
     m_recallActive = false;
     m_recallRevealed = false;
-    startRecall();
+    startRecall(m_recallPluginId);
 }
 
 QVariantList LearningGame::wrongMeaningIds() const
@@ -840,14 +864,14 @@ void LearningGame::startGame(const QString &id)
         return;
     }
     if (plugin->gameKind == u"match") {
-        if (m_roundActive)
-            nextRound();
+        if (m_roundActive && m_matchPluginId == id)
+            nextRound(id);
         else
-            startRound();
+            startRound(id);
         return;
     }
     if (plugin->gameKind == u"recall") {
-        startRecall();
+        startRecall(id);
         return;
     }
     requestRound(id, {});
@@ -890,6 +914,7 @@ void LearningGame::requestRound(const QString &pluginId, const QList<qint64> &av
         avoidIds << id;
     const QJsonObject request{{QStringLiteral("action"), QStringLiteral("round")},
                               {QStringLiteral("game"), plugin.gameKind},
+                              {QStringLiteral("meaningSource"), m_meaningSource},
                               {QStringLiteral("filter"), QJsonObject{{QStringLiteral("range"), m_range},
                                                                      {QStringLiteral("language"), m_languageFilter}}},
                               {QStringLiteral("avoidIds"), avoidIds},

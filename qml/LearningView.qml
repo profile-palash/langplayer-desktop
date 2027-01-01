@@ -53,12 +53,15 @@ Item {
     readonly property int colStreak: 64
     readonly property int colSaved: 128
     readonly property int colGo: 24
-    readonly property bool matchPage: page === "main" && tab === "match"
-    readonly property bool recallPage: page === "main" && tab === "recall"
+    readonly property var currentGame: tab.startsWith("game:")
+                                       ? (game.games.find(g => g.id === tab.slice(5)) || null) : null
+    readonly property bool matchPage: page === "main" && currentGame && currentGame.kind === "match"
+    readonly property bool recallPage: page === "main" && currentGame && currentGame.kind === "recall"
     readonly property bool listPage: page === "main" && (tab === "list")
     readonly property bool statsPage: page === "main" && tab === "stats"
     readonly property bool tutorPage: page === "main" && tab === "tutor" && Plugins.tutorAvailable
-    readonly property bool genericPage: page === "main" && tab.startsWith("game:")
+    readonly property bool genericPage: page === "main" && currentGame
+                                        && currentGame.kind !== "match" && currentGame.kind !== "recall"
     readonly property string genericGameId: genericPage ? tab.slice(5) : ""
     readonly property bool detailPage: page === "detail"
 
@@ -108,34 +111,41 @@ Item {
             return true
         if (name === "tutor")
             return Plugins.tutorAvailable
-        if (name === "match")
-            return game.games.some(g => g.kind === "match")
-        if (name === "recall")
-            return game.games.some(g => g.kind === "recall")
         if (name.startsWith("game:"))
             return game.games.some(g => g.id === name.slice(5))
         return false
     }
+    property bool ensuringGames: false
     function ensureGames() {
+        // Starting a round emits changed, which lands back here;
+        // without the guard the same round starts over and over.
+        if (view.ensuringGames)
+            return
+        view.ensuringGames = true
+        ensureGamesInner()
+        view.ensuringGames = false
+    }
+    function ensureGamesInner() {
         if (view.cueWordId >= 0 && !view.cueWord())
             view.cueWordId = -1
         if (!view.tabAvailable(view.tab))
             view.tab = game.games.length > 0 ? view.gameTabId(game.games[0]) : "list"
-        if (view.tab === "match" && game.matchReady && !game.roundActive && !game.gameBusy)
-            game.startRound()
-        if (view.tab === "recall" && game.recallReady && !game.recallActive && !game.recallComplete && !game.gameBusy)
-            game.startRecall()
-        // Read tab directly: the genericPage binding can still be stale
-        // inside onTabChanged, which left a first click on a game tab blank.
-        if (view.page === "main" && view.tab.startsWith("game:") && !game.genericActive
-                && !game.gameBusy && game.gameError.length === 0)
-            game.startGame(view.tab.slice(5))
+        // Every game tab is game:<id> (#231): two games of one kind
+        // are two tabs, each starting its own add-on.
+        const current = view.currentGame
+        if (current && current.kind === "match" && game.matchReady && !game.gameBusy
+                && (!game.roundActive || game.activeGameId !== current.id))
+            game.startRound(current.id)
+        if (current && current.kind === "recall" && game.recallReady && !game.gameBusy
+                && (!game.recallActive || game.activeGameId !== current.id))
+            game.startRecall(current.id)
+        if (view.page === "main" && current && current.kind !== "match" && current.kind !== "recall"
+                && !game.genericActive && !game.gameBusy && game.gameError.length === 0)
+            game.startGame(current.id)
         view.refreshRows()
         view.syncDetail()
     }
-    function gameTabId(g) {
-        return g.kind === "match" ? "match" : g.kind === "recall" ? "recall" : "game:" + g.id
-    }
+    function gameTabId(g) { return "game:" + g.id }
 
     function refreshRows() {
         view.shownTotal = game.libraryTotal(view.listQuery, view.listStatus)
@@ -310,6 +320,8 @@ Item {
 
     Component.onCompleted: view.ensureGames()
     onTabChanged: view.ensureGames()
+    onCurrentGameChanged: ensureGamesTimer.restart()
+    Timer { id: ensureGamesTimer; interval: 0; onTriggered: view.ensureGames() }
     onListQueryChanged: view.refreshRows()
     onListStatusChanged: view.refreshRows()
     onListSortChanged: view.refreshRows()
@@ -392,9 +404,7 @@ Item {
         function styleFill(name) { return tabs.current === name ? Theme.glassStrong : Theme.glass }
         function styleLine(name) { return "transparent" }
         function styleText(name) { return Theme.text }
-        function tabId(g) {
-            return g.kind === "match" ? "match" : g.kind === "recall" ? "recall" : "game:" + g.id
-        }
+        function tabId(g) { return "game:" + g.id }
 
         Repeater {
             model: tabs.games
@@ -1613,7 +1623,7 @@ Item {
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: qsTr("Games are add-ons. Install Match Game or Context Recall in Settings → Add-ons → Games.")
+                        text: qsTr("Games are add-ons. Install a game in Settings → Add-ons → Games.")
                         color: Theme.muted
                         font.pixelSize: 14
                     }
@@ -2473,7 +2483,7 @@ Item {
                             x: 14
                             y: 14
                             spacing: 6
-                            Label { text: qsTr("Context AI"); color: Theme.muted; font.pixelSize: 12 }
+                            Label { text: qsTr("Word help"); color: Theme.muted; font.pixelSize: 12 }
                             Label {
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
@@ -2481,7 +2491,7 @@ Item {
                                 color: view.detailRow && (view.detailRow.aiContextDefinition || "").length > 0 ? Theme.text : Theme.muted
                                 text: view.detailRow && (view.detailRow.aiContextDefinition || "").length > 0
                                       ? view.detailRow.aiContextDefinition
-                                      : qsTr("No Context AI meaning saved.")
+                                      : qsTr("No word-help meaning saved.")
                             }
                         }
                     }
@@ -2535,13 +2545,24 @@ Item {
                     delegate: PillButton {
                         required property var modelData
                         text: modelData.label
-                        fill: tutorMode.current === modelData.key ? Theme.glassStrong : Theme.glass
+                        fill: tutorMode.current === modelData.id ? Theme.glassStrong : Theme.glass
                         labelColor: Theme.text
-                        bold: tutorMode.current === modelData.key
-                        onClicked: tutorMode.current = modelData.key
+                        bold: tutorMode.current === modelData.id
+                        onClicked: tutorMode.current = modelData.id
                     }
                 }
-                Item { id: tutorMode; property string current: "chat" }
+                Item {
+                    id: tutorMode
+                    property string current: AddonHosts.tutorModes.length > 0 ? AddonHosts.tutorModes[0].id : "chat"
+                    Connections {
+                        target: AddonHosts
+                        function onChanged() {
+                            if (!AddonHosts.tutorModes.some(m => m.id === tutorMode.current)
+                                    && AddonHosts.tutorModes.length > 0)
+                                tutorMode.current = AddonHosts.tutorModes[0].id
+                        }
+                    }
+                }
             }
             TextArea {
                 id: tutorInput

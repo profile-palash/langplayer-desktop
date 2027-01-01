@@ -80,7 +80,8 @@ qt_add_qml_module(langplayer_core
     src/backup.cpp src/backup.h
     src/contextai.cpp src/contextai.h
     src/contextprompt.cpp src/contextprompt.h
-    src/googleauth.cpp src/googleauth.h
+    src/googleauth.cpp
+        src/oauthloopback.cpp src/googleauth.h
     src/learning.cpp src/learning.h
     src/wordstore.cpp src/wordstore.h
     src/plugins.cpp src/plugins.h
@@ -316,7 +317,7 @@ endif()
 if(LANGPLAYER_BUILD_TESTS)
   enable_testing()
   find_package(Qt6 REQUIRED COMPONENTS Test)
-  foreach(name subtitles mkvtap httpsource session ui words updatechecker dictionarypacks downloads pro)
+  foreach(name subtitles mkvtap httpsource session ui words updatechecker dictionarypacks downloads pro pluggable)
     qt_add_executable(tst_${name} tests/tst_${name}.cpp tests/mkvbuilder.h)
     target_include_directories(tst_${name} PRIVATE src tests)
     target_link_libraries(tst_${name} PRIVATE langplayer_core langplayer_coreplugin Qt6::Test)

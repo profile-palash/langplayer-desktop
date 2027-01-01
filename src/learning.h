@@ -160,8 +160,8 @@ public:
     QString genericMessage() const { return m_genericMessage; }
 
     Q_INVOKABLE void reload();
-    Q_INVOKABLE void startRound();
-    Q_INVOKABLE void nextRound();
+    Q_INVOKABLE void startRound(const QString &pluginId = QString());
+    Q_INVOKABLE void nextRound(const QString &pluginId = QString());
     Q_INVOKABLE void selectWord(qint64 id);
     Q_INVOKABLE void selectMeaning(qint64 id);
     Q_INVOKABLE void dropWord(qint64 wordId, qint64 meaningId);
@@ -173,7 +173,7 @@ public:
     // Deletes the given saved words and refreshes. Returns how many were deleted,
     // or -1 when the delete failed and nothing was removed.
     Q_INVOKABLE int deleteWords(const QVariantList &ids);
-    Q_INVOKABLE void startRecall();
+    Q_INVOKABLE void startRecall(const QString &pluginId = QString());
     Q_INVOKABLE void pickRecall(int index);
     Q_INVOKABLE void confirmRecall();
     Q_INVOKABLE void nextRecallRound();
@@ -192,7 +192,7 @@ private:
     bool syncLive();
     void clearMatch();
     void clearRecall();
-    void deal(const QList<qint64> &avoid);
+    void deal(const QList<qint64> &avoid, const QString &pluginId = QString());
     void requestRound(const QString &pluginId, const QList<qint64> &avoid);
     void clearGeneric();
     void onPluginsChanged();

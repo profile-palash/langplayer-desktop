@@ -333,7 +333,7 @@ Popup {
                 }
                 Label {
                     visible: Plugins.contextAvailable
-                    text: qsTr("Context AI")
+                    text: qsTr("Word help")
                     color: Theme.cyan
                     font.bold: true
                     font.pixelSize: 13

@@ -32,7 +32,7 @@ Dialog {
                 model: AddonHosts.podcastFeeds
                 delegate: Button {
                     required property var modelData
-                    text: modelData.name
+                    text: modelData.pluginName ? modelData.name + " · " + modelData.pluginName : modelData.name
                     focusPolicy: Qt.NoFocus
                     highlighted: AddonHosts.podcastFeedId === modelData.id
                     enabled: !AddonHosts.podcastBusy
@@ -42,7 +42,7 @@ Dialog {
                         border.color: Theme.border
                     }
                     contentItem: Label {
-                        text: modelData.name
+                        text: modelData.pluginName ? modelData.name + " · " + modelData.pluginName : modelData.name
                         color: AddonHosts.podcastFeedId === modelData.id ? Theme.bg : Theme.text
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter

@@ -8,6 +8,8 @@
 #include <QJsonObject>
 
 #include <algorithm>
+#include <functional>
+#include <memory>
 
 namespace {
 // An add-on answer is untrusted input: cap every field core shows or
@@ -122,46 +124,66 @@ void SubtitleSearchClient::search(const QString &query, const QString &language)
     const QJsonObject request{{QStringLiteral("action"), QStringLiteral("search")},
                               {QStringLiteral("query"), trimmed},
                               {QStringLiteral("language"), language.trimmed().left(20)}};
-    Plugins::instance()->runSubtitleSearch(
-        found.first(), request, Plugins::kSubtitleSearchTimeoutMs,
-        [this, serial](const QJsonObject &json, const QString &error) {
-            if (serial != m_serial)
-                return;
-            setSearching(false);
-            if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
-                setError(error.isEmpty() ? tr("The subtitle search add-on could not search.") : error);
-                return;
+    // Preferred provider first, next enabled on failure (#227).
+    auto tryNext = std::make_shared<std::function<void(int, const QString &)>>();
+    *tryNext = [this, serial, found, request, tryNext](int index, const QString &lastError) {
+        if (index >= found.size()) {
+            if (serial == m_serial) {
+                setSearching(false);
+                // The provider's plain message (quota, key) reaches
+                // the dialog as-is; generic only when none was given.
+                setError(lastError.isEmpty() ? tr("The subtitle search add-on could not search.")
+                                             : lastError.left(400));
             }
-            QVariantList rows;
-            for (const QJsonValue &item : json.value(QStringLiteral("results")).toArray()) {
-                if (rows.size() >= kMaxResults)
-                    break;
-                const QJsonObject row = item.toObject();
-                const QString id = row.value(QStringLiteral("id")).toString().trimmed();
-                const QString name = row.value(QStringLiteral("name")).toString().trimmed().left(kMaxNameChars);
-                if (id.isEmpty() || id.size() > kMaxIdChars || name.isEmpty())
-                    continue;
-                const qint64 downloads =
-                    std::clamp<qint64>(qint64(row.value(QStringLiteral("downloads")).toDouble()), 0, 1000000000);
-                rows << QVariantMap{
-                    {QStringLiteral("id"), id},
-                    {QStringLiteral("name"), name},
-                    {QStringLiteral("downloads"), downloads},
-                    {QStringLiteral("downloadsLabel"), formatDownloads(downloads)},
-                    {QStringLiteral("language"), row.value(QStringLiteral("language")).toString().trimmed().left(20)},
-                    {QStringLiteral("trusted"), row.value(QStringLiteral("trusted")).toBool()},
-                    {QStringLiteral("hearingImpaired"), row.value(QStringLiteral("hearingImpaired")).toBool()},
-                    {QStringLiteral("hd"), row.value(QStringLiteral("hd")).toBool()},
-                };
-            }
-            m_results = rows;
-            emit resultsChanged();
-            if (rows.isEmpty())
-                setError(tr("No subtitles found."));
-        });
+            return;
+        }
+        Plugins::instance()->runSubtitleSearch(
+            found.at(index), request, Plugins::kSubtitleSearchTimeoutMs,
+            [this, serial, index, found, tryNext](const QJsonObject &json, const QString &error) {
+                if (serial != m_serial)
+                    return;
+                if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
+                    QString message = json.value(QStringLiteral("message")).toString().trimmed();
+                    if (message.isEmpty())
+                        message = error;
+                    (*tryNext)(index + 1, message);
+                    return;
+                }
+                setSearching(false);
+                QVariantList rows;
+                for (const QJsonValue &item : json.value(QStringLiteral("results")).toArray()) {
+                    if (rows.size() >= kMaxResults)
+                        break;
+                    const QJsonObject row = item.toObject();
+                    const QString id = row.value(QStringLiteral("id")).toString().trimmed();
+                    const QString name = row.value(QStringLiteral("name")).toString().trimmed().left(kMaxNameChars);
+                    if (id.isEmpty() || id.size() > kMaxIdChars || name.isEmpty())
+                        continue;
+                    const qint64 downloads =
+                        std::clamp<qint64>(qint64(row.value(QStringLiteral("downloads")).toDouble()), 0, 1000000000);
+                    rows << QVariantMap{
+                        {QStringLiteral("id"), id},
+                        {QStringLiteral("providerId"), found.at(index).id},
+                        {QStringLiteral("providerName"), found.at(index).name},
+                        {QStringLiteral("name"), name},
+                        {QStringLiteral("downloads"), downloads},
+                        {QStringLiteral("downloadsLabel"), formatDownloads(downloads)},
+                        {QStringLiteral("language"), row.value(QStringLiteral("language")).toString().trimmed().left(20)},
+                        {QStringLiteral("trusted"), row.value(QStringLiteral("trusted")).toBool()},
+                        {QStringLiteral("hearingImpaired"), row.value(QStringLiteral("hearingImpaired")).toBool()},
+                        {QStringLiteral("hd"), row.value(QStringLiteral("hd")).toBool()},
+                    };
+                }
+                m_results = rows;
+                emit resultsChanged();
+                if (rows.isEmpty())
+                    setError(tr("No subtitles found."));
+            });
+    };
+    (*tryNext)(0, QString());
 }
 
-void SubtitleSearchClient::download(const QString &id, const QString &name)
+void SubtitleSearchClient::download(const QString &id, const QString &name, const QString &providerId)
 {
     if (id.trimmed().isEmpty() || id.size() > kMaxIdChars)
         return;
@@ -176,8 +198,12 @@ void SubtitleSearchClient::download(const QString &id, const QString &name)
     const QJsonObject request{{QStringLiteral("action"), QStringLiteral("download")},
                               {QStringLiteral("id"), id},
                               {QStringLiteral("name"), name.left(kMaxNameChars)}};
+    Plugins::Plugin provider = found.first();
+    for (const Plugins::Plugin &candidate : found)
+        if (candidate.id == providerId)
+            provider = candidate;
     Plugins::instance()->runSubtitleSearch(
-        found.first(), request, Plugins::kSubtitleDownloadTimeoutMs,
+        provider, request, Plugins::kSubtitleDownloadTimeoutMs,
         [this, serial, name](const QJsonObject &json, const QString &error) {
             if (serial != m_serial)
                 return;
