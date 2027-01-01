@@ -65,6 +65,11 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.17" date="2027-01-02">
+      <description>
+        <p>First setup is now one step at a time, podcasts show channels beside roomier episode cards with search, every kind of add-on can have more than one provider with a preferred choice, and TinyASR can make subtitles from a small language pack for the language you pick.</p>
+      </description>
+    </release>
     <release version="0.1.16" date="2027-01-01">
       <description>
         <p>LangPlayer now starts with a short Free or Pro account setup with Google sign-in. The core app is free; every add-on is part of LangPlayer Pro. The Pro page manages your subscription and account, your word list can be saved to and loaded from a file, and signing out while a video plays now pauses it.</p>
