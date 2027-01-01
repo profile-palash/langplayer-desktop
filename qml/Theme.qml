@@ -89,6 +89,20 @@ QtObject {
     readonly property color glassBgBottom: mix(bg, cyan, 0.06, 0.98)
     readonly property color glassHighlight: Qt.rgba(1, 1, 1, dark ? 0.07 : 0.16)
     readonly property int radius: 12
+    // Spacing and sizes. Never come from a theme.
+    readonly property int spaceXs: 4
+    readonly property int spaceS: 8
+    readonly property int spaceM: 12
+    readonly property int spaceL: 16
+    readonly property int spaceXl: 24
+    readonly property int controlHeight: 36
+    readonly property int rowHeight: 52
+    readonly property int controlRadius: 8
+    readonly property int navWidth: 200
+    readonly property int fieldWidth: 240
+    readonly property int fontTitle: 18
+    readonly property int fontBody: 14
+    readonly property int fontHint: 13
     // Numbers and timecodes keep the system mono font in every theme, so
     // they stay aligned; the theme font carries the rest of the text.
     readonly property string mono: Qt.platform.os === "windows" ? "Consolas"

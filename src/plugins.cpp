@@ -96,6 +96,29 @@ QStringList normalizedCapabilities(const QStringList &declared)
     return out;
 }
 
+QString settingsSectionKey(const QString &type)
+{
+    // Type wins over category when placing an add-on in Settings (#plain-settings).
+    const QString t = type.trimmed().toLower();
+    if (t == QLatin1String("translate"))
+        return QStringLiteral("languages");
+    if (t == QLatin1String("speech") || t == QLatin1String("subtitle-search") ||
+        t.startsWith(QStringLiteral("subtitle")))
+        return QStringLiteral("subtitles");
+    if (t == QLatin1String("source") || t == QLatin1String("podcast"))
+        return QStringLiteral("watching");
+    if (t == QLatin1String("dictionary") || t == QLatin1String("dictionary-pack") ||
+        t == QLatin1String("voice") || t == QLatin1String("context"))
+        return QStringLiteral("words");
+    if (t == QLatin1String("word-game") || t == QLatin1String("ai-tutor"))
+        return QStringLiteral("practice");
+    if (t == QLatin1String("theme"))
+        return QStringLiteral("look");
+    if (t == QLatin1String("backup"))
+        return QStringLiteral("backup");
+    return QStringLiteral("other");
+}
+
 QString defaultCategory(const QString &type, const QString &kind)
 {
     const QString t = type.isEmpty() ? kind : type;
@@ -1063,6 +1086,68 @@ QString Plugins::categoryOf(const QString &type, const QString &kind, const QStr
     if (!clean.isEmpty())
         return clean;
     return defaultCategory(type, kind);
+}
+
+QString Plugins::settingsSectionFor(const QString &type, const QString &category) const
+{
+    const QString t = type.trimmed().toLower();
+    if (!t.isEmpty())
+        return settingsSectionKey(t);
+    const QString cat = category.trimmed().toLower();
+    if (cat == QLatin1String("video"))
+        return QStringLiteral("watching");
+    if (cat == QLatin1String("subtitle"))
+        return QStringLiteral("subtitles");
+    if (cat == QLatin1String("translation"))
+        return QStringLiteral("languages");
+    if (cat == QLatin1String("dictionary") || cat == QLatin1String("ai"))
+        return QStringLiteral("words");
+    if (cat == QLatin1String("games"))
+        return QStringLiteral("practice");
+    if (cat == QLatin1String("themes"))
+        return QStringLiteral("look");
+    if (cat == QLatin1String("backup"))
+        return QStringLiteral("backup");
+    return QStringLiteral("other");
+}
+
+QString Plugins::addonCatalogGroup(const QString &type, const QString &category) const
+{
+    const QString t = type.trimmed().toLower();
+    if (t == QLatin1String("source") || t == QLatin1String("podcast"))
+        return tr("Videos & podcasts");
+    if (t == QLatin1String("speech") || t == QLatin1String("subtitle-search") ||
+        t.startsWith(QStringLiteral("subtitle")))
+        return tr("Subtitles");
+    if (t == QLatin1String("translate"))
+        return tr("Translation");
+    if (t == QLatin1String("dictionary") || t == QLatin1String("dictionary-pack") ||
+        t == QLatin1String("voice") || t == QLatin1String("context"))
+        return tr("Words & voices");
+    if (t == QLatin1String("word-game") || t == QLatin1String("ai-tutor"))
+        return tr("Practice");
+    if (t == QLatin1String("theme"))
+        return tr("Look");
+    if (t == QLatin1String("backup"))
+        return tr("Backup");
+    const QString cat = category.trimmed().toLower();
+    if (cat == QLatin1String("video"))
+        return tr("Videos & podcasts");
+    if (cat == QLatin1String("subtitle"))
+        return tr("Subtitles");
+    if (cat == QLatin1String("translation"))
+        return tr("Translation");
+    if (cat == QLatin1String("dictionary") || cat == QLatin1String("ai"))
+        return tr("Words & voices");
+    if (cat == QLatin1String("games"))
+        return tr("Practice");
+    if (cat == QLatin1String("themes"))
+        return tr("Look");
+    if (cat == QLatin1String("backup"))
+        return tr("Backup");
+    if (cat.length() > 0)
+        return cat.at(0).toUpper() + cat.mid(1);
+    return tr("Other");
 }
 
 bool Plugins::unsignedMayRun(bool production, bool devOverride)

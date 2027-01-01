@@ -30,22 +30,46 @@ Dialog {
 
     property string pendingSection: ""
     property int currentTab: 0
+    property string currentSection: "languages"
+    function sectionForPage(pageId) {
+        const map = {
+            languages: "languages", translation: "languages",
+            watching: "watching", playback: "watching",
+            subtitles: "subtitles", asr: "subtitles",
+            words: "words", dictionary: "words", context: "words", installed: "words",
+            practice: "practice",
+            backup: "backup",
+            look: "look", appearance: "look",
+            help: "help", about: "help",
+            other: "other",
+            plugins: "addons", pro: "account"
+        }
+        return map[pageId] || pageId
+    }
     function openPage(pageId) {
-        // An add-on page that is not installed/enabled has no surface;
-        // its install path is the Add-ons tab (#133).
-        const shown = pages.some(page => page.id === pageId)
-        pendingSection = shown ? pageId : ""
-        currentTab = pageId === "pro" ? 2 : (pageId === "plugins" || !shown ? 1 : 0)
+        if (pageId === "pro") {
+            pendingSection = ""
+            currentTab = 2
+            open()
+            return
+        }
+        if (pageId === "plugins") {
+            pendingSection = ""
+            currentTab = 1
+            open()
+            return
+        }
+        const section = sectionForPage(pageId)
+        const shown = sections.some(s => s.id === section)
+        pendingSection = shown ? section : ""
+        currentTab = shown ? 0 : 1
         open()
-        if (currentTab === 0)
-            scrollToSection(pageId)
+        if (shown)
+            currentSection = section
     }
     function scrollToSection(pageId) {
-        const item = sectionItems[pageId]
-        if (item)
-            Qt.callLater(() => settingsScroll.contentItem.contentY = Math.max(0, item.y - 12))
+        openPage(pageId)
     }
-    property var sectionItems: ({})
     // The Google sign-in dialog shows its own error while it is open.
     property bool signInOpen: false
     // Everything that can have a live message, for the status line.
@@ -85,33 +109,23 @@ Dialog {
     function catalogueRows(pl) {
         return pl.type === "speech" ? [] : (pl.modelCatalogue || [])
     }
-    function pageMatches(page) {
+    function sectionMatches(section) {
         const q = searchText.trim().toLowerCase()
         if (q.length === 0)
             return true
-        if (page.title.toLowerCase().includes(q) || page.info.toLowerCase().includes(q)
-                || page.group.toLowerCase().includes(q))
+        if (section.title.toLowerCase().includes(q) || section.info.toLowerCase().includes(q))
             return true
-        // Settings search finds installed-plugin fields by plugin name
-        // and field label (#152).
-        return page.id === "installed" && installedSettingPlugins.some(pl =>
+        return installedSettingPlugins.some(pl =>
             pl.name.toLowerCase().includes(q)
             || (pl.settings || []).some(f => (f.label || "").toLowerCase().includes(q)))
     }
-    function firstInGroup(index) {
-        for (let i = 0; i < index; ++i)
-            if (pages[i].group === pages[index].group && pageMatches(pages[i]))
-                return false
-        return true
-    }
     onOpened: {
-        // Paid in the browser, then opened Settings/Add-ons: pick up
-        // the entitlement without a manual Refresh (throttled, and
-        // only when Pro may have just been paid for).
         Pro.refreshIfNeeded()
         if (pendingSection.length > 0)
-            scrollToSection(pendingSection)
+            currentSection = pendingSection
+        pageFlickable.contentY = 0
     }
+    onCurrentSectionChanged: pageFlickable.contentY = 0
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -129,26 +143,24 @@ Dialog {
     // Core pages always show. Add-on feature pages show only while
     // that add-on is installed and enabled (#133); search and the left
     // navigation use this same filtered list, so nothing dead remains.
-    readonly property var allPages: [
-        { id: "languages", group: qsTr("Start"), icon: "translate", title: qsTr("Languages"), info: qsTr("The language you study and your own language.") },
-        { id: "appearance", group: qsTr("Start"), icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, follow your desktop, or a theme add-on.") },
-        { id: "translation", group: qsTr("Watching"), icon: "translate", title: qsTr("Translation"), info: qsTr("Translation add-on for your language.") },
-        { id: "asr", group: qsTr("Watching"), icon: "audio", title: qsTr("Make subtitles"), info: qsTr("Turn speech in a video into subtitles.") },
-        { id: "subtitles", group: qsTr("Watching"), icon: "subtitles", title: qsTr("Subtitles"), info: qsTr("Size and timing of subtitle text.") },
-        { id: "playback", group: qsTr("Watching"), icon: "play", title: qsTr("Video"), info: qsTr("How videos play.") },
-        { id: "dictionary", group: qsTr("Words"), icon: "article", title: qsTr("Dictionary"), info: qsTr("Word meanings and sounds.") },
-        { id: "context", group: qsTr("Words"), icon: "school", title: qsTr("Word help"), info: qsTr("Extra help under a word meaning.") },
-        { id: "backup", group: qsTr("More"), icon: "download", title: qsTr("Backup"), info: qsTr("Keep your saved words safe.") },
-        { id: "installed", group: qsTr("More"), icon: "puzzle", title: qsTr("Installed plugins"), info: qsTr("Settings for add-ons you installed and switched on.") },
-        { id: "about", group: qsTr("More"), icon: "check", title: qsTr("About"), info: qsTr("Version, updates and links.") }
+    // Eight job-based sections (#plain-settings). Old page ids map via sectionForPage().
+    readonly property var allSections: [
+        { id: "languages", icon: "translate", title: qsTr("Languages"), info: qsTr("The language you study, your own language, and translation.") },
+        { id: "watching", icon: "play", title: qsTr("Watching"), info: qsTr("Picture size, quality, touchpad, and video sources.") },
+        { id: "subtitles", icon: "subtitles", title: qsTr("Subtitles"), info: qsTr("How subtitles look, repeat and line up with the video.") },
+        { id: "words", icon: "article", title: qsTr("Words"), info: qsTr("Meanings, pronunciation, and word help.") },
+        { id: "practice", icon: "puzzle", title: qsTr("Practice"), info: qsTr("Word games and the AI tutor.") },
+        { id: "backup", icon: "download", title: qsTr("Backup"), info: qsTr("Keep your saved words safe."), needsBackup: true },
+        { id: "look", icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, follow your desktop, or a theme add-on.") },
+        { id: "help", icon: "check", title: qsTr("Help & about"), info: qsTr("Guide, version, updates and links.") }
     ]
-    readonly property var pages: allPages.filter(page =>
-        page.id !== "translation" || Plugins.translationAvailable)
-        .filter(page => page.id !== "asr" || Plugins.speechAvailable)
-        .filter(page => page.id !== "context" || Plugins.contextAvailable)
-        .filter(page => page.id !== "backup" || Plugins.backupAvailable)
-        .filter(page => page.id !== "installed" || installedSettingPlugins.length > 0
-                || Plugins.providerGroups.length > 0)
+    readonly property bool showOtherSection: Plugins.plugins.some(pl =>
+        pl.enabled && Plugins.settingsSectionFor(pl.type, pl.category) === "other")
+    readonly property var sections: allSections.filter(s => !s.needsBackup || Plugins.backupAvailable)
+        .concat(showOtherSection ? [{ id: "other", icon: "puzzle", title: qsTr("Other add-ons"),
+                                     info: qsTr("Add-ons that do not fit the sections above.") }] : [])
+    // Tests and legacy callers still read pages; mirror section ids.
+    readonly property var pages: sections
     // Translation and Word help pages exist only with their add-on;
     // they show the ready add-on, never a dead provider picker.
     readonly property var translationAddons: Plugins.plugins.filter(pl => pl.type === "translate")
@@ -181,7 +193,7 @@ Dialog {
                     Repeater {
                         model: [{ name: qsTr("All settings"), tab: 0 },
                                 { name: qsTr("Add-ons"), tab: 1 },
-                                { name: qsTr("Pro"), tab: 2 }]
+                                { name: qsTr("Account"), tab: 2 }]
                         delegate: AbstractButton {
                             id: settingsTab
                             required property var modelData
@@ -220,130 +232,121 @@ Dialog {
             // Scrolls on its own: its full height must never push the page
             // under the bar with Close in a small window.
             Flickable {
-                Layout.preferredWidth: 190
+                Layout.preferredWidth: Theme.navWidth
                 Layout.fillHeight: true
-                Layout.leftMargin: 14
-                Layout.topMargin: 18
+                Layout.leftMargin: Theme.spaceM
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 contentHeight: navColumn.implicitHeight
-            ColumnLayout {
-                id: navColumn
-                width: parent.width
-                spacing: 2
-                TextField {
-                    Layout.fillWidth: true
-                    Layout.bottomMargin: 10
-                    placeholderText: qsTr("Search settings…")
-                    placeholderTextColor: Theme.muted
-                    color: Theme.text
-                    leftPadding: 12
-                    rightPadding: 12
-                    topPadding: 0
-                    bottomPadding: 0
-                    verticalAlignment: TextInput.AlignVCenter
-                    onTextChanged: dialog.searchText = text
-                    background: Rectangle { color: Theme.glass; radius: 10 }
-                }
-                Repeater {
-                    model: dialog.pages
-                    delegate: ColumnLayout {
-                        id: navGroup
-                        objectName: "settingsNav-" + modelData.id
-                        required property var modelData
-                        required property int index
+                ColumnLayout {
+                    id: navColumn
+                    width: parent.width
+                    spacing: 2
+                    TextField {
                         Layout.fillWidth: true
-                        spacing: 2
-                        visible: dialog.pageMatches(modelData)
-                        Label {
-                            visible: dialog.firstInGroup(navGroup.index)
-                            text: navGroup.modelData.group
-                            color: Theme.muted
-                            font.pixelSize: 11
-                            font.bold: true
-                            Layout.topMargin: navGroup.index === 0 ? 0 : 10
-                            Layout.leftMargin: 10
-                        }
-                    AbstractButton {
-                        id: navItem
-                        Layout.fillWidth: true
-                        implicitHeight: 38
-                        focusPolicy: Qt.NoFocus
-                        onClicked: dialog.scrollToSection(navGroup.modelData.id)
-                        background: Rectangle {
-                            radius: 10
-                            color: navItem.hovered ? Theme.glass : "transparent"
-                        }
-                        contentItem: RowLayout {
-                            spacing: 10
-                            Icon { name: navGroup.modelData.icon; size: 18; color: Theme.text }
-                            Label {
-                                Layout.fillWidth: true
-                                text: navGroup.modelData.title
-                                color: Theme.text
-                                font.pixelSize: 14
-                                elide: Text.ElideRight
+                        Layout.bottomMargin: Theme.spaceS
+                        implicitHeight: Theme.controlHeight
+                        placeholderText: qsTr("Search settings…")
+                        placeholderTextColor: Theme.muted
+                        color: Theme.text
+                        font.pixelSize: Theme.fontBody
+                        leftPadding: Theme.spaceM
+                        rightPadding: Theme.spaceM
+                        topPadding: 0
+                        bottomPadding: 0
+                        verticalAlignment: TextInput.AlignVCenter
+                        onTextChanged: dialog.searchText = text
+                        background: Rectangle { color: Theme.glass; radius: Theme.controlRadius }
+                    }
+                    Repeater {
+                        model: dialog.sections
+                        delegate: AbstractButton {
+                            id: navItem
+                            objectName: "settingsNav-" + modelData.id
+                            required property var modelData
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            visible: dialog.sectionMatches(modelData)
+                            focusPolicy: Qt.NoFocus
+                            onClicked: dialog.currentSection = modelData.id
+                            background: Rectangle {
+                                radius: Theme.controlRadius
+                                color: dialog.currentSection === navItem.modelData.id ? Theme.glassStrong
+                                       : navItem.hovered ? Theme.glass : "transparent"
                             }
+                            contentItem: RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.spaceM
+                                anchors.rightMargin: Theme.spaceM
+                                spacing: Theme.spaceM
+                                Icon { name: navItem.modelData.icon; size: 18; color: Theme.text }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: navItem.modelData.title
+                                    color: Theme.text
+                                    font.pixelSize: Theme.fontBody
+                                    font.bold: dialog.currentSection === navItem.modelData.id
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
                         }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    }
                     }
                 }
             }
-            }
-        ScrollView {
-        id: settingsScroll
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        clip: true
-        contentWidth: availableWidth
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ColumnLayout {
-            width: settingsScroll.availableWidth
-            spacing: 0
-            Repeater {
-                model: dialog.pages
-                delegate: ColumnLayout {
-                    id: sectionCol
-                    objectName: "settingsSection-" + modelData.id
-                    required property var modelData
-                    required property int index
-                    visible: dialog.pageMatches(modelData)
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 28
-                    Layout.rightMargin: 28
-                    Layout.topMargin: index === 0 ? 20 : 8
-                    Layout.bottomMargin: 20
-                    spacing: 14
-                    Component.onCompleted: dialog.sectionItems[modelData.id] = sectionCol
-                    RowLayout {
+            Flickable {
+                id: pageFlickable
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                contentWidth: width
+                contentHeight: pageBody.implicitHeight + Theme.spaceXl
+                ColumnLayout {
+                    id: pageBody
+                    x: Theme.spaceXl
+                    width: pageFlickable.width - 2 * Theme.spaceXl
+                    spacing: Theme.spaceXl
+                    readonly property var section: dialog.sections.find(s => s.id === dialog.currentSection) || dialog.sections[0]
+                    ColumnLayout {
+                        spacing: Theme.spaceXs
                         Layout.fillWidth: true
-                        spacing: 10
-                        Icon { name: sectionCol.modelData.icon; size: 20; color: Theme.cyan }
-                        Label { text: sectionCol.modelData.title; font.bold: true; font.pixelSize: 17; color: Theme.cyan }
-                        Info { help: sectionCol.modelData.info }
-                        Item { Layout.fillWidth: true }
+                        Label {
+                            objectName: "settingsSection-" + pageBody.section.id
+                            text: pageBody.section.title
+                            color: Theme.text
+                            font.pixelSize: Theme.fontTitle
+                            font.bold: true
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: pageBody.section.info
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontHint
+                        }
                     }
                     Loader {
+                        id: sectionLoader
                         Layout.fillWidth: true
-                        sourceComponent: sectionCol.modelData.id === "languages" ? languagesComp
-                            : sectionCol.modelData.id === "appearance" ? appearanceComp
-                            : sectionCol.modelData.id === "translation" ? translationComp
-                            : sectionCol.modelData.id === "dictionary" ? dictionaryComp
-                            : sectionCol.modelData.id === "context" ? contextComp
-                            : sectionCol.modelData.id === "asr" ? asrComp
-                            : sectionCol.modelData.id === "subtitles" ? subtitlesComp
-                            : sectionCol.modelData.id === "playback" ? playbackComp
-                            : sectionCol.modelData.id === "backup" ? backupComp
-                            : sectionCol.modelData.id === "installed" ? installedComp
-                            : sectionCol.modelData.id === "plugins" ? pluginsComp
-                            : aboutComp
+                        property var host: dialog
+                        sourceComponent: {
+                            switch (dialog.currentSection) {
+                            case "languages": return languagesSectionComp
+                            case "watching": return watchingSectionComp
+                            case "subtitles": return subtitlesSectionComp
+                            case "words": return wordsSectionComp
+                            case "practice": return practiceSectionComp
+                            case "backup": return backupComp
+                            case "look": return appearanceComp
+                            case "help": return aboutComp
+                            case "other": return otherSectionComp
+                            default: return languagesSectionComp
+                            }
+                        }
                     }
-                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border; visible: sectionCol.index < dialog.pages.length - 1 }
                 }
             }
-        }
-        }
         }
         ScrollView {
             id: addonsScroll
@@ -394,40 +397,80 @@ Dialog {
                 anchors.verticalCenter: parent.verticalCenter
                 entries: dialog.statusEntries
             }
-            Button {
+            AppButton {
                 id: closeButton
                 objectName: "settingsCloseButton"
                 anchors.right: parent.right
                 anchors.rightMargin: 24
                 anchors.verticalCenter: parent.verticalCenter
-                height: 36
-                topInset: 0
-                bottomInset: 0
-                topPadding: 0
-                bottomPadding: 0
-                leftPadding: 16
-                rightPadding: 16
                 text: qsTr("Close")
-                focusPolicy: Qt.NoFocus
-                background: Rectangle {
-                    radius: 18
-                    color: closeButton.hovered ? Theme.glassStrong : Theme.glass
-                }
                 onClicked: dialog.close()
             }
         }
     }
-    Component { id: languagesComp; LanguagesPage { host: dialog } }
+    Component {
+        id: languagesSectionComp
+        ColumnLayout {
+            spacing: Theme.spaceXl
+            LanguagesPage { host: dialog }
+            TranslationPage { host: dialog; visible: Plugins.translationAvailable }
+        }
+    }
+    Component {
+        id: watchingSectionComp
+        PlaybackPage { host: dialog }
+    }
+    Component {
+        id: subtitlesSectionComp
+        ColumnLayout {
+            spacing: Theme.spaceXl
+            SubtitlesPage { host: dialog }
+            AsrPage { host: dialog; visible: Plugins.speechAvailable }
+            InstalledPluginsSection {
+                host: dialog
+                pluginFilter: pl => (pl.capabilities || []).includes("quota")
+                                    || (pl.capabilities || []).includes("testConnection")
+                                    || pl.type === "subtitle-search"
+            }
+        }
+    }
+    Component {
+        id: wordsSectionComp
+        ColumnLayout {
+            spacing: Theme.spaceXl
+            DictionaryPage { host: dialog }
+            ContextPage { host: dialog; visible: Plugins.contextAvailable }
+            InstalledPluginsSection {
+                host: dialog
+                pluginFilter: pl => pl.type === "voice" || pl.type === "context"
+                                || (pl.settings || []).length > 0
+                                || host.catalogueRows(pl).length > 0
+            }
+        }
+    }
+    Component {
+        id: practiceSectionComp
+        ColumnLayout {
+            spacing: Theme.spaceXl
+            InstalledPluginsSection {
+                host: dialog
+                pluginFilter: pl => pl.type === "word-game" || pl.type === "ai-tutor"
+            }
+            Repeater {
+                model: Plugins.providerGroups.filter(g => g.capability === "word-game" || g.capability === "ai-tutor")
+                delegate: ProviderPicker { group: modelData }
+            }
+        }
+    }
+    Component {
+        id: otherSectionComp
+        InstalledPluginsSection {
+            host: dialog
+            pluginFilter: pl => Plugins.settingsSectionFor(pl.type, pl.category) === "other"
+        }
+    }
     Component { id: appearanceComp; AppearancePage {} }
-    Component { id: translationComp; TranslationPage { host: dialog } }
-    Component { id: dictionaryComp; DictionaryPage { host: dialog } }
-    Component { id: contextComp; ContextPage { host: dialog } }
-    Component { id: asrComp; AsrPage { host: dialog } }
-    Component { id: subtitlesComp; SubtitlesPage { host: dialog } }
-    Component { id: playbackComp; PlaybackPage { host: dialog } }
     Component { id: backupComp; BackupPage { host: dialog } }
-    Component { id: pluginsComp; PluginsPage { host: dialog } }
-    Component { id: installedComp; InstalledPluginsPage { host: dialog } }
     Component { id: aboutComp; AboutPage {} }
 
     component PageColumn: ColumnLayout {
@@ -2473,27 +2516,8 @@ Dialog {
         //   dictionary packs together.
         // - Video sources: video source add-ons and podcasts.
         function groupOf(e) {
-            // Category comes from the registry/manifest (#234);
-            // unknown kinds get their own group, never Video sources.
-            const category = (e.category || "").toLowerCase()
-            const labels = { "video": qsTr("Video sources"), "subtitle": qsTr("Subtitle"),
-                             "translation": qsTr("Translation"), "dictionary": qsTr("Dictionary"),
-                             "ai": qsTr("AI"), "games": qsTr("Games"), "themes": qsTr("Themes"),
-                             "backup": qsTr("Backup"), "other": qsTr("Other") }
-            if (labels[category])
-                return labels[category]
-            if (category.length > 0)
-                return category.charAt(0).toUpperCase() + category.slice(1)
             const kind = (e.type || e.kind || "").toLowerCase()
-            if (kind === "source" || kind === "podcast") return qsTr("Video sources")
-            if (kind === "speech" || kind.includes("subtitle")) return qsTr("Subtitle")
-            if (kind === "translate") return qsTr("Translation")
-            if (kind === "dictionary" || kind === "dictionary-pack") return qsTr("Dictionary")
-            if (kind === "context" || kind === "ai-tutor" || kind === "voice") return qsTr("AI")
-            if (kind === "word-game") return qsTr("Games")
-            if (kind === "theme") return qsTr("Themes")
-            if (kind === "backup") return qsTr("Backup")
-            return qsTr("Other")
+            return Plugins.addonCatalogGroup(kind, e.category || "")
         }
         function matches(e) {
             const q = query.trim().toLowerCase()
@@ -2524,7 +2548,9 @@ Dialog {
         // Subtitle, Translation, Dictionary (online and offline
         // together), AI (Context AI, AI Tutor and Piper together),
         // Games, Themes, Backup.
-        readonly property var groupOrder: [qsTr("Video sources"), qsTr("Subtitle"), qsTr("Translation"), qsTr("Dictionary"), qsTr("AI"), qsTr("Games"), qsTr("Themes"), qsTr("Backup"), qsTr("Other")]
+        readonly property var groupOrder: [qsTr("Videos & podcasts"), qsTr("Subtitles"), qsTr("Translation"),
+                                          qsTr("Words & voices"), qsTr("Practice"), qsTr("Look"),
+                                          qsTr("Backup"), qsTr("Other")]
         readonly property var groups: {
             const out = []
             const present = []

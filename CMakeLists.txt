@@ -30,6 +30,9 @@ qt_add_library(langplayer_core STATIC)
 
 set(langplayer_qml
   qml/Main.qml
+  qml/AppButton.qml
+  qml/AppSwitch.qml
+  qml/AppTextField.qml
   qml/Theme.qml
   qml/Icon.qml
   qml/IconButton.qml
@@ -56,6 +59,12 @@ set(langplayer_qml
   qml/AsrDialog.qml
   qml/SpeechLanguageList.qml
   qml/StatusLine.qml
+  qml/SettingsGroup.qml
+  qml/SettingsRow.qml
+  qml/SettingsHint.qml
+  qml/SettingsSwitch.qml
+  qml/JobInvite.qml
+  qml/ProviderPicker.qml
   qml/SettingsDialog.qml
   qml/HistoryDialog.qml
   qml/ShortcutsOverlay.qml)

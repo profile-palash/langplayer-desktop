@@ -316,6 +316,12 @@ public:
     // Category for grouping/filtering; unknown types are "other",
     // never silently Video sources (#232).
     static QString categoryOf(const QString &type, const QString &kind, const QString &declared);
+    // Plain-settings: which Settings section owns this add-on (type wins).
+    Q_INVOKABLE QString settingsSectionFor(const QString &type,
+                                           const QString &category = QString()) const;
+    // Add-ons tab group label; same rules as settingsSectionFor (#plain-settings).
+    Q_INVOKABLE QString addonCatalogGroup(const QString &type,
+                                          const QString &category = QString()) const;
     // Install policy (#234), public for tests: may an unsigned manual
     // folder copy run? Production: no. Dev build: yes. The explicit
     // dev override only counts outside production.
