@@ -289,8 +289,7 @@ void AddonHosts::searchPodcasts(const QString &query)
                         {QStringLiteral("query"), query.trimmed().left(300)},
                         {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}};
     if (!foundUrl.isEmpty())
-        request.insert(QStringLiteral("settings"),
-                       QJsonObject{{QStringLiteral("feedUrl"), foundUrl}});
+        request.insert(QStringLiteral("settings"), QJsonObject{{QStringLiteral("feedUrl"), foundUrl}});
     m_podcastBusy = true;
     m_podcastError.clear();
     emit changed();
@@ -340,8 +339,7 @@ void AddonHosts::searchPodcastChannels(const QString &query)
                     if (!url.startsWith(QStringLiteral("https://")))
                         continue;
                     feed.insert(QStringLiteral("feedId"), QStringLiteral("found"));
-                    feed.insert(QStringLiteral("id"),
-                                plugin.id + QStringLiteral(":found-") + QString::number(i++));
+                    feed.insert(QStringLiteral("id"), plugin.id + QStringLiteral(":found-") + QString::number(i++));
                     feed.insert(QStringLiteral("pluginId"), plugin.id);
                     feed.insert(QStringLiteral("pluginName"), plugin.name);
                     list << feed;
@@ -354,7 +352,6 @@ void AddonHosts::searchPodcastChannels(const QString &query)
             emit changed();
         });
 }
-
 
 void AddonHosts::clearPodcasts()
 {
