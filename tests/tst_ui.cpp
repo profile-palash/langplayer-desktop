@@ -16,6 +16,7 @@
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSettings>
@@ -1879,6 +1880,194 @@ print(json.dumps({"ok": True, "languages": [
         QVERIFY(QMetaObject::invokeMethod(settingsDialog, "close"));
         QTest::qWait(300);
         plugins->removePlugin(QStringLiteral("piper"));
+        plugins->removePlugin(QStringLiteral("studio"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+    // The line of live messages beside Close, on its own: which message
+    // shows, what clears itself and what waits for the user.
+    void statusLineOrderAndClearing()
+    {
+        QQmlComponent component(m_engine);
+        component.setData("import LangPlayer\nStatusLine { width: 560; clearAfter: 100 }", QUrl());
+        QScopedPointer<QObject> line(component.create());
+        QVERIFY2(line, qPrintable(component.errorString()));
+        int serial = 0;
+        const auto message = [&](const char *key, const QString &text, const char *kind, int percent = -1) {
+            return QVariantMap{{QStringLiteral("key"), QString::fromLatin1(key)},
+                               {QStringLiteral("text"), text},
+                               {QStringLiteral("busy"), qstrcmp(kind, "busy") == 0},
+                               {QStringLiteral("problem"), qstrcmp(kind, "problem") == 0},
+                               {QStringLiteral("percent"), percent},
+                               {QStringLiteral("serial"), ++serial}};
+        };
+        const auto text = [&] { return line->property("text").toString(); };
+        const auto send = [&](const QVariantList &entries) { line->setProperty("entries", entries); };
+
+        QVariantMap bangla = message("voice", QStringLiteral("Downloading Bangla"), "busy");
+        send({bangla});
+        QTRY_COMPARE(text(), QStringLiteral("Downloading Bangla"));
+        bangla.insert(QStringLiteral("percent"), 42);
+        send({bangla});
+        QTRY_COMPARE(text(), QStringLiteral("Downloading Bangla 42%"));
+
+        // A second job: its message shows, then the first one is back.
+        QVariantMap pack = message("pack", QStringLiteral("Downloading pack"), "busy");
+        send({bangla, pack});
+        QTRY_COMPARE(text(), QStringLiteral("Downloading pack"));
+        // More progress on the older job does not take the line over.
+        bangla.insert(QStringLiteral("percent"), 50);
+        send({bangla, pack});
+        QTest::qWait(50);
+        QCOMPARE(text(), QStringLiteral("Downloading pack"));
+        pack = message("pack", QStringLiteral("Pack ready"), "done");
+        send({bangla, pack});
+        QTRY_COMPARE(text(), QStringLiteral("Pack ready"));
+        QTRY_COMPARE(text(), QStringLiteral("Downloading Bangla 50%"));
+
+        // A problem waits. A new job covers it for a while, never for good.
+        bangla = message("voice", QStringLiteral("Bangla failed"), "problem");
+        send({bangla, pack});
+        QTRY_COMPARE(text(), QStringLiteral("Bangla failed"));
+        QVERIFY(line->property("problem").toBool());
+        QTest::qWait(1200);
+        QCOMPARE(text(), QStringLiteral("Bangla failed"));
+        pack = message("pack", QStringLiteral("Pack again"), "done");
+        send({bangla, pack});
+        QTRY_COMPARE(text(), QStringLiteral("Pack again"));
+        QTRY_COMPARE(text(), QStringLiteral("Bangla failed"));
+        // Dismissed: gone, also when another source changes later.
+        QVERIFY(QMetaObject::invokeMethod(line.data(), "dismiss"));
+        QCOMPARE(text(), QString());
+        pack = message("pack", QString(), "done");
+        send({bangla, pack});
+        QTest::qWait(50);
+        QCOMPARE(text(), QString());
+        // The same words again are a new problem; a new try replaces it.
+        bangla = message("voice", QStringLiteral("Bangla failed"), "problem");
+        send({bangla, pack});
+        QTRY_COMPARE(text(), QStringLiteral("Bangla failed"));
+        bangla = message("voice", QStringLiteral("Downloading Bangla"), "busy");
+        send({bangla, pack});
+        QTRY_COMPARE(text(), QStringLiteral("Downloading Bangla"));
+    }
+
+    void partialDownloadSize()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QDateTime since = QDateTime::currentDateTime().addSecs(-5);
+        QCOMPARE(Plugins::partialDownloadBytes(dir.path(), since), qint64(-1));
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("voices")));
+        QFile part(dir.filePath(QStringLiteral("voices/bn.onnx.part.123")));
+        QVERIFY(part.open(QIODevice::WriteOnly));
+        part.write(QByteArray(500, 'x'));
+        part.close();
+        QCOMPARE(Plugins::partialDownloadBytes(dir.path(), since), qint64(500));
+        // Left behind by an older, stopped download.
+        QCOMPARE(Plugins::partialDownloadBytes(dir.path(), QDateTime::currentDateTime().addSecs(60)), qint64(-1));
+    }
+
+    // Live messages show beside Close on every tab, at the smallest
+    // window too, and only there.
+    void settingsStatusBesideClose()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.filePath(QStringLiteral("plugins")).toUtf8());
+        const auto write = [&](const QString &path, const QByteArray &bytes) {
+            QDir().mkpath(QFileInfo(dir.filePath(path)).absolutePath());
+            QFile file(dir.filePath(path));
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(write(QStringLiteral("plugins/studio/plugin.json"),
+                      R"({"id":"studio","name":"Studio voices","version":"1.0.0","apiVersion":1,"type":"voice",)"
+                      R"("hosts":[],"capabilities":["downloadableVoices"],)"
+                      R"("entry":{"type":"python","file":"main.py"}})"));
+        // Writes 42% of the voice, then waits until the test lets it fail.
+        QVERIFY(write(QStringLiteral("plugins/studio/main.py"), R"PY(import json, os, sys, time
+req = json.loads(sys.stdin.read() or "{}")
+if req.get("action") == "download":
+    data = os.path.join("..", "..", "plugin-data", "studio")
+    os.makedirs(data, exist_ok=True)
+    with open(os.path.join(data, "bn.part"), "wb") as f:
+        f.write(b"x" * 4200)
+    while not os.path.exists("go"):
+        time.sleep(0.05)
+    print(json.dumps({"error": "message", "message": "no"}))
+else:
+    print(json.dumps({"ok": True, "languages": [
+        {"code": "bn", "name": "Bangla", "sizeBytes": 10000, "downloaded": False}]}))
+)PY"));
+        Plugins *plugins = Plugins::instance();
+        plugins->refresh();
+        plugins->setEnabled(QStringLiteral("studio"), true);
+        const QSize before = m_window->size();
+        m_window->resize(760, 520);
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("installed"))));
+        QObject *dialog = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
+        QVERIFY(dialog);
+        const auto item = [&](const char *name) {
+            QList<QQuickItem *> found;
+            collectItems(m_window->contentItem(), QString::fromLatin1(name), found);
+            return found.size() == 1 ? found.first() : nullptr;
+        };
+        const auto shownTexts = [&](const QString &text) {
+            int count = 0;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *at) {
+                if (at->isVisible() && at->inherits("QQuickText") && at->property("text").toString().contains(text))
+                    ++count;
+                for (QQuickItem *child : at->childItems())
+                    walk(child);
+            };
+            walk(m_window->contentItem());
+            return count;
+        };
+        QTRY_VERIFY(item("voiceDownload_studio_bn") && item("voiceDownload_studio_bn")->isEnabled());
+        QQuickItem *bar = item("settingsBottomBar");
+        QQuickItem *close = item("settingsCloseButton");
+        QQuickItem *message = item("statusLineText");
+        QVERIFY(bar && close && message);
+        QCOMPARE(bar->height(), 60.0);
+        const QRectF closeAt = close->mapRectToScene(close->boundingRect());
+
+        QVERIFY(QMetaObject::invokeMethod(item("voiceDownload_studio_bn"), "click"));
+        QTRY_COMPARE(message->property("text").toString(), QStringLiteral("Downloading the Bangla voice… 42%"));
+        QCOMPARE(shownTexts(QStringLiteral("Downloading the Bangla voice")), 1);
+        for (int tab = 0; tab < 3; ++tab) {
+            dialog->setProperty("currentTab", tab);
+            QTest::qWait(50);
+            QVERIFY(message->isVisible());
+            QVERIFY(message->property("text").toString().contains(QStringLiteral("Bangla")));
+        }
+
+        QVERIFY(write(QStringLiteral("plugins/studio/go"), "1"));
+        QTRY_VERIFY(message->property("text").toString().startsWith(QStringLiteral("Could not download the Bangla")));
+        QTRY_VERIFY(!plugins->voiceBusy());
+        QTest::qWait(100);
+        QVERIFY(item("statusLineDismiss") && item("statusLineDismiss")->isVisible());
+        // Two lines, and Close is where it was with nothing over it.
+        QCOMPARE(bar->height(), 60.0);
+        QCOMPARE(close->mapRectToScene(close->boundingRect()), closeAt);
+        QVERIFY(item("statusLineDismiss")->mapRectToScene(item("statusLineDismiss")->boundingRect()).right() <
+                closeAt.left());
+        QVERIFY(message->height() <= bar->height());
+        QVERIFY(QMetaObject::invokeMethod(item("statusLineDismiss"), "click"));
+        QTRY_VERIFY(message->property("text").toString().isEmpty());
+
+        // Every service with live messages reaches the line.
+        QStringList keys;
+        for (const QVariant &entry : dialog->property("statusEntries").toList())
+            keys << entry.toMap().value(QStringLiteral("key")).toString();
+        for (const char *key :
+             {"addons", "registry", "dictionaries", "backup", "google", "update", "account", "speech", "voice:studio"})
+            QVERIFY2(keys.contains(QLatin1String(key)), key);
+
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTest::qWait(300);
+        m_window->resize(before);
         plugins->removePlugin(QStringLiteral("studio"));
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
         plugins->refresh();

@@ -4,6 +4,7 @@
 #include "archive.h"
 #include "envgate.h"
 #include "network.h"
+#include "plugins.h"
 #include "proservice.h"
 #include "streamdownload.h"
 
@@ -20,7 +21,6 @@
 #include <QSettings>
 #include <QSqlDatabase>
 #include <QSqlQuery>
-#include <QTimer>
 #include <QUuid>
 
 #include <algorithm>
@@ -70,20 +70,11 @@ bool DictionaryPacks::versionNewer(const QString &a, const QString &b)
     }
     return false;
 }
-void DictionaryPacks::setStatus(const QString &t, bool b)
+void DictionaryPacks::setStatus(const QString &text, LiveStatus::Kind kind)
 {
-    m_status = t;
-    m_busy = b;
+    m_busy = kind == LiveStatus::Kind::Working;
+    m_live.set(text, kind);
     emit statusChanged();
-    // Finished messages clear themselves; a busy status stays until done.
-    if (!b && !t.isEmpty()) {
-        QTimer::singleShot(6000, this, [this, t] {
-            if (!m_busy && m_status == t) {
-                m_status.clear();
-                emit statusChanged();
-            }
-        });
-    }
 }
 void DictionaryPacks::refresh()
 {
@@ -336,13 +327,14 @@ bool DictionaryPacks::installFromFileForTesting(const QUrl &url)
 {
     QFile f(url.isLocalFile() ? url.toLocalFile() : url.toString());
     if (!f.open(QIODevice::ReadOnly) || f.size() > kMax) {
-        setStatus(f.isOpen() ? tr("Dictionary pack is too large.") : tr("Could not read that file."));
+        setStatus(f.isOpen() ? tr("Dictionary pack is too large.") : tr("Could not read that file."),
+                  LiveStatus::Kind::Problem);
         return false;
     }
     QString e;
     bool ok = installPackageFile(f.fileName(), {}, {}, &e);
     if (!ok)
-        setStatus(e);
+        setStatus(e, LiveStatus::Kind::Problem);
     return ok;
 }
 void DictionaryPacks::setEnabled(const QString &id, bool enabled)
@@ -383,6 +375,13 @@ void DictionaryPacks::removePack(const QString &id)
         }
     refresh();
 }
+std::function<void(qint64, qint64)> DictionaryPacks::progressReporter()
+{
+    return [this](qint64 received, qint64 total) {
+        if (m_live.setProgress(received, total))
+            emit statusChanged();
+    };
+}
 void DictionaryPacks::checkUpdate(const QString &id)
 {
     const Pack *found = nullptr;
@@ -396,34 +395,35 @@ void DictionaryPacks::checkUpdate(const QString &id)
         return;
     }
     Pack pack = *found;
-    setStatus(tr("Checking %1 for updates…").arg(pack.name), true);
+    setStatus(tr("Checking %1 for updates…").arg(pack.name), LiveStatus::Kind::Working);
     ProService::instance()->requestPluginDownload(
         pack.id, QStringLiteral("dictionary"),
         [this, pack](const ProService::Download &download, const QString &error) {
             if (!error.isEmpty()) {
-                setStatus(error);
+                setStatus(error, LiveStatus::Kind::Problem);
                 return;
             }
             if (!versionNewer(download.version, pack.version)) {
                 setStatus(tr("%1 is up to date (%2).").arg(pack.name, pack.version));
                 return;
             }
-            setStatus(tr("Downloading %1 %2…").arg(pack.name, download.version), true);
+            setStatus(tr("Downloading %1 %2…").arg(pack.name, download.version), LiveStatus::Kind::Working);
             QNetworkRequest request{QUrl(download.url)};
             request.setTransferTimeout(120000);
             const QString partial = partialDownloadPath();
-            StreamDownload::Download::start(Network::shared(), request, partial, kMax, this,
-                                            [this, pack, download, partial](const StreamDownload::Result &result) {
-                                                QString e;
-                                                const bool ok =
-                                                    result.ok && installPackageFile(partial, result.sha256,
-                                                                                    download.sha256, &e, {}, true);
-                                                QFile::remove(partial);
-                                                if (!result.ok)
-                                                    setStatus(tr("Could not download the %1 update.").arg(pack.name));
-                                                else if (!ok)
-                                                    setStatus(e);
-                                            });
+            StreamDownload::Download::start(
+                Network::shared(), request, partial, kMax, this,
+                [this, pack, download, partial](const StreamDownload::Result &result) {
+                    QString e;
+                    const bool ok =
+                        result.ok && installPackageFile(partial, result.sha256, download.sha256, &e, {}, true);
+                    QFile::remove(partial);
+                    if (!result.ok)
+                        setStatus(tr("Could not download the %1 update.").arg(pack.name), LiveStatus::Kind::Problem);
+                    else if (!ok)
+                        setStatus(e, LiveStatus::Kind::Problem);
+                },
+                progressReporter());
         });
 }
 void DictionaryPacks::installPack(const QString &id)
@@ -434,25 +434,32 @@ void DictionaryPacks::installPack(const QString &id)
         setStatus(ProService::lockedMessage());
         return;
     }
-    setStatus(tr("Downloading dictionary…"), true);
+    // A pack's id is its language; the add-on list has the full name.
+    QString name = id;
+    for (const QVariant &entry : Plugins::instance()->registry())
+        if (entry.toMap().value(QStringLiteral("id")).toString() == id)
+            name = entry.toMap().value(QStringLiteral("name")).toString();
+    setStatus(tr("Downloading %1…").arg(name), LiveStatus::Kind::Working);
     ProService::instance()->requestPluginDownload(
-        id, QStringLiteral("dictionary"), [this](const ProService::Download &download, const QString &error) {
+        id, QStringLiteral("dictionary"), [this, name](const ProService::Download &download, const QString &error) {
             if (!error.isEmpty()) {
-                setStatus(error);
+                setStatus(error, LiveStatus::Kind::Problem);
                 return;
             }
             QNetworkRequest request{QUrl(download.url)};
             request.setTransferTimeout(120000);
             const QString partial = partialDownloadPath();
-            StreamDownload::Download::start(Network::shared(), request, partial, kMax, this,
-                                            [this, download, partial](const StreamDownload::Result &result) {
-                                                QString e;
-                                                const bool ok =
-                                                    result.ok && installPackageFile(partial, result.sha256,
-                                                                                    download.sha256, &e, {}, true);
-                                                QFile::remove(partial);
-                                                if (!ok)
-                                                    setStatus(e.isEmpty() ? tr("Download failed. Try again.") : e);
-                                            });
+            StreamDownload::Download::start(
+                Network::shared(), request, partial, kMax, this,
+                [this, name, download, partial](const StreamDownload::Result &result) {
+                    QString e;
+                    const bool ok =
+                        result.ok && installPackageFile(partial, result.sha256, download.sha256, &e, {}, true);
+                    QFile::remove(partial);
+                    if (!ok)
+                        setStatus(e.isEmpty() ? tr("Could not download %1. Try again.").arg(name) : e,
+                                  LiveStatus::Kind::Problem);
+                },
+                progressReporter());
         });
 }

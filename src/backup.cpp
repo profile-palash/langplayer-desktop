@@ -161,20 +161,26 @@ void BackupService::setBusy(bool on)
     emit changed();
 }
 
-void BackupService::setStatus(const QString &text)
+void BackupService::setStatus(const QString &text, LiveStatus::Kind kind)
 {
-    if (m_status == text)
-        return;
-    m_status = text;
+    m_status.set(text, kind);
     emit changed();
 }
 
 void BackupService::setError(const QString &text)
 {
-    if (m_error == text)
+    if (m_error.text == text)
         return;
-    m_error = text;
+    m_error.set(text, LiveStatus::Kind::Problem);
     emit changed();
+}
+
+QVariantMap BackupService::liveStatus() const
+{
+    LiveStatus live = !m_busy && !m_error.text.isEmpty() ? m_error : m_status;
+    if (m_busy)
+        live.kind = LiveStatus::Kind::Working;
+    return live.toMap();
 }
 
 void BackupService::finishWithError(const QString &error)
@@ -223,7 +229,11 @@ void BackupService::checkSchedule()
                                QDateTime::currentDateTimeUtc()))
         return;
     if (plugin->auth == QStringLiteral("google") && !GoogleAuth::instance()->signedIn()) {
-        setStatus(tr("A backup is due. Sign in with Google to run it."));
+        // Waits for the user, so it must not clear itself; said once,
+        // not on every check, so it can be dismissed.
+        const QString due = tr("A backup is due. Sign in with Google to run it.");
+        if (m_status.text != due)
+            setStatus(due, LiveStatus::Kind::Problem);
         return;
     }
     const QDateTime now = QDateTime::currentDateTimeUtc();
@@ -408,11 +418,16 @@ void BackupService::backupNow(const QString &pluginId)
         setError({});
         setStatus(tr("Backup done."));
         emit changed();
-        refreshArchives(pluginId);
+        refreshArchivesKeeping(pluginId, tr("Backup done."));
     });
 }
 
 void BackupService::refreshArchives(const QString &pluginId)
+{
+    refreshArchivesKeeping(pluginId, {});
+}
+
+void BackupService::refreshArchivesKeeping(const QString &pluginId, const QString &statusAfter)
 {
     if (m_busy)
         return;
@@ -422,9 +437,9 @@ void BackupService::refreshArchives(const QString &pluginId)
     }
     setBusy(true);
     setError({});
-    setStatus(tr("Refreshing backup list…"));
+    setStatus(statusAfter.isEmpty() ? tr("Refreshing backup list…") : statusAfter);
     runBackup(pluginId, QJsonObject{{QStringLiteral("action"), QStringLiteral("list")}},
-              [this, pluginId](const QJsonObject &json, const QString &error) {
+              [this, pluginId, statusAfter](const QJsonObject &json, const QString &error) {
                   if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
                       finishWithError(plainError(json, error, tr("Couldn't load the backup list.")));
                       return;
@@ -447,9 +462,10 @@ void BackupService::refreshArchives(const QString &pluginId)
                   m_archives.insert(pluginId, list);
                   setBusy(false);
                   setError({});
-                  setStatus(list.isEmpty() ? tr("No backups found yet.")
-                                           : (list.size() == 1 ? tr("1 backup found.")
-                                                               : tr("%1 backups found.").arg(list.size())));
+                  setStatus(!statusAfter.isEmpty() ? statusAfter
+                            : list.isEmpty()       ? tr("No backups found yet.")
+                                                   : (list.size() == 1 ? tr("1 backup found.")
+                                                                       : tr("%1 backups found.").arg(list.size())));
                   emit changed();
               });
 }
@@ -492,6 +508,7 @@ void BackupService::deleteArchive(const QString &pluginId, const QString &archiv
         return;
     setBusy(true);
     setError({});
+    setStatus(tr("Deleting backup…"));
     const QJsonObject request{{QStringLiteral("action"), QStringLiteral("delete")}, {QStringLiteral("id"), archiveId}};
     runBackup(pluginId, request, [this, pluginId](const QJsonObject &json, const QString &error) {
         if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
@@ -500,7 +517,7 @@ void BackupService::deleteArchive(const QString &pluginId, const QString &archiv
         }
         setBusy(false);
         setStatus(tr("Backup deleted."));
-        refreshArchives(pluginId);
+        refreshArchivesKeeping(pluginId, tr("Backup deleted."));
     });
 }
 
@@ -515,6 +532,7 @@ void BackupService::exportToFile(const QString &pluginId, const QUrl &file)
         target += QStringLiteral(".tar");
     setBusy(true);
     setError({});
+    setStatus(tr("Exporting to %1…").arg(QFileInfo(target).fileName()));
     const QString stamp = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd'T'HHmmss'Z'"));
     const QString path = tempArchivePath(QStringLiteral("langplayer-backup-%1.tar").arg(stamp));
     QString error;
@@ -547,6 +565,7 @@ void BackupService::importFromFile(const QString &pluginId, const QUrl &file, bo
         return;
     setBusy(true);
     setError({});
+    setStatus(tr("Importing %1…").arg(QFileInfo(source).fileName()));
     const QString path = tempArchivePath(QStringLiteral("import.tar"));
     QFile::remove(path);
     const QJsonObject request{{QStringLiteral("action"), QStringLiteral("import")},

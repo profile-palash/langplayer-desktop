@@ -1,5 +1,7 @@
 #pragma once
 
+#include "livestatus.h"
+
 #include <QDateTime>
 #include <QJsonObject>
 #include <QMap>
@@ -39,6 +41,8 @@ class BackupService : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    // Status or error, whichever counts now.
+    Q_PROPERTY(QVariantMap liveStatus READ liveStatus NOTIFY changed)
     // One section per installed+enabled backup add-on, for the fixed
     // core Backup page: id, name, version, auth, fileExport,
     // lastLabel, sizeLabel, nextLabel, archives (latest 200).
@@ -51,8 +55,9 @@ public:
     static BackupService *create(QQmlEngine *, QJSEngine *);
 
     bool busy() const { return m_busy; }
-    QString status() const { return m_status; }
-    QString error() const { return m_error; }
+    QString status() const { return m_status.text; }
+    QString error() const { return m_error.text; }
+    QVariantMap liveStatus() const;
     QVariantList sections() const;
 
     Q_INVOKABLE void checkSchedule();
@@ -71,7 +76,7 @@ signals:
 
 private:
     void setBusy(bool on);
-    void setStatus(const QString &text);
+    void setStatus(const QString &text, LiveStatus::Kind kind = LiveStatus::Kind::Done);
     void setError(const QString &text);
     bool buildArchive(const QString &path, QString *error);
     bool applyArchive(const QString &path, QString *error, bool alsoSettingsHistory = false);
@@ -84,12 +89,15 @@ private:
     void runBackupOnce(const QString &pluginId, const QJsonObject &request, bool retried,
                        std::function<void(const QJsonObject &, const QString &)> done);
     void finishWithError(const QString &error);
+    // statusAfter: what just happened ("Backup done."), kept in place of
+    // the number of backups found.
+    void refreshArchivesKeeping(const QString &pluginId, const QString &statusAfter);
     void mergeGoogleBackups(const QString &pluginId);
 
     bool m_busy = false;
     QDateTime m_lastAutoAttempt;
-    QString m_status;
-    QString m_error;
+    LiveStatus m_status;
+    LiveStatus m_error;
     QMap<QString, QVariantList> m_archives;
     class QTimer *m_timer = nullptr;
 };

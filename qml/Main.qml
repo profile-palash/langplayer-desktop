@@ -357,6 +357,7 @@ ApplicationWindow {
         sourceComponent: Component {
             SettingsDialog {
                 session: appSession
+                signInOpen: signInLoader.item !== null && (signInLoader.item as SignInDialog).opened
                 onShortcutsRequested: window.openShortcuts()
                 onSignInRequested: (purpose, key) => window.ensure(signInLoader).ask(purpose, key)
             }

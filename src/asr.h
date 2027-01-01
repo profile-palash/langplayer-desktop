@@ -1,5 +1,6 @@
 #pragma once
 
+#include "livestatus.h"
 #include "subtitles.h"
 
 #include <QFuture>
@@ -33,6 +34,9 @@ class AsrEngine : public QObject
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusTextChanged)
     Q_PROPERTY(QString errorText READ errorText NOTIFY errorTextChanged)
+    // Model and language downloads only, for the status line in
+    // Settings: statusText also follows the video being subtitled.
+    Q_PROPERTY(QVariantMap downloadStatus READ downloadStatus NOTIFY downloadStatusChanged)
     Q_PROPERTY(QString currentModel READ currentModel NOTIFY currentModelChanged)
     Q_PROPERTY(QVariantList models READ models NOTIFY modelsChanged)
     Q_PROPERTY(bool pluginInstalled READ pluginInstalled NOTIFY pluginChanged)
@@ -55,6 +59,7 @@ public:
     double progress() const { return m_progress; }
     QString statusText() const { return m_statusText; }
     QString errorText() const { return m_errorText; }
+    QVariantMap downloadStatus() const { return m_downloadLive.toMap(); }
     QString currentModel() const;
     QVariantList models() const;
     bool pluginInstalled() const;
@@ -88,6 +93,7 @@ signals:
     void progressChanged();
     void statusTextChanged();
     void errorTextChanged();
+    void downloadStatusChanged();
     void currentModelChanged();
     void modelsChanged();
     void pluginChanged();
@@ -120,6 +126,8 @@ private:
     void setStatus(const QString &text);
     void setError(const QString &text);
     void setProgress(double p);
+    void setDownloadStatus(const QString &text, LiveStatus::Kind kind);
+    QString languageName(const QString &code) const;
     void setDownloading(bool on);
     void setTranscribing(bool on);
 
@@ -175,6 +183,7 @@ private:
     double m_progress = 0;
     QString m_statusText;
     QString m_errorText;
+    LiveStatus m_downloadLive;
 
     QString m_mediaPath;
     QString m_language;

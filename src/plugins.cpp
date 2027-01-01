@@ -11,7 +11,9 @@
 #include "streamdownload.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
@@ -1014,26 +1016,25 @@ void Plugins::testSubtitleSearch(const QString &id)
     const Plugin *plugin = subtitleSearchPlugin(id);
     if (!plugin || !hasCapability(*plugin, QStringLiteral("testConnection"))) {
         m_subtitleTestStates.insert(
-            id, QVariantMap{{QStringLiteral("busy"), false},
-                            {QStringLiteral("status"),
-                             proActive() ? tr("That subtitle search add-on is not installed or is switched off.")
-                                         : ProService::lockedMessage()}});
+            id, liveState(proActive() ? tr("That subtitle search add-on is not installed or is switched off.")
+                                      : ProService::lockedMessage(),
+                          LiveStatus::Kind::Problem));
         emit subtitleQuotaChanged();
         return;
     }
     m_subtitleTestStates.insert(
-        id, QVariantMap{{QStringLiteral("busy"), true}, {QStringLiteral("status"), tr("Testing connection…")}});
+        id, liveState(tr("Testing the connection to %1…").arg(plugin->name), LiveStatus::Kind::Working));
     emit subtitleQuotaChanged();
     runSubtitleSearch(*plugin, {{QStringLiteral("action"), QStringLiteral("test")}}, kSubtitleSearchTimeoutMs,
-                      [this, id](const QJsonObject &json, const QString &error) {
+                      [this, id, name = plugin->name](const QJsonObject &json, const QString &error) {
                           const QString message = json.value(QStringLiteral("message")).toString().trimmed();
+                          const bool ok = error.isEmpty() && json.value(QStringLiteral("ok")).toBool();
                           const QString status =
                               !error.isEmpty() ? error.left(400)
-                              : json.value(QStringLiteral("ok")).toBool()
-                                  ? (message.isEmpty() ? tr("Connected.") : message.left(400))
-                                  : (message.isEmpty() ? tr("Connection test failed.") : message.left(400));
+                              : ok ? (message.isEmpty() ? tr("Connected to %1.").arg(name) : message.left(400))
+                                   : (message.isEmpty() ? tr("Could not connect to %1.").arg(name) : message.left(400));
                           m_subtitleTestStates.insert(
-                              id, QVariantMap{{QStringLiteral("busy"), false}, {QStringLiteral("status"), status}});
+                              id, liveState(status, ok ? LiveStatus::Kind::Done : LiveStatus::Kind::Problem));
                           emit subtitleQuotaChanged();
                       });
 }
@@ -1646,11 +1647,9 @@ void Plugins::downloadCatalogueItem(const QString &pluginId, const QString &item
     if (m_busy || !proActive())
         return;
     QJsonObject wanted;
-    QString name;
     for (const Plugin &plugin : m_plugins) {
         if (plugin.id != pluginId || !plugin.enabled || plugin.policyBlocked)
             continue;
-        name = plugin.name;
         for (const QJsonValue &item : plugin.modelCatalogue)
             if (item.toObject().value(QStringLiteral("id")).toString() == itemId)
                 wanted = item.toObject();
@@ -1658,7 +1657,7 @@ void Plugins::downloadCatalogueItem(const QString &pluginId, const QString &item
     if (wanted.isEmpty())
         return;
     const QString label = wanted.value(QStringLiteral("label")).toString();
-    setStatus(tr("Downloading %1…").arg(label), true);
+    setStatus(tr("Downloading %1…").arg(label), LiveStatus::Kind::Working);
     QNetworkRequest request{QUrl(wanted.value(QStringLiteral("url")).toString())};
     request.setTransferTimeout(600000);
     const QString partial = partialDownloadPath();
@@ -1666,11 +1665,12 @@ void Plugins::downloadCatalogueItem(const QString &pluginId, const QString &item
         qMax<qint64>(wanted.value(QStringLiteral("sizeBytes")).toVariant().toLongLong() * 2, 64 * 1024 * 1024);
     StreamDownload::Download::start(
         Network::shared(), request, partial, cap, this,
-        [this, pluginId, wanted, label, partial, name](const StreamDownload::Result &result) {
+        [this, pluginId, wanted, label, partial](const StreamDownload::Result &result) {
             const QString sha = wanted.value(QStringLiteral("sha256")).toString();
             if (!result.ok || result.sha256.compare(sha, Qt::CaseInsensitive) != 0) {
                 QFile::remove(partial);
-                setStatus(tr("Could not download %1. Check your connection and try again.").arg(label));
+                setStatus(tr("Could not download %1. Check your connection and try again.").arg(label),
+                          LiveStatus::Kind::Problem);
                 return;
             }
             const QString dest = catalogueItemPath(pluginId, wanted);
@@ -1678,13 +1678,13 @@ void Plugins::downloadCatalogueItem(const QString &pluginId, const QString &item
             QFile::remove(dest);
             if (!QFile::rename(partial, dest)) {
                 QFile::remove(partial);
-                setStatus(tr("Could not save %1 on this computer.").arg(label));
+                setStatus(tr("Could not save %1 on this computer.").arg(label), LiveStatus::Kind::Problem);
                 return;
             }
-            Q_UNUSED(name);
             setStatus(tr("%1 is ready.").arg(label));
             emit changed();
-        });
+        },
+        progressReporter(wanted.value(QStringLiteral("sizeBytes")).toVariant().toLongLong()));
 }
 
 void Plugins::removeCatalogueItem(const QString &pluginId, const QString &itemId)
@@ -1694,7 +1694,8 @@ void Plugins::removeCatalogueItem(const QString &pluginId, const QString &itemId
             continue;
         for (const QJsonValue &item : plugin.modelCatalogue)
             if (item.toObject().value(QStringLiteral("id")).toString() == itemId)
-                QFile::remove(catalogueItemPath(pluginId, item.toObject()));
+                if (QFile::remove(catalogueItemPath(pluginId, item.toObject())))
+                    setStatus(tr("%1 was removed.").arg(item.toObject().value(QStringLiteral("label")).toString()));
     }
     emit changed();
 }
@@ -2032,9 +2033,20 @@ void Plugins::setVoiceState(bool busy, const QString &status)
     emit voiceLanguagesChanged();
 }
 
-void Plugins::setVoiceStateFor(const QString &pluginId, bool busy, const QString &status)
+QVariantMap Plugins::liveState(const QString &text, LiveStatus::Kind kind)
 {
-    m_voiceStates.insert(pluginId, QVariantMap{{QStringLiteral("busy"), busy}, {QStringLiteral("status"), status}});
+    LiveStatus live;
+    live.set(text, kind);
+    QVariantMap state = live.toMap();
+    state.insert(QStringLiteral("status"), text);
+    return state;
+}
+
+void Plugins::setVoiceStateFor(const QString &pluginId, const QString &status, LiveStatus::Kind kind)
+{
+    const bool busy = kind == LiveStatus::Kind::Working;
+    m_voiceStates.insert(pluginId, liveState(status, kind));
+    emit voiceStatesChanged();
     // Singular mirrors follow the chosen/preferred voice add-on.
     const Plugin *voice = voicePlugin();
     if (voice && voice->id == pluginId) {
@@ -2097,10 +2109,11 @@ QVariantList Plugins::validatedVoiceLanguages(const QJsonObject &answer, const Q
 
 void Plugins::refreshVoiceLanguages(const QString &pluginId)
 {
-    refreshVoiceLanguagesKeeping({}, pluginId);
+    refreshVoiceLanguagesKeeping({}, LiveStatus::Kind::Done, pluginId);
 }
 
-void Plugins::refreshVoiceLanguagesKeeping(const QString &statusAfter, const QString &pluginId)
+void Plugins::refreshVoiceLanguagesKeeping(const QString &statusAfter, LiveStatus::Kind kindAfter,
+                                           const QString &pluginId)
 {
     // Per-plugin catalogue (#229): only add-ons declaring
     // downloadableVoices are asked; a speak-only voice add-on gets no
@@ -2116,18 +2129,62 @@ void Plugins::refreshVoiceLanguagesKeeping(const QString &statusAfter, const QSt
     if (m_voiceStates.value(voice->id).value(QStringLiteral("busy")).toBool())
         return;
     const Plugin plugin = *voice;
-    setVoiceStateFor(plugin.id, true, statusAfter.isEmpty() ? tr("Checking downloaded voices…") : statusAfter);
-    runPlugin(
-        plugin, QJsonObject{{QStringLiteral("action"), QStringLiteral("status")}}, kVoiceStatusTimeoutMs,
-        [this, plugin, statusAfter](const QJsonObject &json, const QString &error) {
-            if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
-                m_voiceCatalogues.insert(plugin.id, validatedVoiceLanguages(json, plugin.id, plugin.name));
-            setVoiceStateFor(
-                plugin.id, false,
-                statusAfter.isEmpty() && (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
-                    ? QString()
-                    : (statusAfter.isEmpty() ? tr("Could not check the downloaded voices. Try again.") : statusAfter));
-        });
+    setVoiceStateFor(plugin.id, statusAfter.isEmpty() ? tr("Checking the voices of %1…").arg(plugin.name) : statusAfter,
+                     LiveStatus::Kind::Working);
+    runPlugin(plugin, QJsonObject{{QStringLiteral("action"), QStringLiteral("status")}}, kVoiceStatusTimeoutMs,
+              [this, plugin, statusAfter, kindAfter](const QJsonObject &json, const QString &error) {
+                  const bool ok = error.isEmpty() && json.value(QStringLiteral("ok")).toBool();
+                  if (ok)
+                      m_voiceCatalogues.insert(plugin.id, validatedVoiceLanguages(json, plugin.id, plugin.name));
+                  if (!statusAfter.isEmpty())
+                      setVoiceStateFor(plugin.id, statusAfter, kindAfter);
+                  else if (ok)
+                      setVoiceStateFor(plugin.id, {}, LiveStatus::Kind::Done);
+                  else
+                      setVoiceStateFor(plugin.id, tr("Could not check the voices of %1. Try again.").arg(plugin.name),
+                                       LiveStatus::Kind::Problem);
+              });
+}
+
+qint64 Plugins::partialDownloadBytes(const QString &dir, const QDateTime &since)
+{
+    qint64 bytes = -1;
+    QDirIterator it(dir, {QStringLiteral("*.part*")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QFileInfo info = it.nextFileInfo();
+        if (info.lastModified() >= since)
+            bytes = qMax(bytes, info.size());
+    }
+    return bytes;
+}
+
+void Plugins::watchVoiceDownload(const Plugin &plugin, qint64 sizeBytes)
+{
+    // The add-on does the download and answers only when it is done, so
+    // the percentage comes from its growing ".part" file (docs/PLUGINS.md).
+    // No such file, or no known size: the message shows no number.
+    if (sizeBytes <= 0)
+        return;
+    const int serial = m_voiceStates.value(plugin.id).value(QStringLiteral("serial")).toInt();
+    const QString dir = QDir(plugin.dir).filePath(QStringLiteral("../../plugin-data/") + plugin.id);
+    auto *timer = new QTimer(this);
+    connect(timer, &QTimer::timeout, this,
+            [this, timer, serial, dir, sizeBytes, id = plugin.id, since = QDateTime::currentDateTime()] {
+                QVariantMap state = m_voiceStates.value(id);
+                if (state.value(QStringLiteral("serial")).toInt() != serial) {
+                    timer->deleteLater();
+                    return;
+                }
+                LiveStatus live;
+                live.kind = LiveStatus::Kind::Working;
+                live.percent = state.value(QStringLiteral("percent")).toInt();
+                if (!live.setProgress(partialDownloadBytes(dir, since), sizeBytes))
+                    return;
+                state.insert(QStringLiteral("percent"), live.percent);
+                m_voiceStates.insert(id, state);
+                emit voiceStatesChanged();
+            });
+    timer->start(500);
 }
 
 void Plugins::downloadVoice(const QString &lang, const QString &pluginId)
@@ -2147,19 +2204,24 @@ void Plugins::changeVoice(const QString &lang, bool download, const QString &plu
         return;
     QString code;
     QString name;
+    qint64 sizeBytes = 0;
     for (const QVariant &item : m_voiceCatalogues.value(voice->id)) {
         const QVariantMap row = item.toMap();
         if (row.value(QStringLiteral("code")).toString().compare(lang.trimmed(), Qt::CaseInsensitive) == 0) {
             code = row.value(QStringLiteral("code")).toString();
             name = row.value(QStringLiteral("name")).toString();
+            sizeBytes = row.value(QStringLiteral("sizeBytes")).toLongLong();
             break;
         }
     }
     if (code.isEmpty())
         return;
     const Plugin plugin = *voice;
-    setVoiceStateFor(plugin.id, true,
-                     download ? tr("Downloading the %1 voice…").arg(name) : tr("Removing the %1 voice…").arg(name));
+    setVoiceStateFor(plugin.id,
+                     download ? tr("Downloading the %1 voice…").arg(name) : tr("Removing the %1 voice…").arg(name),
+                     LiveStatus::Kind::Working);
+    if (download)
+        watchVoiceDownload(plugin, sizeBytes);
     const QJsonObject request{
         {QStringLiteral("action"), download ? QStringLiteral("download") : QStringLiteral("remove")},
         {QStringLiteral("lang"), code}};
@@ -2171,9 +2233,9 @@ void Plugins::changeVoice(const QString &lang, bool download, const QString &plu
                 ok ? (download ? tr("The %1 voice is ready.").arg(name) : tr("The %1 voice was removed.").arg(name))
                    : (download ? tr("Could not download the %1 voice. Check your connection and try again.").arg(name)
                                : tr("Could not remove the %1 voice. Try again.").arg(name));
-            m_voiceStates.insert(plugin.id,
-                                 QVariantMap{{QStringLiteral("busy"), false}, {QStringLiteral("status"), message}});
-            refreshVoiceLanguagesKeeping(message, plugin.id);
+            const auto kind = ok ? LiveStatus::Kind::Done : LiveStatus::Kind::Problem;
+            m_voiceStates.insert(plugin.id, liveState(message, kind));
+            refreshVoiceLanguagesKeeping(message, kind, plugin.id);
         });
 }
 
@@ -2348,20 +2410,11 @@ void Plugins::explain(const Plugin &plugin, const QJsonObject &request,
     });
 }
 
-void Plugins::setStatus(const QString &text, bool busy)
+void Plugins::setStatus(const QString &text, LiveStatus::Kind kind)
 {
-    m_status = text;
-    m_busy = busy;
+    m_busy = kind == LiveStatus::Kind::Working;
+    m_live.set(text, kind);
     emit statusChanged();
-    // Finished messages clear themselves; a busy status stays until done.
-    if (!busy && !text.isEmpty()) {
-        QTimer::singleShot(6000, this, [this, text] {
-            if (!m_busy && m_status == text) {
-                m_status.clear();
-                emit statusChanged();
-            }
-        });
-    }
 }
 
 void Plugins::resolve(const Plugin &plugin, const QString &url, int qualityHeight,
@@ -2405,7 +2458,7 @@ void Plugins::runSetupAfterInstall(const Plugin &plugin, const QString &version)
             if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
                 setStatus(tr("Installed %1 %2.").arg(name, version));
             else if (error.startsWith(tr("Could not download Python")))
-                setStatus(tr("Installed %1 %2. %3").arg(name, version, error));
+                setStatus(tr("Installed %1 %2. %3").arg(name, version, error), LiveStatus::Kind::Problem);
             else
                 setStatus(tr("Installed %1 %2. Setup will finish when you first use it.").arg(name, version));
         },
@@ -2472,7 +2525,7 @@ void Plugins::ensurePython(bool announce, std::function<void(const QString &, co
         return;
     m_pythonDownloading = true;
     if (announce)
-        setStatus(tr("Downloading Python for add-ons (one time, about 11 MB)…"), true);
+        setStatus(tr("Downloading Python for add-ons (one time, about 11 MB)…"), LiveStatus::Kind::Working);
     QNetworkRequest request{QUrl(pythonDownloadUrl())};
     request.setTransferTimeout(120000);
     const QString partial = partialDownloadPath();
@@ -2798,7 +2851,7 @@ bool Plugins::installPackageFile(const QString &path, const QString &downloadedS
             continue;
         // Setup is a declared capability (#232), not a type allowlist.
         if (hasCapability(installed, QStringLiteral("setup"))) {
-            setStatus(tr("Setting up %1…").arg(name), true);
+            setStatus(tr("Setting up %1…").arg(name), LiveStatus::Kind::Working);
             runSetupAfterInstall(installed, version);
             return true;
         }
@@ -2819,13 +2872,14 @@ bool Plugins::installFromFileForTesting(const QUrl &url)
     const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxPackageBytes) {
-        setStatus(file.isOpen() ? tr("Plugin package is too large.") : tr("Could not read that file."));
+        setStatus(file.isOpen() ? tr("Plugin package is too large.") : tr("Could not read that file."),
+                  LiveStatus::Kind::Problem);
         return false;
     }
     QString error;
     const bool ok = installPackageFile(file.fileName(), {}, {}, &error);
     if (!ok)
-        setStatus(error);
+        setStatus(error, LiveStatus::Kind::Problem);
     return ok;
 }
 
@@ -2873,36 +2927,37 @@ void Plugins::checkUpdate(const QString &id)
         return;
     }
     const Plugin plugin = *found;
-    setStatus(tr("Checking %1 for updates…").arg(plugin.name), true);
+    setStatus(tr("Checking %1 for updates…").arg(plugin.name), LiveStatus::Kind::Working);
     // Updates come from the same private signed download as installs;
     // a manifest updateUrl is never fetched any more.
     ProService::instance()->requestPluginDownload(
         plugin.id, QStringLiteral("plugin"),
         [this, plugin](const ProService::Download &download, const QString &error) {
             if (!error.isEmpty()) {
-                setStatus(error);
+                setStatus(error, LiveStatus::Kind::Problem);
                 return;
             }
             if (!versionNewer(download.version, plugin.version)) {
                 setStatus(tr("%1 is up to date (%2).").arg(plugin.name, plugin.version));
                 return;
             }
-            setStatus(tr("Downloading %1 %2…").arg(plugin.name, download.version), true);
+            setStatus(tr("Downloading %1 %2…").arg(plugin.name, download.version), LiveStatus::Kind::Working);
             QNetworkRequest request{QUrl(download.url)};
             request.setTransferTimeout(120000);
             const QString partial = partialDownloadPath();
-            StreamDownload::Download::start(Network::shared(), request, partial, kMaxPackageBytes, this,
-                                            [this, plugin, download, partial](const StreamDownload::Result &result) {
-                                                QString installError;
-                                                const bool ok = result.ok && installPackageFile(partial, result.sha256,
-                                                                                                download.sha256,
-                                                                                                &installError, true);
-                                                QFile::remove(partial);
-                                                if (!result.ok)
-                                                    setStatus(tr("Could not download the %1 update.").arg(plugin.name));
-                                                else if (!ok)
-                                                    setStatus(installError);
-                                            });
+            StreamDownload::Download::start(
+                Network::shared(), request, partial, kMaxPackageBytes, this,
+                [this, plugin, download, partial](const StreamDownload::Result &result) {
+                    QString installError;
+                    const bool ok =
+                        result.ok && installPackageFile(partial, result.sha256, download.sha256, &installError, true);
+                    QFile::remove(partial);
+                    if (!result.ok)
+                        setStatus(tr("Could not download the %1 update.").arg(plugin.name), LiveStatus::Kind::Problem);
+                    else if (!ok)
+                        setStatus(installError, LiveStatus::Kind::Problem);
+                },
+                progressReporter());
         });
 }
 
@@ -2926,11 +2981,22 @@ QVariantList Plugins::registry() const
 // before Pro); downloads themselves are private and signed (ProService).
 // Only official LangPlayer add-ons are listed: community/example
 // template entries were removed with the Pro model.
+std::function<void(qint64, qint64)> Plugins::progressReporter(qint64 expected)
+{
+    return [this, expected](qint64 received, qint64 total) {
+        if (m_live.setProgress(received, total > 0 ? total : expected))
+            emit statusChanged();
+    };
+}
+
 void Plugins::refreshRegistry()
 {
     const QString registryUrl = EnvGate::devEnv(
         "LANGPLAYER_REGISTRY_URL",
         QStringLiteral("https://raw.githubusercontent.com/profile-palash/langplayer-plugins/main/registry.json"));
+    // Its own message: an install may be running at the same time.
+    m_registryLive.set(tr("Loading the add-on list…"), LiveStatus::Kind::Working);
+    emit statusChanged();
     QNetworkRequest req{QUrl(registryUrl)};
     req.setTransferTimeout(30000);
     QNetworkReply *reply = Network::shared()->get(req);
@@ -2942,9 +3008,9 @@ void Plugins::refreshRegistry()
                 ? QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("plugins")).toArray()
                 : QJsonArray{};
         if (reply->error() != QNetworkReply::NoError || entries.isEmpty()) {
-            // Never clobber an install/setup status that is still running.
-            if (!m_registryLoaded && !m_busy)
-                setStatus(tr("Could not load the add-on list. Check your internet and tap Refresh."));
+            m_registryLive.set(tr("Could not load the add-on list. Check your internet and tap Refresh."),
+                               LiveStatus::Kind::Problem);
+            emit statusChanged();
             return;
         }
         m_registry.clear();
@@ -2979,6 +3045,8 @@ void Plugins::refreshRegistry()
                                                                  QCoreApplication::applicationVersion())}});
         }
         m_registryLoaded = true;
+        m_registryLive.set({}, LiveStatus::Kind::Done);
+        emit statusChanged();
         emit changed();
     });
 }
@@ -2998,7 +3066,7 @@ void Plugins::installFromRegistry(const QString &key)
         if (entry.value(QStringLiteral("key")).toString() != key)
             continue;
         if (!entry.value(QStringLiteral("compatible"), true).toBool()) {
-            setStatus(tr("Update LangPlayer first to use this add-on."));
+            setStatus(tr("Update LangPlayer first to use this add-on."), LiveStatus::Kind::Problem);
             return;
         }
         kind = entry.value(QStringLiteral("kind"), QStringLiteral("plugin")).toString();
@@ -3007,31 +3075,31 @@ void Plugins::installFromRegistry(const QString &key)
         name = entry.value(QStringLiteral("name")).toString();
     }
     if (kind.isEmpty()) {
-        setStatus(tr("That add-on is not in the list any more. Tap Refresh."));
+        setStatus(tr("That add-on is not in the list any more. Tap Refresh."), LiveStatus::Kind::Problem);
         return;
     }
-    setStatus(tr("Downloading %1…").arg(name), true);
+    setStatus(tr("Downloading %1…").arg(name), LiveStatus::Kind::Working);
     ProService::instance()->requestPluginDownload(
         key, kind, [this, name](const ProService::Download &download, const QString &error) {
             if (!error.isEmpty()) {
-                setStatus(error);
+                setStatus(error, LiveStatus::Kind::Problem);
                 return;
             }
             QNetworkRequest request{QUrl(download.url)};
             request.setTransferTimeout(120000);
             const QString partial = partialDownloadPath();
-            StreamDownload::Download::start(Network::shared(), request, partial, kMaxPackageBytes, this,
-                                            [this, name, download, partial](const StreamDownload::Result &result) {
-                                                QString installError;
-                                                const bool ok = result.ok && installPackageFile(partial, result.sha256,
-                                                                                                download.sha256,
-                                                                                                &installError, true);
-                                                QFile::remove(partial);
-                                                if (!result.ok)
-                                                    setStatus(tr("Download failed. Try again."));
-                                                else if (!ok)
-                                                    setStatus(installError);
-                                                Q_UNUSED(name);
-                                            });
+            StreamDownload::Download::start(
+                Network::shared(), request, partial, kMaxPackageBytes, this,
+                [this, name, download, partial](const StreamDownload::Result &result) {
+                    QString installError;
+                    const bool ok =
+                        result.ok && installPackageFile(partial, result.sha256, download.sha256, &installError, true);
+                    QFile::remove(partial);
+                    if (!result.ok)
+                        setStatus(tr("Could not download %1. Try again.").arg(name), LiveStatus::Kind::Problem);
+                    else if (!ok)
+                        setStatus(installError, LiveStatus::Kind::Problem);
+                },
+                progressReporter());
         });
 }

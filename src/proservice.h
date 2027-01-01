@@ -1,5 +1,7 @@
 #pragma once
 
+#include "livestatus.h"
+
 #include <QByteArray>
 #include <QJsonObject>
 #include <QObject>
@@ -75,6 +77,7 @@ class ProService : public QObject
     Q_PROPERTY(QString email READ email NOTIFY changed)
     Q_PROPERTY(QString name READ name NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(QVariantMap liveStatus READ liveStatus NOTIFY changed)
     Q_PROPERTY(QString expiresText READ expiresText NOTIFY changed)
     Q_PROPERTY(QString offlineUntilText READ offlineUntilText NOTIFY changed)
     Q_PROPERTY(QVariantList devices READ devices NOTIFY changed)
@@ -177,7 +180,8 @@ public:
     bool busy() const { return m_busy; }
     QString email() const { return m_email; }
     QString name() const { return m_name; }
-    QString status() const { return m_status; }
+    QString status() const { return m_live.text; }
+    QVariantMap liveStatus() const;
     QString expiresText() const;
     QString offlineUntilText() const;
     QVariantList devices() const { return m_devices; }
@@ -362,7 +366,8 @@ private:
         return isActive() || subscriptionActive() || m_deviceLimitReached || m_accountPlan == QStringLiteral("pro");
     }
     void setBusy(bool on);
-    void setStatus(const QString &text);
+    void startRefresh(bool automatic);
+    void setStatus(const QString &text, LiveStatus::Kind kind = LiveStatus::Kind::Done);
     void loadStored();
     void storeAccount(const QJsonObject &json);
     void applyEntitlementToken(const QString &token, bool store);
@@ -377,7 +382,7 @@ private:
     // deletion; clearChoice also forgets the Free/Pro onboarding
     // choice (a deleted account starts over).
     void clearLocalAccount(const QString &statusText, bool clearChoice);
-    void fail(const QString &text);
+    void fail(const QString &text, LiveStatus::Kind kind = LiveStatus::Kind::Problem);
     void exchangeGoogleCode(const QString &code);
     void request(const QString &method, const QString &path, const QJsonObject &body, bool authenticated,
                  std::function<void(int, const QJsonObject &, const QString &)> done,
@@ -397,7 +402,10 @@ private:
     QString m_email;
     QString m_name;
     QString m_sessionToken;
-    QString m_status;
+    LiveStatus m_live;
+    // The message already there when the current request began.
+    int m_serialBeforeBusy = 0;
+    bool m_automaticRefresh = false;
     QVariantList m_devices;
     int m_devicesMax = kDeviceLimit;
     int m_deviceRemovalsUsed = 0;

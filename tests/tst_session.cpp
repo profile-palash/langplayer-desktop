@@ -2833,15 +2833,17 @@ private slots:
         settings->setStudyLang(study);
     }
 
-    // Finished add-on status messages clear themselves; video fit choice
-    // round-trips through Settings (Fit is the default in the menus).
-    void statusAutoClearAndVideoFit()
+    // A failed install says so, as a problem (the status line in Settings
+    // decides when it goes); video fit choice round-trips through
+    // Settings (Fit is the default in the menus).
+    void statusKindAndVideoFit()
     {
         Plugins *plugins = Plugins::instance();
         QVERIFY(!plugins->installFromFileForTesting(QUrl::fromLocalFile(QStringLiteral("/nonexistent.zip"))));
         QVERIFY(!plugins->status().isEmpty());
         QVERIFY(!plugins->busy());
-        QTRY_VERIFY_WITH_TIMEOUT(plugins->status().isEmpty(), 8000);
+        QVERIFY(plugins->liveStatus().value(QStringLiteral("problem")).toBool());
+        QCOMPARE(plugins->liveStatus().value(QStringLiteral("text")).toString(), plugins->status());
 
         AppSettings *settings = AppSettings::instance();
         const QString before = settings->videoFit();

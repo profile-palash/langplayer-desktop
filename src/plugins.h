@@ -1,5 +1,8 @@
 #pragma once
 
+#include "livestatus.h"
+
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
@@ -84,6 +87,10 @@ class Plugins : public QObject
     // plainly so the fallback is never mistaken for secure storage.
     Q_PROPERTY(QString secretStorageText READ secretStorageText NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
+    // The same message with its kind and percentage (livestatus.h), and
+    // the add-on list's own one, for the status line in Settings.
+    Q_PROPERTY(QVariantMap liveStatus READ liveStatus NOTIFY statusChanged)
+    Q_PROPERTY(QVariantMap registryStatus READ registryStatus NOTIFY statusChanged)
     // Installed-only feature UI (issue #133): core QML binds feature
     // surfaces to these, so they appear/disappear on install, enable,
     // disable, or remove without restarting. JSON schema stays limited
@@ -129,7 +136,7 @@ class Plugins : public QObject
     // Per-plugin state (#229, #227): voice catalogues and subtitle
     // quota/test keyed by plugin id, never one global slot.
     Q_PROPERTY(QVariantMap voiceCatalogues READ voiceCatalogues NOTIFY voiceLanguagesChanged)
-    Q_PROPERTY(QVariantMap voiceStates READ voiceStates NOTIFY voiceLanguagesChanged)
+    Q_PROPERTY(QVariantMap voiceStates READ voiceStates NOTIFY voiceStatesChanged)
     Q_PROPERTY(QVariantMap subtitleQuotas READ subtitleQuotas NOTIFY subtitleQuotaChanged)
     Q_PROPERTY(QVariantMap subtitleTestStates READ subtitleTestStates NOTIFY subtitleQuotaChanged)
     // Capability -> any enabled provider, for installed-only UI of
@@ -267,7 +274,9 @@ public:
     QVariantList plugins() const;
     QVariantList registry() const;
     bool registryLoaded() const { return m_registryLoaded; }
-    QString status() const { return m_status; }
+    QString status() const { return m_live.text; }
+    QVariantMap liveStatus() const { return m_live.toMap(); }
+    QVariantMap registryStatus() const { return m_registryLive.toMap(); }
     QString secretStorageText() const;
     bool busy() const { return m_busy; }
     bool translationAvailable() const;
@@ -375,6 +384,9 @@ public:
     Q_INVOKABLE void removeVoice(const QString &lang, const QString &pluginId = QString());
     // Status-answer validation, public for tests: keeps only sane
     // {code, name, sizeBytes, downloaded} rows, capped and deduped.
+    // Size of the biggest ".part" file under dir written since then, or
+    // -1. Public for tests.
+    static qint64 partialDownloadBytes(const QString &dir, const QDateTime &since);
     static QVariantList validatedVoiceLanguages(const QJsonObject &answer, const QString &pluginId,
                                                 const QString &pluginName);
     // Enabled translate plugin for this language pair, if any. A plugin
@@ -520,15 +532,22 @@ signals:
     void changed();
     void statusChanged();
     void voiceLanguagesChanged();
+    // Apart from the list, so a new percentage does not rebuild its rows.
+    void voiceStatesChanged();
     void subtitleQuotaChanged();
 
 private:
-    void setStatus(const QString &text, bool busy = false);
+    void setStatus(const QString &text, LiveStatus::Kind kind = LiveStatus::Kind::Done);
+    // Puts download progress on the current status.
+    std::function<void(qint64, qint64)> progressReporter(qint64 expected = 0);
+    static QVariantMap liveState(const QString &text, LiveStatus::Kind kind);
+    void watchVoiceDownload(const Plugin &plugin, qint64 sizeBytes);
     void setVoiceState(bool busy, const QString &status);
-    void setVoiceStateFor(const QString &pluginId, bool busy, const QString &status);
+    void setVoiceStateFor(const QString &pluginId, const QString &status, LiveStatus::Kind kind);
     // Status run that keeps a just-finished download/remove message on
     // screen instead of replacing it with "Checking…".
-    void refreshVoiceLanguagesKeeping(const QString &statusAfter, const QString &pluginId = QString());
+    void refreshVoiceLanguagesKeeping(const QString &statusAfter, LiveStatus::Kind kindAfter,
+                                      const QString &pluginId = QString());
     void changeVoice(const QString &lang, bool download, const QString &pluginId = QString());
     // Issue #162: Tokyo Night / Catppuccin no longer carry a Glass
     // variant; Glass is its own theme add-on. If the active theme is
@@ -575,7 +594,8 @@ private:
     QList<Plugin> m_plugins;
     QVariantList m_registry;
     bool m_registryLoaded = false;
-    QString m_status;
+    LiveStatus m_live;
+    LiveStatus m_registryLive;
     bool m_busy = false;
     QVariantList m_voiceLanguages;
     bool m_voiceBusy = false;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "livestatus.h"
+
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
@@ -22,6 +24,7 @@ class UpdateChecker : public QObject
     Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY changed)
     Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(QVariantMap liveStatus READ liveStatus NOTIFY changed)
     Q_PROPERTY(QString downloadUrl READ downloadUrl CONSTANT)
 
 public:
@@ -33,7 +36,8 @@ public:
     bool checking() const { return m_checking; }
     bool updateAvailable() const { return m_updateAvailable; }
     QString latestVersion() const { return m_latestVersion; }
-    QString status() const { return m_status; }
+    QString status() const { return m_live.text; }
+    QVariantMap liveStatus() const { return m_live.toMap(); }
     QString downloadUrl() const;
 
     Q_INVOKABLE void check();
@@ -46,12 +50,12 @@ signals:
     void changed();
 
 private:
-    void setStatus(const QString &status);
+    void setStatus(const QString &status, LiveStatus::Kind kind = LiveStatus::Kind::Done);
     void checkSource(int index);
     bool finishCheck(const QByteArray &metadata);
 
     bool m_checking = false;
     bool m_updateAvailable = false;
     QString m_latestVersion;
-    QString m_status;
+    LiveStatus m_live;
 };

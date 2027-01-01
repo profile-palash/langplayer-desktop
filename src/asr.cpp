@@ -207,6 +207,20 @@ void AsrEngine::setError(const QString &text)
     emit errorTextChanged();
 }
 
+void AsrEngine::setDownloadStatus(const QString &text, LiveStatus::Kind kind)
+{
+    m_downloadLive.set(text, kind);
+    emit downloadStatusChanged();
+}
+
+QString AsrEngine::languageName(const QString &code) const
+{
+    for (const QVariant &v : m_languages)
+        if (v.toMap().value(QStringLiteral("code")).toString() == code)
+            return v.toMap().value(QStringLiteral("name")).toString();
+    return code;
+}
+
 void AsrEngine::setProgress(double p)
 {
     p = qBound(0.0, p, 1.0);
@@ -259,6 +273,8 @@ void AsrEngine::cancel()
     setDownloading(false);
     setTranscribing(false);
     setProgress(0);
+    if (m_downloadLive.kind == LiveStatus::Kind::Working)
+        setDownloadStatus({}, LiveStatus::Kind::Done);
     if (wasBusy)
         setStatus(tr("Subtitle making stopped."));
 }
@@ -312,6 +328,7 @@ void AsrEngine::startDownload(const ModelInfo &info)
     setDownloading(true);
     setProgress(0);
     setStatus(tr("Downloading %1…").arg(info.label));
+    setDownloadStatus(m_statusText, LiveStatus::Kind::Working);
     QDir().mkpath(modelsDir());
 
     // Stream the model to a partial file beside its destination,
@@ -333,28 +350,33 @@ void AsrEngine::startDownload(const ModelInfo &info)
             setDownloading(false);
             if (cancel->load() || result.cancelled) {
                 setStatus(tr("Download cancelled."));
+                setDownloadStatus(m_statusText, LiveStatus::Kind::Done);
                 setProgress(0);
                 return;
             }
             if (result.tooLarge || (result.ok && (result.bytes != info.bytes || result.sha256 != info.sha256))) {
                 QFile::remove(partial);
                 setError(tr("Model download did not match its checksum. Try again."));
+                setDownloadStatus(m_errorText, LiveStatus::Kind::Problem);
                 emit failed(m_errorText);
                 return;
             }
             if (!result.ok) {
                 setError(result.errorString);
+                setDownloadStatus(m_errorText, LiveStatus::Kind::Problem);
                 emit failed(result.errorString);
                 return;
             }
             QString saveError;
             if (!StreamDownload::replaceFile(partial, path, &saveError)) {
                 setError(tr("Couldn't save model to %1").arg(path));
+                setDownloadStatus(m_errorText, LiveStatus::Kind::Problem);
                 emit failed(m_errorText);
                 return;
             }
             setProgress(1);
             setStatus(tr("Downloaded %1.").arg(info.label));
+            setDownloadStatus(m_statusText, LiveStatus::Kind::Done);
             setCurrentModel(info.id);
             emit modelsChanged();
             if (m_generateAfterDownload) {
@@ -366,6 +388,8 @@ void AsrEngine::startDownload(const ModelInfo &info)
         [this](qint64 received, qint64 total) {
             if (total > 0)
                 setProgress(double(received) / double(total));
+            if (m_downloadLive.setProgress(received, total))
+                emit downloadStatusChanged();
         });
 }
 
@@ -1119,6 +1143,7 @@ void AsrEngine::downloadLanguage(const QString &code)
 {
     if (!ProService::instance()->isActive()) {
         setError(ProService::lockedMessage());
+        setDownloadStatus(m_errorText, LiveStatus::Kind::Problem);
         return;
     }
     runLanguageAction(QStringLiteral("download"), code, false);
@@ -1137,10 +1162,17 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
     const int generation = m_generation;
     m_languageBusy = true;
     emit languagesChanged();
+    const QString name = languageName(code);
     if (action == QStringLiteral("download")) {
         setDownloading(true);
         setStatus(tr("Downloading language pack…"));
     }
+    // Making subtitles asks for the pack every time, mostly to find it
+    // is already here: only the buttons in the list report it.
+    if (!thenGenerate && action == QStringLiteral("download"))
+        setDownloadStatus(tr("Downloading %1 for subtitles…").arg(name), LiveStatus::Kind::Working);
+    else if (!thenGenerate && action == QStringLiteral("remove"))
+        setDownloadStatus(tr("Removing %1…").arg(name), LiveStatus::Kind::Working);
     auto *proc = new QProcess(this);
     m_languageProc = proc;
     AddonProcess::prepare(proc);
@@ -1148,7 +1180,7 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
     if (!code.isEmpty())
         args << QStringLiteral("--lang") << code;
     connect(proc, &QProcess::finished, this,
-            [this, proc, action, code, thenGenerate, generation](int exitCode, QProcess::ExitStatus) {
+            [this, proc, action, code, name, thenGenerate, generation](int exitCode, QProcess::ExitStatus) {
                 if (generation != m_generation) {
                     proc->deleteLater();
                     return; // cancelled by a video switch (#247)
@@ -1185,6 +1217,7 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
                 if (exitCode != 0) {
                     const QString msg = err.isEmpty() ? tr("Language pack download failed. Try again.") : err;
                     setError(msg);
+                    setDownloadStatus(msg, LiveStatus::Kind::Problem);
                     if (thenGenerate) {
                         m_generateAfterDownload = false;
                         emit failed(msg);
@@ -1194,6 +1227,11 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
                 if (action != QStringLiteral("status")) {
                     setStatus(action == QStringLiteral("download") ? tr("Language pack ready.")
                                                                    : tr("Language pack removed."));
+                    if (!thenGenerate)
+                        setDownloadStatus(action == QStringLiteral("download")
+                                              ? tr("%1 is ready for making subtitles.").arg(name)
+                                              : tr("%1 was removed.").arg(name),
+                                          LiveStatus::Kind::Done);
                     if (action == QStringLiteral("download") && !code.isEmpty())
                         AppSettings::instance()->setAsrLanguage(langCode(code));
                     if (action == QStringLiteral("remove") && AppSettings::instance()->asrLanguage() == langCode(code))

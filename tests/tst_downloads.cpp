@@ -368,7 +368,12 @@ private slots:
         qputenv("LANGPLAYER_REGISTRY_URL", QUrl::fromLocalFile(registryPath).toString().toUtf8());
         Plugins plugins(nullptr);
         plugins.refreshRegistry();
-        QTRY_VERIFY_WITH_TIMEOUT(plugins.status().contains(QStringLiteral("Could not load")), 10000);
+        const auto problem = [&] {
+            return plugins.registryStatus().value(QStringLiteral("problem")).toBool()
+                       ? plugins.registryStatus().value(QStringLiteral("text")).toString()
+                       : QString();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(problem().contains(QStringLiteral("Could not load")), 10000);
         QVERIFY(!plugins.registryLoaded());
         qunsetenv("LANGPLAYER_REGISTRY_URL");
         qunsetenv("LANGPLAYER_PLUGIN_DIR");

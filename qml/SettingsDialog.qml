@@ -46,6 +46,28 @@ Dialog {
             Qt.callLater(() => settingsScroll.contentItem.contentY = Math.max(0, item.y - 12))
     }
     property var sectionItems: ({})
+    // The Google sign-in dialog shows its own error while it is open.
+    property bool signInOpen: false
+    // Everything that can have a live message, for the status line.
+    readonly property var statusEntries: {
+        const sources = {
+            addons: Plugins.liveStatus,
+            registry: Plugins.registryStatus,
+            dictionaries: DictionaryPacks.liveStatus,
+            backup: BackupService.liveStatus,
+            update: UpdateChecker.liveStatus,
+            account: Pro.liveStatus
+        }
+        if (!signInOpen)
+            sources.google = GoogleAuth.liveStatus
+        if (session)
+            sources.speech = session.asr.downloadStatus
+        for (const id in Plugins.voiceStates)
+            sources["voice:" + id] = Plugins.voiceStates[id]
+        for (const id in Plugins.subtitleTestStates)
+            sources["test:" + id] = Plugins.subtitleTestStates[id]
+        return Object.keys(sources).map(key => Object.assign({ key: key }, sources[key]))
+    }
     property string searchText: ""
     // Installed plugins page: add-ons with settings, plus enabled voice
     // and subtitle-search add-ons even with no settings fields, because
@@ -195,11 +217,19 @@ Dialog {
         RowLayout {
             spacing: 0
             // Left: quick navigation headings. Right: details and controls.
-            ColumnLayout {
+            // Scrolls on its own: its full height must never push the page
+            // under the bar with Close in a small window.
+            Flickable {
                 Layout.preferredWidth: 190
                 Layout.fillHeight: true
                 Layout.leftMargin: 14
                 Layout.topMargin: 18
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                contentHeight: navColumn.implicitHeight
+            ColumnLayout {
+                id: navColumn
+                width: parent.width
                 spacing: 2
                 TextField {
                     Layout.fillWidth: true
@@ -259,7 +289,7 @@ Dialog {
                     }
                     }
                 }
-                Item { Layout.fillHeight: true }
+            }
             }
         ScrollView {
         id: settingsScroll
@@ -345,37 +375,44 @@ Dialog {
             }
         }
         }
-        // Bottom panel with Close: add-on install/setup status lives here
-        // beside Close, so "Setting up…" is always on screen instead of at
-        // the end of the long add-on list where nobody sees it.
-        RowLayout {
+        // Every live message in Settings is shown here, beside Close, so
+        // it stays on screen whatever page or scroll position is open.
+        // The bar keeps its height with or without one.
+        Item {
+            objectName: "settingsBottomBar"
             Layout.fillWidth: true
-            Layout.preferredHeight: 56
-            Layout.leftMargin: 20
-            Layout.rightMargin: 20
-            spacing: 10
-            BusyIndicator {
-                visible: Plugins.busy || DictionaryPacks.busy
-                running: visible
-                implicitWidth: 22
-                implicitHeight: 22
-            }
-            Label {
-                objectName: "settingsAddonStatus"
-                Layout.fillWidth: true
-                visible: Plugins.status.length > 0 || DictionaryPacks.status.length > 0
-                text: Plugins.status.length > 0 ? Plugins.status : DictionaryPacks.status
-                color: Theme.muted
-                font.pixelSize: 13
-                elide: Text.ElideRight
-            }
-            Item {
-                Layout.fillWidth: true
-                visible: Plugins.status.length === 0 && DictionaryPacks.status.length === 0
+            Layout.preferredHeight: 60
+            Layout.minimumHeight: 60
+            Rectangle { width: parent.width; height: 1; color: Theme.glass }
+            StatusLine {
+                id: statusLine
+                objectName: "settingsStatusLine"
+                anchors.left: parent.left
+                anchors.right: closeButton.left
+                anchors.leftMargin: 24
+                anchors.rightMargin: 16
+                anchors.verticalCenter: parent.verticalCenter
+                entries: dialog.statusEntries
             }
             Button {
+                id: closeButton
+                objectName: "settingsCloseButton"
+                anchors.right: parent.right
+                anchors.rightMargin: 24
+                anchors.verticalCenter: parent.verticalCenter
+                height: 36
+                topInset: 0
+                bottomInset: 0
+                topPadding: 0
+                bottomPadding: 0
+                leftPadding: 16
+                rightPadding: 16
                 text: qsTr("Close")
                 focusPolicy: Qt.NoFocus
+                background: Rectangle {
+                    radius: 18
+                    color: closeButton.hovered ? Theme.glassStrong : Theme.glass
+                }
                 onClicked: dialog.close()
             }
         }
@@ -699,7 +736,6 @@ Dialog {
                 }
             }
         }
-        Label { Layout.fillWidth: true; visible: DictionaryPacks.status.length > 0; wrapMode: Text.Wrap; color: Theme.muted; text: DictionaryPacks.status }
 
         SectionTitle { text: qsTr("Pronunciation") }
         // Who speaks a word (#161): the computer voice is always a
@@ -1158,15 +1194,6 @@ Dialog {
                 function onBackupScheduleChanged() { scheduleBox.sync() }
             }
         }
-        Hint {
-            visible: BackupService.status.length > 0
-            text: BackupService.status
-        }
-        Hint {
-            visible: BackupService.error.length > 0
-            text: BackupService.error
-            color: Theme.red
-        }
         // One section per installed+enabled backup add-on. Removing or
         // switching off the add-on removes its section (and the whole
         // Backup page when none remain).
@@ -1196,11 +1223,6 @@ Dialog {
                     Label {
                         text: GoogleAuth.signedIn ? qsTr("Signed in as %1").arg(GoogleAuth.email) : qsTr("Not signed in")
                         color: GoogleAuth.signedIn ? Theme.green : Theme.muted
-                    }
-                    Hint {
-                        visible: GoogleAuth.error.length > 0
-                        text: GoogleAuth.error
-                        color: Theme.red
                     }
                     RowLayout {
                         Button {
@@ -1354,22 +1376,15 @@ Dialog {
         RowLayout {
             spacing: 12
             Button {
-                text: UpdateChecker.checking ? qsTr("Checking…") : qsTr("Check for updates")
+                text: qsTr("Check for updates")
                 enabled: !UpdateChecker.checking
                 onClicked: UpdateChecker.check()
             }
             Button {
-                text: qsTr("Download")
+                text: qsTr("Download LangPlayer %1").arg(UpdateChecker.latestVersion)
                 visible: UpdateChecker.updateAvailable
                 onClicked: Qt.openUrlExternally(UpdateChecker.downloadUrl)
             }
-        }
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            visible: UpdateChecker.status.length > 0
-            text: UpdateChecker.status
-            color: UpdateChecker.updateAvailable ? Theme.cyan : Theme.muted
         }
 
         AboutLink { label: qsTr("Homepage"); url: "https://langplayer.palashh.com.bd/" }
@@ -1417,30 +1432,13 @@ Dialog {
         Component.onCompleted: refreshIfActive()
         onActiveChanged: refreshIfActive()
         Hint { text: qsTr("Download a voice for each language you want %1 to speak. A voice is only downloaded when you tap Download here.").arg(voiceLanguages.plugin ? voiceLanguages.plugin.name : "") }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            BusyIndicator {
-                visible: voiceLanguages.state.busy === true
-                running: visible
-                implicitWidth: 20
-                implicitHeight: 20
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: (voiceLanguages.state.status || "").length > 0
-                wrapMode: Text.Wrap
-                color: Theme.muted
-                text: voiceLanguages.state.status || ""
-            }
-            Button {
-                text: qsTr("Refresh")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                objectName: "voiceRefresh_" + (voiceLanguages.plugin ? voiceLanguages.plugin.id : "")
-                enabled: voiceLanguages.state.busy !== true
-                onClicked: Plugins.refreshVoiceLanguages(voiceLanguages.plugin.id)
-            }
+        Button {
+            text: qsTr("Refresh")
+            flat: true
+            focusPolicy: Qt.NoFocus
+            objectName: "voiceRefresh_" + (voiceLanguages.plugin ? voiceLanguages.plugin.id : "")
+            enabled: voiceLanguages.state.busy !== true
+            onClicked: Plugins.refreshVoiceLanguages(voiceLanguages.plugin.id)
         }
         Label {
             Layout.fillWidth: true
@@ -1562,7 +1560,7 @@ Dialog {
                         Button {
                             readonly property var testState: Plugins.subtitleTestStates[modelData.id] || ({})
                             visible: (modelData.capabilities || []).includes("testConnection")
-                            text: testState.busy ? qsTr("Testing…") : qsTr("Test connection")
+                            text: qsTr("Test connection")
                             enabled: !testState.busy
                             onClicked: Plugins.testSubtitleSearch(modelData.id)
                         }
@@ -1579,15 +1577,6 @@ Dialog {
                                        ? qsTr(" (resets %1)").arg(quota.resetTimeUtc) : "")
                                   : qsTr("Downloads left today: not checked yet — shown after your first subtitle download.")
                         }
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        readonly property var testState: Plugins.subtitleTestStates[modelData.id] || ({})
-                        visible: (testState.status || "").length > 0
-                        wrapMode: Text.Wrap
-                        color: Theme.muted
-                        font.pixelSize: 12
-                        text: testState.status || ""
                     }
                 }
                 VoiceLanguages {
@@ -2412,24 +2401,6 @@ Dialog {
             }
         }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
-            visible: Pro.busy || Pro.status.length > 0
-            BusyIndicator {
-                visible: Pro.busy
-                running: visible
-                implicitWidth: 20
-                implicitHeight: 20
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: Theme.muted
-                font.pixelSize: 13
-                text: Pro.status
-            }
-        }
     }
 
     component PluginsPage: PageColumn {
@@ -2634,7 +2605,7 @@ Dialog {
             }
         }
         RowLayout { Layout.fillWidth: true
-            Hint { Layout.fillWidth: true; text: Plugins.registryLoaded ? qsTr("Official LangPlayer add-ons.") : qsTr("Loading add-on list…") }
+            Hint { Layout.fillWidth: true; text: qsTr("Official LangPlayer add-ons.") }
             Button { text: qsTr("Refresh"); flat: true; focusPolicy: Qt.NoFocus; onClicked: Plugins.refreshRegistry() } }
         Component.onCompleted: Plugins.refreshRegistry()
         Hint { visible: Plugins.registryLoaded && pluginsPage.groups.length === 0; text: qsTr("No add-ons match your search and type filter.") }
@@ -2708,7 +2679,7 @@ Dialog {
                 Button {
                     objectName: "addonInstallButton"
                     visible: !addonRow.isInstalled
-                    text: pluginsPage.installRefreshPending ? qsTr("Checking…") : qsTr("Install")
+                    text: qsTr("Install")
                     enabled: !Plugins.busy && !DictionaryPacks.busy && !Pro.busy
                              && !pluginsPage.installRefreshPending
                              && (!Pro.active || addonRow.modelData.compatible !== false)

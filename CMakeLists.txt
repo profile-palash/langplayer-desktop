@@ -55,6 +55,7 @@ set(langplayer_qml
   qml/PodcastDialog.qml
   qml/AsrDialog.qml
   qml/SpeechLanguageList.qml
+  qml/StatusLine.qml
   qml/SettingsDialog.qml
   qml/HistoryDialog.qml
   qml/ShortcutsOverlay.qml)
@@ -94,6 +95,7 @@ qt_add_qml_module(langplayer_core
     src/secretstore.cpp src/secretstore.h
     src/updatesignature.cpp src/updatesignature.h
     src/languages.cpp src/languages.h
+    src/livestatus.h
     src/mkvtap.cpp src/mkvtap.h
     src/mpvitem.cpp src/mpvitem.h
     src/mpvnode.cpp src/mpvnode.h

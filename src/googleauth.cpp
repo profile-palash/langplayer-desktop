@@ -155,9 +155,9 @@ void GoogleAuth::reload()
 
 void GoogleAuth::setError(const QString &text)
 {
-    if (m_error == text)
+    if (text.isEmpty() && m_error.text.isEmpty())
         return;
-    m_error = text;
+    m_error.set(text, LiveStatus::Kind::Problem);
     emit errorChanged();
 }
 
