@@ -268,7 +268,7 @@ bool themePackageFileAllowed(const QString &relative)
 {
     const QString name = QFileInfo(relative).fileName().toLower();
     const QString suffix = QFileInfo(relative).suffix().toLower();
-    if (relative == QStringLiteral("plugin.json"))
+    if (relative == QStringLiteral("plugin.json") || relative == QStringLiteral(".langplayer-signed.json"))
         return true;
     if (suffix == QStringLiteral("ttf") || suffix == QStringLiteral("otf") || suffix == QStringLiteral("md") ||
         suffix == QStringLiteral("txt"))
