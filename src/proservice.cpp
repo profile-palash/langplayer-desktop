@@ -2,6 +2,7 @@
 
 #include "googleauth.h"
 #include "network.h"
+#include "oauthloopback.h"
 #include "secretstore.h"
 #include "updatesignature.h"
 
@@ -21,7 +22,6 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QSysInfo>
-#include "oauthloopback.h"
 #include <QTcpSocket>
 #include <QTimer>
 #include <QUrl>
@@ -468,8 +468,8 @@ void ProService::loadStored()
     // renew/cancel until the server can be asked again.
     if (!m_email.isEmpty() && !m_sessionToken.isEmpty())
         m_accountPlan = settings.value(QStringLiteral("pro/accountPlan")).toString();
-        m_monthlyPriceText = settings.value(QStringLiteral("pro/monthlyPriceText"), m_monthlyPriceText).toString();
-        m_yearlyPriceText = settings.value(QStringLiteral("pro/yearlyPriceText"), m_yearlyPriceText).toString();
+    m_monthlyPriceText = settings.value(QStringLiteral("pro/monthlyPriceText"), m_monthlyPriceText).toString();
+    m_yearlyPriceText = settings.value(QStringLiteral("pro/yearlyPriceText"), m_yearlyPriceText).toString();
     if (m_accountPlan != QStringLiteral("free") && m_accountPlan != QStringLiteral("pro"))
         m_accountPlan.clear();
     const QVariantMap storedSub = settings.value(QStringLiteral("pro/subscription")).toMap();
@@ -1388,8 +1388,8 @@ void ProService::exchangeGoogleCode(const QString &code)
                 }
                 handleAccountReply(status, json, error, {});
                 if (m_googleServer) {
-                    m_googleServer->setDonePage(
-                        signedIn() ? tr("LangPlayer is signed in. You can close this window.") : m_status);
+                    m_googleServer->setDonePage(signedIn() ? tr("LangPlayer is signed in. You can close this window.")
+                                                           : m_status);
                     m_googleServer->closeAfter(120000);
                 }
             });
@@ -1635,12 +1635,11 @@ QString ProService::priceTextFrom(const QJsonObject &account, const QString &pla
         const double amount = row.value(QStringLiteral("amount")).toDouble(0);
         const QString currency = row.value(QStringLiteral("currency")).toString().trimmed().toUpper().left(3);
         if (amount > 0 && amount < 100000) {
-            const QString number = qFuzzyCompare(amount, qRound(amount))
-                                       ? QString::number(qRound(amount))
-                                       : QString::number(amount, 'f', 2);
-            text = clean((currency == QStringLiteral("USD") || currency.isEmpty() ? QStringLiteral("$")
-                                                                                    : currency + u' ') +
-                         number);
+            const QString number = qFuzzyCompare(amount, qRound(amount)) ? QString::number(qRound(amount))
+                                                                         : QString::number(amount, 'f', 2);
+            text = clean(
+                (currency == QStringLiteral("USD") || currency.isEmpty() ? QStringLiteral("$") : currency + u' ') +
+                number);
             if (!text.isEmpty())
                 return text;
         }

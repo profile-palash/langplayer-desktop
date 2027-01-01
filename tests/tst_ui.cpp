@@ -532,15 +532,18 @@ private slots:
             ef.write("# fixture\n");
             ef.close();
         };
-        writeSpeech(QStringLiteral("whisper"),
-                    QByteArray(R"JSON({"id":"whisper","name":"Speech add-on (Whisper)","version":"1.0.0","apiVersion":1,)JSON"
-                               R"("type":"speech","hosts":[],"entry":{"type":"executable","file":"langplayer-whisper-plugin"}})"),
-                    QStringLiteral("langplayer-whisper-plugin"));
-        writeSpeech(QStringLiteral("tinyasr"),
-                    QByteArray(R"JSON({"id":"tinyasr","name":"Make subtitles (TinyASR)","version":"1.0.0","apiVersion":1,)JSON"
-                               R"("type":"speech","speechEngine":"tinyasr","hosts":[],)"
-                               R"("entry":{"type":"executable","file":"langplayer-tinyasr-plugin"}})"),
-                    QStringLiteral("langplayer-tinyasr-plugin"));
+        writeSpeech(
+            QStringLiteral("whisper"),
+            QByteArray(
+                R"JSON({"id":"whisper","name":"Speech add-on (Whisper)","version":"1.0.0","apiVersion":1,)JSON"
+                R"("type":"speech","hosts":[],"entry":{"type":"executable","file":"langplayer-whisper-plugin"}})"),
+            QStringLiteral("langplayer-whisper-plugin"));
+        writeSpeech(
+            QStringLiteral("tinyasr"),
+            QByteArray(R"JSON({"id":"tinyasr","name":"Make subtitles (TinyASR)","version":"1.0.0","apiVersion":1,)JSON"
+                       R"("type":"speech","speechEngine":"tinyasr","hosts":[],)"
+                       R"("entry":{"type":"executable","file":"langplayer-tinyasr-plugin"}})"),
+            QStringLiteral("langplayer-tinyasr-plugin"));
         Plugins::instance()->refresh();
         Plugins::instance()->setEnabled(QStringLiteral("whisper"), true);
         Plugins::instance()->setEnabled(QStringLiteral("tinyasr"), true);
@@ -594,15 +597,16 @@ private slots:
             {"backup-one", "Local backup"},          {"backup-two", "Google backup"}};
         for (const auto &[id, name] : fixtures) {
             const QString type = id.section(u'-', 0, 0);
-            writePlugin(id, QStringLiteral(R"({"id":"%1","name":"%2","version":"1.0.0","apiVersion":1,)"
-                                           R"("type":"%3","hosts":[],"languages":["en","bn"],)"
-                                           R"("capabilities":["setup","downloadableVoices"],)"
-                                           R"("settings":[{"key":"apiKey","label":"API key","type":"password"},)"
-                                           R"({"key":"speed","label":"Speed","type":"slider","min":1,"max":10,"default":5},)"
-                                           R"({"key":"folder","label":"Folder","type":"folder"}],)"
-                                           R"("entry":{"type":"python","file":"main.py"}})")
-                                .arg(id, name, type)
-                                .toUtf8());
+            writePlugin(
+                id, QStringLiteral(R"({"id":"%1","name":"%2","version":"1.0.0","apiVersion":1,)"
+                                   R"("type":"%3","hosts":[],"languages":["en","bn"],)"
+                                   R"("capabilities":["setup","downloadableVoices"],)"
+                                   R"("settings":[{"key":"apiKey","label":"API key","type":"password"},)"
+                                   R"({"key":"speed","label":"Speed","type":"slider","min":1,"max":10,"default":5},)"
+                                   R"({"key":"folder","label":"Folder","type":"folder"}],)"
+                                   R"("entry":{"type":"python","file":"main.py"}})")
+                        .arg(id, name, type)
+                        .toUtf8());
         }
         Plugins::instance()->refresh();
         for (const auto &[id, name] : fixtures)
@@ -610,12 +614,10 @@ private slots:
         ProService::instance()->setActiveForTesting(true);
         QVERIFY(Plugins::instance()->providerGroups().size() >= 4);
         QVERIFY(QDir().mkpath(outDir));
-        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage",
-                                          Q_ARG(QVariant, QStringLiteral("installed"))));
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("installed"))));
         QTest::qWait(1000);
         QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/01-preferred-picker.png")));
-        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage",
-                                          Q_ARG(QVariant, QStringLiteral("languages"))));
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("languages"))));
         QTest::qWait(800);
         QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/02-languages.png")));
         qunsetenv("LANGPLAYER_PLUGIN_DIR");

@@ -262,8 +262,8 @@ void TranslationService::dispatch(JobPtr job)
     // Preferred provider for the pair first; providers already tried
     // for this job are skipped, so a failure falls through to the
     // next enabled provider before any plain error (#227).
-    const QString pair = QStringLiteral("translate:") + job->from.trimmed().toLower() + u'>' +
-                         job->to.trimmed().toLower();
+    const QString pair =
+        QStringLiteral("translate:") + job->from.trimmed().toLower() + u'>' + job->to.trimmed().toLower();
     for (const Plugins::Plugin &addon : Plugins::instance()->providersFor(pair)) {
         if (job->triedAddonIds.contains(addon.id))
             continue;
@@ -462,8 +462,8 @@ void TranslationService::lookup(const QString &input, const QString &lang, const
     // languages beat claim-all ones; preferred first; failure tries
     // the next. nativeLang rides along so meanings can come back in
     // the user's language.
-    const QString pair = QStringLiteral("dictionary:") + lang.trimmed().toLower() + u'>' +
-                         nativeLang.trimmed().toLower();
+    const QString pair =
+        QStringLiteral("dictionary:") + lang.trimmed().toLower() + u'>' + nativeLang.trimmed().toLower();
     QList<Plugins::Plugin> addons = Plugins::instance()->providersFor(pair);
     if (addons.isEmpty())
         // Old manifests may name only the study language; they still

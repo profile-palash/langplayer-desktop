@@ -35,12 +35,11 @@ QVariantList AddonHosts::tutorModes() const
     const auto addons = Plugins::instance()->pluginsOfType(QStringLiteral("ai-tutor"));
     if (!addons.isEmpty() && !addons.first().modes.isEmpty())
         return addons.first().modes.toVariantList();
-    return QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("chat")},
-                                    {QStringLiteral("label"), tr("Chat")}},
-                        QVariantMap{{QStringLiteral("id"), QStringLiteral("grammar")},
-                                    {QStringLiteral("label"), tr("Grammar")}},
-                        QVariantMap{{QStringLiteral("id"), QStringLiteral("correction")},
-                                    {QStringLiteral("label"), tr("Correct my sentence")}}};
+    return QVariantList{
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("chat")}, {QStringLiteral("label"), tr("Chat")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("grammar")}, {QStringLiteral("label"), tr("Grammar")}},
+        QVariantMap{{QStringLiteral("id"), QStringLiteral("correction")},
+                    {QStringLiteral("label"), tr("Correct my sentence")}}};
 }
 
 QString AddonHosts::podcastName() const
@@ -56,8 +55,7 @@ QString AddonHosts::validatedTutorText(const QJsonObject &json)
     return json.value(QStringLiteral("text")).toString().trimmed().left(8000);
 }
 
-void AddonHosts::askTutor(const QString &mode, const QString &text, const QString &studyLang,
-                          const QString &nativeLang)
+void AddonHosts::askTutor(const QString &mode, const QString &text, const QString &studyLang, const QString &nativeLang)
 {
     const QString trimmed = text.trimmed().left(4000);
     if (trimmed.isEmpty() || m_tutorBusy)
@@ -73,8 +71,8 @@ void AddonHosts::askTutor(const QString &mode, const QString &text, const QStrin
     askTutorWith(0, mode, trimmed, studyLang, nativeLang);
 }
 
-void AddonHosts::askTutorWith(int providerIndex, const QString &mode, const QString &text,
-                              const QString &studyLang, const QString &nativeLang)
+void AddonHosts::askTutorWith(int providerIndex, const QString &mode, const QString &text, const QString &studyLang,
+                              const QString &nativeLang)
 {
     // Preferred tutor first; on failure the next enabled tutor is
     // tried, then a plain error (#227).
@@ -209,17 +207,16 @@ void AddonHosts::loadPodcastFeeds()
                 QVariantList feeds;
                 if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
                     feeds = validatedPodcastFeeds(json.value(QStringLiteral("feeds")));
-                feeds << QVariantMap{{QStringLiteral("id"), QStringLiteral("custom")},
-                                     {QStringLiteral("name"), tr("My own feed")},
-                                     {QStringLiteral("description"),
-                                      tr("The podcast address in this add-on's settings.")},
-                                     {QStringLiteral("language"), QString()},
-                                     {QStringLiteral("category"), QString()}};
+                feeds << QVariantMap{
+                    {QStringLiteral("id"), QStringLiteral("custom")},
+                    {QStringLiteral("name"), tr("My own feed")},
+                    {QStringLiteral("description"), tr("The podcast address in this add-on's settings.")},
+                    {QStringLiteral("language"), QString()},
+                    {QStringLiteral("category"), QString()}};
                 for (const QVariant &item : feeds) {
                     QVariantMap feed = item.toMap();
                     feed.insert(QStringLiteral("feedId"), feed.value(QStringLiteral("id")));
-                    feed.insert(QStringLiteral("id"),
-                                plugin.id + u':' + feed.value(QStringLiteral("id")).toString());
+                    feed.insert(QStringLiteral("id"), plugin.id + u':' + feed.value(QStringLiteral("id")).toString());
                     feed.insert(QStringLiteral("pluginId"), plugin.id);
                     feed.insert(QStringLiteral("pluginName"), plugin.name);
                     *collected << feed;
@@ -273,11 +270,10 @@ void AddonHosts::searchPodcasts(const QString &query)
             plugin = addon;
     if (feedId.isEmpty())
         feedId = QStringLiteral("custom");
-    const QJsonObject request{
-        {QStringLiteral("action"), QStringLiteral("search")},
-        {QStringLiteral("feedId"), feedId.left(64)},
-        {QStringLiteral("query"), query.trimmed().left(300)},
-        {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}};
+    const QJsonObject request{{QStringLiteral("action"), QStringLiteral("search")},
+                              {QStringLiteral("feedId"), feedId.left(64)},
+                              {QStringLiteral("query"), query.trimmed().left(300)},
+                              {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}};
     m_podcastBusy = true;
     m_podcastError.clear();
     emit changed();

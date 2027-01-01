@@ -128,8 +128,8 @@ QList<AsrEngine::ModelInfo> AsrEngine::catalog() const
 QString AsrEngine::modelsDir() const
 {
     const QString id = currentEngine();
-    return AppPaths::dataDir() + QStringLiteral("/plugin-data/") +
-           (id.isEmpty() ? QStringLiteral("speech") : id) + QStringLiteral("/models");
+    return AppPaths::dataDir() + QStringLiteral("/plugin-data/") + (id.isEmpty() ? QStringLiteral("speech") : id) +
+           QStringLiteral("/models");
 }
 
 QString AsrEngine::modelPath(const QString &id) const
@@ -945,7 +945,6 @@ void AsrEngine::refreshPlugin()
     emit pluginChanged();
 }
 
-
 // ---- Speech add-on picker + TinyASR (#226) ----
 
 QVariantList AsrEngine::engines() const
@@ -1066,8 +1065,8 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
                 const QJsonObject o = v.toObject();
                 // Newer packs than this add-on build understands stay
                 // hidden (#226); the add-on also filters its own list.
-                const int minVersion = o.value(QStringLiteral("minVersion")).toInt(
-                    o.value(QStringLiteral("version")).toInt(0));
+                const int minVersion =
+                    o.value(QStringLiteral("minVersion")).toInt(o.value(QStringLiteral("version")).toInt(0));
                 if (supported > 0 && minVersion > supported)
                     continue;
                 if (o.value(QStringLiteral("code")).toString().isEmpty())
@@ -1269,7 +1268,7 @@ void AsrEngine::finishTinyChunk(const CueList &cues, bool ok)
 // --language <code|auto> --offset <seconds> --pcm <float32le 16kHz mono file>
 // prints {"cues":[{"start":s,"end":s,"text":"..."}]} on stdout.
 CueList AsrEngine::runChunkPlugin(const QString &modelFile, const QVector<float> &pcm, double offsetSec,
-                              const QString &language)
+                                  const QString &language)
 {
     CueList out;
     if (!ProService::instance()->isActive())

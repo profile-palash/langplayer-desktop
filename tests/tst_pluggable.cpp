@@ -53,8 +53,11 @@ void writePlugin(const QString &root, const QJsonObject &manifest)
     const QString dir = QDir(root).filePath(id);
     writeFile(QDir(dir).filePath(QStringLiteral("plugin.json")),
               QJsonDocument(manifest).toJson(QJsonDocument::Compact));
-    if (manifest.contains(QStringLiteral("entry")))
-        writeFile(QDir(dir).filePath(QStringLiteral("main.py")), kScript);
+    if (manifest.contains(QStringLiteral("entry"))) {
+        const QString entryFile =
+            manifest.value(QStringLiteral("entry")).toObject().value(QStringLiteral("file")).toString();
+        writeFile(QDir(dir).filePath(entryFile.isEmpty() ? QStringLiteral("main.py") : entryFile), kScript);
+    }
     // Signed-install marker: fixtures stand in for Pro installs.
     writeFile(QDir(dir).filePath(QStringLiteral(".langplayer-signed.json")), "{}");
 }
@@ -66,9 +69,8 @@ QJsonObject manifest(const QString &id, const QString &name, const QString &type
                        {QStringLiteral("version"), QStringLiteral("1.0.0")},
                        {QStringLiteral("apiVersion"), 1},
                        {QStringLiteral("type"), type},
-                       {QStringLiteral("entry"),
-                        QJsonObject{{QStringLiteral("type"), QStringLiteral("python")},
-                                    {QStringLiteral("file"), QStringLiteral("main.py")}}}};
+                       {QStringLiteral("entry"), QJsonObject{{QStringLiteral("type"), QStringLiteral("python")},
+                                                             {QStringLiteral("file"), QStringLiteral("main.py")}}}};
 }
 
 QStringList ids(const QList<Plugins::Plugin> &plugins)
@@ -91,35 +93,35 @@ class TestPluggable : public QObject
     void installFixtures()
     {
         m_root = m_dir.filePath(QStringLiteral("plugins"));
-        const QStringList types = {QStringLiteral("speech"),    QStringLiteral("voice"),
-                                   QStringLiteral("translate"), QStringLiteral("context"),
-                                   QStringLiteral("ai-tutor"),  QStringLiteral("dictionary"),
+        const QStringList types = {QStringLiteral("speech"),          QStringLiteral("voice"),
+                                   QStringLiteral("translate"),       QStringLiteral("context"),
+                                   QStringLiteral("ai-tutor"),        QStringLiteral("dictionary"),
                                    QStringLiteral("subtitle-search"), QStringLiteral("podcast"),
-                                   QStringLiteral("backup"),    QStringLiteral("theme")};
+                                   QStringLiteral("backup"),          QStringLiteral("theme")};
         for (const QString &type : types) {
             for (const QString &suffix : {QStringLiteral("one"), QStringLiteral("two")}) {
                 QJsonObject m = manifest(type + u'-' + suffix, type + u' ' + suffix, type);
                 if (type == QStringLiteral("speech")) {
-                    m.insert(QStringLiteral("speechEngine"), suffix == QStringLiteral("one")
-                                                                  ? QStringLiteral("whisper")
-                                                                  : QStringLiteral("tinyasr"));
-                    m.insert(QStringLiteral("sessionMode"), suffix == QStringLiteral("one")
-                                                                 ? QStringLiteral("chunk")
-                                                                 : QStringLiteral("session"));
+                    m.insert(QStringLiteral("entry"),
+                             QJsonObject{{QStringLiteral("type"), QStringLiteral("executable")},
+                                         {QStringLiteral("file"), QStringLiteral("speech-helper.exe")}});
+                    m.insert(QStringLiteral("speechEngine"),
+                             suffix == QStringLiteral("one") ? QStringLiteral("whisper") : QStringLiteral("tinyasr"));
+                    m.insert(QStringLiteral("sessionMode"),
+                             suffix == QStringLiteral("one") ? QStringLiteral("chunk") : QStringLiteral("session"));
                 }
                 if (type == QStringLiteral("translate") || type == QStringLiteral("dictionary") ||
                     type == QStringLiteral("voice"))
-                    m.insert(QStringLiteral("languages"),
-                             suffix == QStringLiteral("one") ? QJsonArray{QStringLiteral("en"), QStringLiteral("bn")}
-                                                            : QJsonArray{QStringLiteral("en")});
+                    m.insert(QStringLiteral("languages"), suffix == QStringLiteral("one")
+                                                              ? QJsonArray{QStringLiteral("en"), QStringLiteral("bn")}
+                                                              : QJsonArray{QStringLiteral("en")});
                 if (type == QStringLiteral("ai-tutor"))
                     m.insert(QStringLiteral("modes"),
                              QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("chat")},
                                                     {QStringLiteral("label"), QStringLiteral("Chat")}}});
                 if (type == QStringLiteral("backup"))
-                    m.insert(QStringLiteral("auth"), suffix == QStringLiteral("one")
-                                                         ? QStringLiteral("google")
-                                                         : QStringLiteral("webdav"));
+                    m.insert(QStringLiteral("auth"),
+                             suffix == QStringLiteral("one") ? QStringLiteral("google") : QStringLiteral("webdav"));
                 if (type == QStringLiteral("theme")) {
                     m.remove(QStringLiteral("entry"));
                     m.insert(QStringLiteral("theme"),
@@ -137,18 +139,17 @@ class TestPluggable : public QObject
             }
         }
         for (const QString &suffix : {QStringLiteral("one"), QStringLiteral("two")}) {
-            QJsonObject source = manifest(QStringLiteral("source-") + suffix,
-                                          QStringLiteral("Source ") + suffix, QStringLiteral("source"));
+            QJsonObject source = manifest(QStringLiteral("source-") + suffix, QStringLiteral("Source ") + suffix,
+                                          QStringLiteral("source"));
             source.insert(QStringLiteral("hosts"), QJsonArray{QStringLiteral("example.com")});
             writePlugin(m_root, source);
             QJsonObject game = manifest(QStringLiteral("game-") + suffix, QStringLiteral("Game ") + suffix,
                                         QStringLiteral("word-game"));
-            game.insert(QStringLiteral("game"),
-                        QJsonObject{{QStringLiteral("kind"), QStringLiteral("match")}});
+            game.insert(QStringLiteral("game"), QJsonObject{{QStringLiteral("kind"), QStringLiteral("match")}});
             writePlugin(m_root, game);
         }
-        QJsonObject unknown = manifest(QStringLiteral("mystery-one"), QStringLiteral("Mystery"),
-                                       QStringLiteral("mystery-kind"));
+        QJsonObject unknown =
+            manifest(QStringLiteral("mystery-one"), QStringLiteral("Mystery"), QStringLiteral("mystery-kind"));
         unknown.insert(QStringLiteral("category"), QStringLiteral("other"));
         writePlugin(m_root, unknown);
     }
@@ -175,13 +176,14 @@ private slots:
     void twoOfEveryTypePreferredAndFallback()
     {
         Plugins *plugins = Plugins::instance();
-        const QStringList types = {QStringLiteral("speech"),    QStringLiteral("voice"),
-                                   QStringLiteral("translate"), QStringLiteral("context"),
-                                   QStringLiteral("ai-tutor"),  QStringLiteral("dictionary"),
+        const QStringList types = {QStringLiteral("speech"),          QStringLiteral("voice"),
+                                   QStringLiteral("translate"),       QStringLiteral("context"),
+                                   QStringLiteral("ai-tutor"),        QStringLiteral("dictionary"),
                                    QStringLiteral("subtitle-search"), QStringLiteral("podcast"),
-                                   QStringLiteral("backup"),    QStringLiteral("theme")};
+                                   QStringLiteral("backup"),          QStringLiteral("theme")};
         for (const QString &type : types) {
-            QCOMPARE(ids(plugins->providersFor(type)).size(), 2);
+            QVERIFY2(ids(plugins->providersFor(type)).size() == 2,
+                     qPrintable(type + QStringLiteral(": ") + ids(plugins->providersFor(type)).join(u',')));
             plugins->setPreferredProvider(type, type + QStringLiteral("-two"));
             QCOMPARE(plugins->providersFor(type).first().id, type + QStringLiteral("-two"));
             // Preferred removed from choice: automatic returns.
@@ -191,13 +193,11 @@ private slots:
         // Source per host, games per kind.
         QCOMPARE(ids(plugins->providersFor(QStringLiteral("source:example.com"))).size(), 2);
         plugins->setPreferredProvider(QStringLiteral("source:example.com"), QStringLiteral("source-two"));
-        QCOMPARE(plugins->providersFor(QStringLiteral("source:example.com")).first().id,
-                 QStringLiteral("source-two"));
+        QCOMPARE(plugins->providersFor(QStringLiteral("source:example.com")).first().id, QStringLiteral("source-two"));
         QVERIFY(plugins->providersFor(QStringLiteral("source:other.example")).isEmpty());
         QCOMPARE(ids(plugins->providersFor(QStringLiteral("word-game:match"))).size(), 2);
         plugins->setPreferredProvider(QStringLiteral("word-game:match"), QStringLiteral("game-two"));
-        QCOMPARE(plugins->providersFor(QStringLiteral("word-game:match")).first().id,
-                 QStringLiteral("game-two"));
+        QCOMPARE(plugins->providersFor(QStringLiteral("word-game:match")).first().id, QStringLiteral("game-two"));
         // Language routing: only provider one claims bn.
         QCOMPARE(ids(plugins->providersFor(QStringLiteral("translate:en>bn"))),
                  QStringList{QStringLiteral("translate-one")});
@@ -210,10 +210,10 @@ private slots:
         bool sawGame = false;
         for (const QVariant &value : groups) {
             const QVariantMap group = value.toMap();
-            sawSource = sawSource || group.value(QStringLiteral("capability")).toString() ==
-                                         QStringLiteral("source:example.com");
-            sawGame = sawGame || group.value(QStringLiteral("capability")).toString() ==
-                                     QStringLiteral("word-game:match");
+            sawSource = sawSource ||
+                        group.value(QStringLiteral("capability")).toString() == QStringLiteral("source:example.com");
+            sawGame =
+                sawGame || group.value(QStringLiteral("capability")).toString() == QStringLiteral("word-game:match");
         }
         QVERIFY(sawSource);
         QVERIFY(sawGame);
@@ -241,12 +241,10 @@ private slots:
 
     void unknownTypeIsNotVideo()
     {
-        QCOMPARE(Plugins::categoryOf(QStringLiteral("mystery-kind"), QString(), QString()),
-                 QStringLiteral("other"));
+        QCOMPARE(Plugins::categoryOf(QStringLiteral("mystery-kind"), QString(), QString()), QStringLiteral("other"));
         QCOMPARE(Plugins::categoryOf(QStringLiteral("dictionary-pack"), QString(), QString()),
                  QStringLiteral("dictionary"));
-        QCOMPARE(Plugins::categoryOf(QStringLiteral("source"), QString(), QString()),
-                 QStringLiteral("video"));
+        QCOMPARE(Plugins::categoryOf(QStringLiteral("source"), QString(), QString()), QStringLiteral("video"));
         bool found = false;
         for (const QVariant &value : Plugins::instance()->plugins()) {
             const QVariantMap row = value.toMap();
@@ -275,9 +273,7 @@ private slots:
         const QJsonObject url{{QStringLiteral("key"), QStringLiteral("u")},
                               {QStringLiteral("type"), QStringLiteral("url")}};
         QVERIFY(!Plugins::validatedSettingValue(url, QStringLiteral("javascript:alert(1)")).isValid());
-        QVERIFY(!Plugins::validatedSettingValue(url, QStringLiteral("https://example.com"))
-                     .toString()
-                     .isEmpty());
+        QVERIFY(!Plugins::validatedSettingValue(url, QStringLiteral("https://example.com")).toString().isEmpty());
         const QJsonObject required{{QStringLiteral("key"), QStringLiteral("t")},
                                    {QStringLiteral("type"), QStringLiteral("text")},
                                    {QStringLiteral("required"), true}};
@@ -286,19 +282,17 @@ private slots:
                                   {QStringLiteral("type"), QStringLiteral("text")},
                                   {QStringLiteral("pattern"), QStringLiteral("[a-z]+")}};
         QVERIFY(!Plugins::validatedSettingValue(pattern, QStringLiteral("abc1")).isValid());
-        QCOMPARE(Plugins::validatedSettingValue(pattern, QStringLiteral("abc")).toString(),
-                 QStringLiteral("abc"));
+        QCOMPARE(Plugins::validatedSettingValue(pattern, QStringLiteral("abc")).toString(), QStringLiteral("abc"));
     }
 
     void modelCatalogueValidation()
     {
-        const QJsonArray good{QJsonObject{
-            {QStringLiteral("id"), QStringLiteral("m1")},
-            {QStringLiteral("label"), QStringLiteral("Model")},
-            {QStringLiteral("file"), QStringLiteral("m.bin")},
-            {QStringLiteral("url"), QStringLiteral("https://example.com/m.bin")},
-            {QStringLiteral("sha256"), QString(64, u'a')},
-            {QStringLiteral("sizeBytes"), 123}}};
+        const QJsonArray good{QJsonObject{{QStringLiteral("id"), QStringLiteral("m1")},
+                                          {QStringLiteral("label"), QStringLiteral("Model")},
+                                          {QStringLiteral("file"), QStringLiteral("m.bin")},
+                                          {QStringLiteral("url"), QStringLiteral("https://example.com/m.bin")},
+                                          {QStringLiteral("sha256"), QString(64, u'a')},
+                                          {QStringLiteral("sizeBytes"), 123}}};
         QCOMPARE(Plugins::validatedModelCatalogue(good).size(), 1);
         QJsonArray bad = good;
         QJsonObject row = bad.at(0).toObject();
@@ -322,23 +316,20 @@ private slots:
 
     void pricesFromServerWithFallback()
     {
-        const QJsonObject account{{QStringLiteral("pricing"),
-                                   QJsonObject{{QStringLiteral("monthly"),
-                                                QJsonObject{{QStringLiteral("display"),
-                                                             QStringLiteral("$4")}}},
-                                               {QStringLiteral("yearly"),
-                                                QJsonObject{{QStringLiteral("amount"), 36},
-                                                            {QStringLiteral("currency"),
-                                                             QStringLiteral("USD")}}}}}};
+        const QJsonObject account{
+            {QStringLiteral("pricing"),
+             QJsonObject{
+                 {QStringLiteral("monthly"), QJsonObject{{QStringLiteral("display"), QStringLiteral("$4")}}},
+                 {QStringLiteral("yearly"),
+                  QJsonObject{{QStringLiteral("amount"), 36}, {QStringLiteral("currency"), QStringLiteral("USD")}}}}}};
         QCOMPARE(ProService::priceTextFrom(account, QStringLiteral("monthly"), QStringLiteral("$3")),
                  QStringLiteral("$4"));
         QCOMPARE(ProService::priceTextFrom(account, QStringLiteral("yearly"), QStringLiteral("$24")),
                  QStringLiteral("$36"));
-        QCOMPARE(ProService::priceTextFrom({}, QStringLiteral("monthly"), QStringLiteral("$3")),
-                 QStringLiteral("$3"));
-        const QJsonObject hostile{{QStringLiteral("pricing"),
-                                   QJsonObject{{QStringLiteral("monthly"),
-                                                QStringLiteral("<script>alert(1)</script>")}}}};
+        QCOMPARE(ProService::priceTextFrom({}, QStringLiteral("monthly"), QStringLiteral("$3")), QStringLiteral("$3"));
+        const QJsonObject hostile{
+            {QStringLiteral("pricing"),
+             QJsonObject{{QStringLiteral("monthly"), QStringLiteral("<script>alert(1)</script>")}}}};
         QCOMPARE(ProService::priceTextFrom(hostile, QStringLiteral("monthly"), QStringLiteral("$3")),
                  QStringLiteral("$3"));
     }
@@ -357,10 +348,8 @@ private slots:
     {
         const QVariantList sections = BackupService::instance()->sections();
         QCOMPARE(sections.size(), 2);
-        QCOMPARE(sections.at(0).toMap().value(QStringLiteral("authProvider")).toString(),
-                 QStringLiteral("google"));
-        QCOMPARE(sections.at(1).toMap().value(QStringLiteral("authProvider")).toString(),
-                 QStringLiteral("webdav"));
+        QCOMPARE(sections.at(0).toMap().value(QStringLiteral("authProvider")).toString(), QStringLiteral("google"));
+        QCOMPARE(sections.at(1).toMap().value(QStringLiteral("authProvider")).toString(), QStringLiteral("webdav"));
     }
 };
 

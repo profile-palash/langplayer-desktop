@@ -199,8 +199,7 @@ QVariantList BackupService::sections() const
                            {QStringLiteral("version"), plugin.version},
                            {QStringLiteral("auth"), plugin.auth},
                            {QStringLiteral("authProvider"),
-                            Plugins::hasCapability(plugin, QStringLiteral("authProvider")) ? plugin.auth
-                                                                                           : QString()},
+                            Plugins::hasCapability(plugin, QStringLiteral("authProvider")) ? plugin.auth : QString()},
                            {QStringLiteral("fileExport"), plugin.fileExport},
                            {QStringLiteral("lastLabel"), formatWhen(parseIso(lastAt))},
                            {QStringLiteral("sizeLabel"),
@@ -329,8 +328,7 @@ void BackupService::runBackupOnce(const QString &pluginId, const QJsonObject &re
     auto deliver = [this, pluginId, request, retried, done, plugin](const QJsonObject &json, const QString &error) {
         const bool unauthorized = error == QStringLiteral("unauthorized") ||
                                   json.value(QStringLiteral("error")).toString() == QStringLiteral("unauthorized") ||
-                                  json.value(QStringLiteral("errorCode")).toString() ==
-                                      QStringLiteral("unauthorized");
+                                  json.value(QStringLiteral("errorCode")).toString() == QStringLiteral("unauthorized");
         if (unauthorized && !retried && plugin.auth == QStringLiteral("google")) {
             GoogleAuth::instance()->invalidateAccessToken();
             runBackupOnce(pluginId, request, true, done);

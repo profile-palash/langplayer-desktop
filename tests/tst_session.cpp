@@ -553,7 +553,6 @@ private slots:
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 
-
     // Issue #226: Whisper + TinyASR both installed, user picks one,
     // choice persists, default stays Whisper for existing users.
     void speechEnginePicker()
@@ -601,7 +600,6 @@ private slots:
         Plugins::instance()->refresh();
     }
 
-
     // Issue #226 real contract (opt-in): LANGPLAYER_TINYASR_PLUGIN +
     // LANGPLAYER_TINYASR_TEST_MEDIA point at the built helper and a
     // speech video; packs must already be in the app data dir.
@@ -617,10 +615,11 @@ private slots:
         qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
         const QString pluginDir = dir.filePath(QStringLiteral("tinyasr"));
         QVERIFY(QDir().mkpath(pluginDir));
-        QVERIFY(writeFile(pluginDir + QStringLiteral("/plugin.json"),
-                          QByteArray(R"JSON({"id":"tinyasr","name":"Make subtitles (TinyASR)","version":"1.0.0","apiVersion":1,)JSON"
-                                     R"("type":"speech","speechEngine":"tinyasr","hosts":[],)"
-                                     R"("entry":{"type":"executable","file":"langplayer-tinyasr-plugin"}})")));
+        QVERIFY(writeFile(
+            pluginDir + QStringLiteral("/plugin.json"),
+            QByteArray(R"JSON({"id":"tinyasr","name":"Make subtitles (TinyASR)","version":"1.0.0","apiVersion":1,)JSON"
+                       R"("type":"speech","speechEngine":"tinyasr","hosts":[],)"
+                       R"("entry":{"type":"executable","file":"langplayer-tinyasr-plugin"}})")));
         QVERIFY(writeFile(pluginDir + QStringLiteral("/langplayer-tinyasr-plugin"), QByteArray("# fixture\n")));
         Plugins::instance()->refresh();
         ProService::instance()->setActiveForTesting(true);

@@ -1,8 +1,8 @@
-#include "envgate.h"
 #include "dictionarypacks.h"
 
 #include "apppaths.h"
 #include "archive.h"
+#include "envgate.h"
 #include "network.h"
 #include "proservice.h"
 #include "streamdownload.h"

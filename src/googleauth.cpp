@@ -1,6 +1,7 @@
 #include "googleauth.h"
 
 #include "appsettings.h"
+#include "oauthloopback.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -16,7 +17,6 @@
 #include <QQmlEngine>
 #include <QRandomGenerator>
 #include <QSettings>
-#include "oauthloopback.h"
 #include <QTcpSocket>
 #include <QUrl>
 #include <QUrlQuery>

@@ -1,5 +1,6 @@
-#include "envgate.h"
 #include "secretstore.h"
+
+#include "envgate.h"
 
 #include <QCoreApplication>
 #include <QSettings>

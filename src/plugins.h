@@ -505,8 +505,8 @@ public:
     struct SpeechPluginInfo {
         QString id;
         QString name;
-        QString engine; // manifest speechEngine, legacy "whisper"/"tinyasr"
-        QString path;   // executable (manifest entry)
+        QString engine;      // manifest speechEngine, legacy "whisper"/"tinyasr"
+        QString path;        // executable (manifest entry)
         QString sessionMode; // "session" | "chunk"
         QJsonArray modelCatalogue;
         QStringList capabilities;

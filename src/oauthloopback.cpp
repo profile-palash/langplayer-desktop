@@ -8,8 +8,7 @@
 
 OAuthLoopback::OAuthLoopback(QObject *parent)
     : QObject(parent)
-{
-}
+{}
 
 OAuthLoopback::~OAuthLoopback()
 {
@@ -97,9 +96,8 @@ void OAuthLoopback::onConnection()
                 return;
             }
             if (m_answered) {
-                reply(m_donePage.isEmpty()
-                          ? QStringLiteral("LangPlayer is finishing sign-in. Return to the app.")
-                          : m_donePage);
+                reply(m_donePage.isEmpty() ? QStringLiteral("LangPlayer is finishing sign-in. Return to the app.")
+                                           : m_donePage);
                 return;
             }
             const QString body = m_callback ? m_callback(QUrlQuery(url)) : QString();

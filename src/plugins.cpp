@@ -1,10 +1,10 @@
-#include "envgate.h"
 #include "plugins.h"
 
 #include "addonprocess.h"
 #include "apppaths.h"
 #include "appsettings.h"
 #include "archive.h"
+#include "envgate.h"
 #include "network.h"
 #include "proservice.h"
 #include "secretstore.h"
@@ -61,8 +61,8 @@ QStringList defaultCapabilities(const QString &type, const QString &auth, bool b
     QStringList caps;
     const auto add = [&caps](const char *cap) { caps << QString::fromLatin1(cap); };
     if (type == QStringLiteral("source") || type == QStringLiteral("voice") || type == QStringLiteral("translate") ||
-        type == QStringLiteral("context") || type == QStringLiteral("backup") ||
-        type == QStringLiteral("word-game") || type == QStringLiteral("subtitle-search"))
+        type == QStringLiteral("context") || type == QStringLiteral("backup") || type == QStringLiteral("word-game") ||
+        type == QStringLiteral("subtitle-search"))
         add("setup");
     if (type == QStringLiteral("voice"))
         add("downloadableVoices");
@@ -84,7 +84,8 @@ QString defaultCategory(const QString &type, const QString &kind)
     const QString t = type.isEmpty() ? kind : type;
     if (t == QStringLiteral("theme"))
         return QStringLiteral("themes");
-    if (t == QStringLiteral("speech") || t == QStringLiteral("subtitle-search") || t.startsWith(QStringLiteral("subtitle")))
+    if (t == QStringLiteral("speech") || t == QStringLiteral("subtitle-search") ||
+        t.startsWith(QStringLiteral("subtitle")))
         return QStringLiteral("subtitle");
     if (t == QStringLiteral("word-game"))
         return QStringLiteral("games");
@@ -481,29 +482,38 @@ QList<Plugins::SpeechPluginInfo> Plugins::speechPlugins() const
             path += QStringLiteral(".exe");
 #endif
         // Dev/test binary override, gated out of production (#236).
-        const QString override = EnvGate::devEnv(p.speechEngine == QStringLiteral("tinyasr")
-                                                     ? "LANGPLAYER_TINYASR_PLUGIN"
-                                                     : "LANGPLAYER_WHISPER_PLUGIN");
+        const QString override = EnvGate::devEnv(
+            p.speechEngine == QStringLiteral("tinyasr") ? "LANGPLAYER_TINYASR_PLUGIN" : "LANGPLAYER_WHISPER_PLUGIN");
         if (!override.isEmpty() && QFileInfo::exists(override))
             path = override;
         if (QFileInfo::exists(path))
-            out << SpeechPluginInfo{p.id, p.name, p.speechEngine, path, p.sessionMode, p.modelCatalogue,
-                                    p.capabilities};
+            out << SpeechPluginInfo{p.id,          p.name,           p.speechEngine, path,
+                                    p.sessionMode, p.modelCatalogue, p.capabilities};
     }
     // Dev/test override with no manifest installed yet (never production).
     const QString tinyOverride = EnvGate::devEnv("LANGPLAYER_TINYASR_PLUGIN");
     if (!tinyOverride.isEmpty() && QFileInfo::exists(tinyOverride) &&
         std::none_of(out.cbegin(), out.cend(),
                      [](const SpeechPluginInfo &i) { return i.engine == QStringLiteral("tinyasr"); }))
-        out << SpeechPluginInfo{QStringLiteral("tinyasr"), QStringLiteral("Make subtitles (TinyASR)"),
-                                QStringLiteral("tinyasr"), tinyOverride, QStringLiteral("session"), {}, {}};
+        out << SpeechPluginInfo{QStringLiteral("tinyasr"),
+                                QStringLiteral("Make subtitles (TinyASR)"),
+                                QStringLiteral("tinyasr"),
+                                tinyOverride,
+                                QStringLiteral("session"),
+                                {},
+                                {}};
     if (!hasWhisperManifest) {
         const QString legacy = speechPluginPath();
-        if (!legacy.isEmpty() &&
-            std::none_of(out.cbegin(), out.cend(),
-                         [](const SpeechPluginInfo &i) { return i.engine == QStringLiteral("whisper"); }))
-            out << SpeechPluginInfo{QStringLiteral("whisper"), QStringLiteral("Speech add-on (Whisper)"),
-                                    QStringLiteral("whisper"), legacy, QStringLiteral("chunk"), {}, {}};
+        if (!legacy.isEmpty() && std::none_of(out.cbegin(), out.cend(), [](const SpeechPluginInfo &i) {
+                return i.engine == QStringLiteral("whisper");
+            }))
+            out << SpeechPluginInfo{QStringLiteral("whisper"),
+                                    QStringLiteral("Speech add-on (Whisper)"),
+                                    QStringLiteral("whisper"),
+                                    legacy,
+                                    QStringLiteral("chunk"),
+                                    {},
+                                    {}};
     }
     return out;
 }
@@ -916,27 +926,26 @@ void Plugins::loadSubtitleQuota()
         if (!settings.contains(id + QStringLiteral("/remaining")))
             continue;
         m_subtitleQuotas.insert(
-            id, QVariantMap{{QStringLiteral("pluginId"), id},
-                            {QStringLiteral("remaining"),
-                             settings.value(id + QStringLiteral("/remaining")).toLongLong()},
-                            {QStringLiteral("used"), settings.value(id + QStringLiteral("/used")).toLongLong()},
-                            {QStringLiteral("resetTimeUtc"),
-                             settings.value(id + QStringLiteral("/resetTimeUtc")).toString()},
-                            {QStringLiteral("known"), true}});
+            id, QVariantMap{
+                    {QStringLiteral("pluginId"), id},
+                    {QStringLiteral("remaining"), settings.value(id + QStringLiteral("/remaining")).toLongLong()},
+                    {QStringLiteral("used"), settings.value(id + QStringLiteral("/used")).toLongLong()},
+                    {QStringLiteral("resetTimeUtc"), settings.value(id + QStringLiteral("/resetTimeUtc")).toString()},
+                    {QStringLiteral("known"), true}});
     }
     settings.endGroup();
     if (settings.contains(QStringLiteral("subtitleQuota/remaining"))) {
         const QString id = settings.value(QStringLiteral("subtitleQuota/pluginId")).toString();
         if (!id.isEmpty() && !m_subtitleQuotas.contains(id))
             m_subtitleQuotas.insert(
-                id, QVariantMap{{QStringLiteral("pluginId"), id},
-                                {QStringLiteral("remaining"),
-                                 settings.value(QStringLiteral("subtitleQuota/remaining")).toLongLong()},
-                                {QStringLiteral("used"),
-                                 settings.value(QStringLiteral("subtitleQuota/used")).toLongLong()},
-                                {QStringLiteral("resetTimeUtc"),
-                                 settings.value(QStringLiteral("subtitleQuota/resetTimeUtc")).toString()},
-                                {QStringLiteral("known"), true}});
+                id,
+                QVariantMap{{QStringLiteral("pluginId"), id},
+                            {QStringLiteral("remaining"),
+                             settings.value(QStringLiteral("subtitleQuota/remaining")).toLongLong()},
+                            {QStringLiteral("used"), settings.value(QStringLiteral("subtitleQuota/used")).toLongLong()},
+                            {QStringLiteral("resetTimeUtc"),
+                             settings.value(QStringLiteral("subtitleQuota/resetTimeUtc")).toString()},
+                            {QStringLiteral("known"), true}});
     }
 }
 
@@ -997,8 +1006,8 @@ void Plugins::testSubtitleSearch(const QString &id)
         emit subtitleQuotaChanged();
         return;
     }
-    m_subtitleTestStates.insert(id, QVariantMap{{QStringLiteral("busy"), true},
-                                                {QStringLiteral("status"), tr("Testing connection…")}});
+    m_subtitleTestStates.insert(
+        id, QVariantMap{{QStringLiteral("busy"), true}, {QStringLiteral("status"), tr("Testing connection…")}});
     emit subtitleQuotaChanged();
     runSubtitleSearch(*plugin, {{QStringLiteral("action"), QStringLiteral("test")}}, kSubtitleSearchTimeoutMs,
                       [this, id](const QJsonObject &json, const QString &error) {
@@ -1053,14 +1062,13 @@ QList<Plugins::Plugin> Plugins::orderedProviders(QList<Plugin> providers, const 
 {
     // Stable: preferred first, then manifest priority, then install
     // order. No preference + no priorities = today's automatic choice.
-    std::stable_sort(providers.begin(), providers.end(),
-                     [&preferredId](const Plugin &a, const Plugin &b) {
-                         const bool aPref = !preferredId.isEmpty() && a.id == preferredId;
-                         const bool bPref = !preferredId.isEmpty() && b.id == preferredId;
-                         if (aPref != bPref)
-                             return aPref;
-                         return a.priority < b.priority;
-                     });
+    std::stable_sort(providers.begin(), providers.end(), [&preferredId](const Plugin &a, const Plugin &b) {
+        const bool aPref = !preferredId.isEmpty() && a.id == preferredId;
+        const bool bPref = !preferredId.isEmpty() && b.id == preferredId;
+        if (aPref != bPref)
+            return aPref;
+        return a.priority < b.priority;
+    });
     return providers;
 }
 
@@ -1159,11 +1167,16 @@ QVariantList Plugins::providerGroups() const
         const char *label;
     };
     static const GroupDef defs[] = {
-        {"speech", "Make subtitles"},   {"voice", "Voice"},
-        {"translate", "Translation"},    {"context", "Word help"},
-        {"ai-tutor", "AI tutor"},        {"dictionary", "Online dictionary"},
-        {"subtitle-search", "Find subtitles"}, {"podcast", "Podcasts"},
-        {"backup", "Backup"},            {"theme", "Theme"},
+        {"speech", "Make subtitles"},
+        {"voice", "Voice"},
+        {"translate", "Translation"},
+        {"context", "Word help"},
+        {"ai-tutor", "AI tutor"},
+        {"dictionary", "Online dictionary"},
+        {"subtitle-search", "Find subtitles"},
+        {"podcast", "Podcasts"},
+        {"backup", "Backup"},
+        {"theme", "Theme"},
     };
     QVariantList out;
     const auto groupFor = [this, &out](const QString &capability, const QString &label,
@@ -1254,18 +1267,17 @@ QJsonArray Plugins::validatedModelCatalogue(const QJsonValue &value)
             !url.startsWith(QStringLiteral("https://")) || !shaPattern.match(sha).hasMatch())
             continue;
         seen << id;
-        out << QJsonObject{
-            {QStringLiteral("id"), id},
-            {QStringLiteral("label"), label},
-            {QStringLiteral("sizeBytes"),
-             qBound<qint64>(0, row.value(QStringLiteral("sizeBytes")).toVariant().toLongLong(),
-                            qint64(8) * 1024 * 1024 * 1024)},
-            {QStringLiteral("url"), url.left(2048)},
-            {QStringLiteral("sha256"), sha},
-            {QStringLiteral("file"), file},
-            {QStringLiteral("languages"), QJsonArray::fromStringList(jsonStrings(
-                                               row.value(QStringLiteral("languages")).toArray()))},
-            {QStringLiteral("maxVersion"), row.value(QStringLiteral("maxVersion")).toInt(0)}};
+        out << QJsonObject{{QStringLiteral("id"), id},
+                           {QStringLiteral("label"), label},
+                           {QStringLiteral("sizeBytes"),
+                            qBound<qint64>(0, row.value(QStringLiteral("sizeBytes")).toVariant().toLongLong(),
+                                           qint64(8) * 1024 * 1024 * 1024)},
+                           {QStringLiteral("url"), url.left(2048)},
+                           {QStringLiteral("sha256"), sha},
+                           {QStringLiteral("file"), file},
+                           {QStringLiteral("languages"),
+                            QJsonArray::fromStringList(jsonStrings(row.value(QStringLiteral("languages")).toArray()))},
+                           {QStringLiteral("maxVersion"), row.value(QStringLiteral("maxVersion")).toInt(0)}};
     }
     return out;
 }
@@ -1359,11 +1371,10 @@ QJsonArray Plugins::validatedSettingsSchema(const QJsonValue &value)
     // choice/switch) are unchanged; v2 adds number/slider/file/folder/
     // url, required, min/max/step, pattern, maxLength, dynamic options
     // (optionsAction) and conditional visibility (visibleWhen).
-    static const QStringList types = {QStringLiteral("text"),     QStringLiteral("password"),
-                                      QStringLiteral("textarea"), QStringLiteral("choice"),
-                                      QStringLiteral("switch"),   QStringLiteral("number"),
-                                      QStringLiteral("slider"),   QStringLiteral("file"),
-                                      QStringLiteral("folder"),   QStringLiteral("url")};
+    static const QStringList types = {QStringLiteral("text"),   QStringLiteral("password"), QStringLiteral("textarea"),
+                                      QStringLiteral("choice"), QStringLiteral("switch"),   QStringLiteral("number"),
+                                      QStringLiteral("slider"), QStringLiteral("file"),     QStringLiteral("folder"),
+                                      QStringLiteral("url")};
     static const QRegularExpression keyPattern(QStringLiteral("^[A-Za-z][A-Za-z0-9_-]{0,63}$"));
     QJsonArray out;
     QStringList seen;
@@ -1376,13 +1387,13 @@ QJsonArray Plugins::validatedSettingsSchema(const QJsonValue &value)
         const QString type = field.value(QStringLiteral("type")).toString();
         if (!keyPattern.match(key).hasMatch() || seen.contains(key) || label.isEmpty() || !types.contains(type))
             continue;
-        QJsonObject clean{{QStringLiteral("key"), key},
-                          {QStringLiteral("label"), label},
-                          {QStringLiteral("type"), type},
-                          {QStringLiteral("help"), field.value(QStringLiteral("help")).toString().left(300)},
-                          {QStringLiteral("placeholder"),
-                           field.value(QStringLiteral("placeholder")).toString().left(120)},
-                          {QStringLiteral("required"), field.value(QStringLiteral("required")).toBool()}};
+        QJsonObject clean{
+            {QStringLiteral("key"), key},
+            {QStringLiteral("label"), label},
+            {QStringLiteral("type"), type},
+            {QStringLiteral("help"), field.value(QStringLiteral("help")).toString().left(300)},
+            {QStringLiteral("placeholder"), field.value(QStringLiteral("placeholder")).toString().left(120)},
+            {QStringLiteral("required"), field.value(QStringLiteral("required")).toBool()}};
         if (type == QStringLiteral("choice")) {
             QJsonArray options;
             for (const QJsonValue &option : field.value(QStringLiteral("options")).toArray()) {
@@ -1440,9 +1451,9 @@ QJsonArray Plugins::validatedSettingsSchema(const QJsonValue &value)
                 known = known || option.toObject().value(QStringLiteral("value")).toString() ==
                                      clean.value(QStringLiteral("default")).toString();
             if (!known)
-                clean.insert(QStringLiteral("default"),
-                             clean.value(QStringLiteral("options")).toArray().first().toObject().value(
-                                 QStringLiteral("value")));
+                clean.insert(
+                    QStringLiteral("default"),
+                    clean.value(QStringLiteral("options")).toArray().first().toObject().value(QStringLiteral("value")));
         }
         seen << key;
         out << clean;
@@ -1573,8 +1584,7 @@ void Plugins::refreshSettingOptions(const QString &id, const QString &key)
     if (!dynamic)
         return;
     const Plugin plugin = *found;
-    runPlugin(plugin,
-              QJsonObject{{QStringLiteral("action"), QStringLiteral("options")}, {QStringLiteral("key"), key}},
+    runPlugin(plugin, QJsonObject{{QStringLiteral("action"), QStringLiteral("options")}, {QStringLiteral("key"), key}},
               kDictionaryTimeoutMs, [this, id, key](const QJsonObject &json, const QString &error) {
                   if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool())
                       return;
@@ -1632,8 +1642,8 @@ void Plugins::downloadCatalogueItem(const QString &pluginId, const QString &item
     QNetworkRequest request{QUrl(wanted.value(QStringLiteral("url")).toString())};
     request.setTransferTimeout(600000);
     const QString partial = partialDownloadPath();
-    const qint64 cap = qMax<qint64>(wanted.value(QStringLiteral("sizeBytes")).toVariant().toLongLong() * 2,
-                                    64 * 1024 * 1024);
+    const qint64 cap =
+        qMax<qint64>(wanted.value(QStringLiteral("sizeBytes")).toVariant().toLongLong() * 2, 64 * 1024 * 1024);
     StreamDownload::Download::start(
         Network::shared(), request, partial, cap, this,
         [this, pluginId, wanted, label, partial, name](const StreamDownload::Result &result) {
@@ -1742,10 +1752,8 @@ void Plugins::refresh()
             if (plugin.modes.size() >= 12)
                 break;
             const QJsonObject o = mode.toObject();
-            const QString id = (o.isEmpty() ? mode.toString() : o.value(QStringLiteral("id")).toString())
-                                   .trimmed()
-                                   .toLower()
-                                   .left(40);
+            const QString id =
+                (o.isEmpty() ? mode.toString() : o.value(QStringLiteral("id")).toString()).trimmed().toLower().left(40);
             QString label = o.value(QStringLiteral("label")).toString().trimmed().left(60);
             if (label.isEmpty())
                 label = id;
@@ -1762,12 +1770,12 @@ void Plugins::refresh()
             // two engines shipped today.
             plugin.speechEngine = json.value(QStringLiteral("speechEngine")).toString().trimmed().toLower().left(40);
             if (plugin.speechEngine.isEmpty())
-                plugin.speechEngine = plugin.id == QStringLiteral("tinyasr") ? QStringLiteral("tinyasr")
-                                                                             : QStringLiteral("whisper");
+                plugin.speechEngine =
+                    plugin.id == QStringLiteral("tinyasr") ? QStringLiteral("tinyasr") : QStringLiteral("whisper");
             plugin.sessionMode = json.value(QStringLiteral("sessionMode")).toString().trimmed().toLower();
             if (plugin.sessionMode != QStringLiteral("session") && plugin.sessionMode != QStringLiteral("chunk"))
                 plugin.sessionMode = plugin.speechEngine == QStringLiteral("tinyasr") ? QStringLiteral("session")
-                                                                                       : QStringLiteral("chunk");
+                                                                                      : QStringLiteral("chunk");
             if (!plugin.capabilities.contains(QStringLiteral("downloadableModels")))
                 plugin.capabilities << QStringLiteral("downloadableModels");
         }
@@ -1806,8 +1814,7 @@ void Plugins::refresh()
             plugin.signedInstall = true;
         }
         const bool devOverride = EnvGate::devEnv("LANGPLAYER_ALLOW_UNSIGNED_PLUGINS") == QStringLiteral("1");
-        plugin.policyBlocked = !plugin.signedInstall &&
-                               !unsignedMayRun(EnvGate::productionBuild(), devOverride);
+        plugin.policyBlocked = !plugin.signedInstall && !unsignedMayRun(EnvGate::productionBuild(), devOverride);
         m_plugins << plugin;
     }
     if (!policyMigrated) {
@@ -1826,8 +1833,8 @@ void Plugins::refresh()
         if (plugin.type == QStringLiteral("subtitle-search") && !retired.contains(QStringLiteral("apiKey"))) {
             bool declares = false;
             for (const QJsonValue &item : plugin.settingsSchema)
-                declares = declares ||
-                           item.toObject().value(QStringLiteral("key")).toString() == QStringLiteral("apiKey");
+                declares =
+                    declares || item.toObject().value(QStringLiteral("key")).toString() == QStringLiteral("apiKey");
             if (!declares)
                 retired << QStringLiteral("apiKey");
         }
@@ -1882,8 +1889,7 @@ QVariantList Plugins::plugins() const
         QVariantList catalogue;
         for (const QJsonValue &item : p.modelCatalogue) {
             QVariantMap row = item.toObject().toVariantMap();
-            row.insert(QStringLiteral("installed"),
-                       QFileInfo::exists(catalogueItemPath(p.id, item.toObject())));
+            row.insert(QStringLiteral("installed"), QFileInfo::exists(catalogueItemPath(p.id, item.toObject())));
             catalogue << row;
         }
         out << QVariantMap{
@@ -2008,8 +2014,7 @@ void Plugins::setVoiceState(bool busy, const QString &status)
 
 void Plugins::setVoiceStateFor(const QString &pluginId, bool busy, const QString &status)
 {
-    m_voiceStates.insert(pluginId, QVariantMap{{QStringLiteral("busy"), busy},
-                                               {QStringLiteral("status"), status}});
+    m_voiceStates.insert(pluginId, QVariantMap{{QStringLiteral("busy"), busy}, {QStringLiteral("status"), status}});
     // Singular mirrors follow the chosen/preferred voice add-on.
     const Plugin *voice = voicePlugin();
     if (voice && voice->id == pluginId) {
@@ -2092,17 +2097,17 @@ void Plugins::refreshVoiceLanguagesKeeping(const QString &statusAfter, const QSt
         return;
     const Plugin plugin = *voice;
     setVoiceStateFor(plugin.id, true, statusAfter.isEmpty() ? tr("Checking downloaded voices…") : statusAfter);
-    runPlugin(plugin, QJsonObject{{QStringLiteral("action"), QStringLiteral("status")}}, kVoiceStatusTimeoutMs,
-              [this, plugin, statusAfter](const QJsonObject &json, const QString &error) {
-                  if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
-                      m_voiceCatalogues.insert(plugin.id, validatedVoiceLanguages(json, plugin.id, plugin.name));
-                  setVoiceStateFor(plugin.id, false,
-                                   statusAfter.isEmpty() && (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
-                                       ? QString()
-                                       : (statusAfter.isEmpty()
-                                              ? tr("Could not check the downloaded voices. Try again.")
-                                              : statusAfter));
-              });
+    runPlugin(
+        plugin, QJsonObject{{QStringLiteral("action"), QStringLiteral("status")}}, kVoiceStatusTimeoutMs,
+        [this, plugin, statusAfter](const QJsonObject &json, const QString &error) {
+            if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
+                m_voiceCatalogues.insert(plugin.id, validatedVoiceLanguages(json, plugin.id, plugin.name));
+            setVoiceStateFor(
+                plugin.id, false,
+                statusAfter.isEmpty() && (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
+                    ? QString()
+                    : (statusAfter.isEmpty() ? tr("Could not check the downloaded voices. Try again.") : statusAfter));
+        });
 }
 
 void Plugins::downloadVoice(const QString &lang, const QString &pluginId)
@@ -2138,19 +2143,18 @@ void Plugins::changeVoice(const QString &lang, bool download, const QString &plu
     const QJsonObject request{
         {QStringLiteral("action"), download ? QStringLiteral("download") : QStringLiteral("remove")},
         {QStringLiteral("lang"), code}};
-    runPlugin(plugin, request, download ? kVoiceDownloadTimeoutMs : kVoiceRemoveTimeoutMs,
-              [this, plugin, name, download](const QJsonObject &json, const QString &error) {
-                  const bool ok = error.isEmpty() && json.value(QStringLiteral("ok")).toBool();
-                  const QString message =
-                      ok ? (download ? tr("The %1 voice is ready.").arg(name)
-                                     : tr("The %1 voice was removed.").arg(name))
-                         : (download ? tr("Could not download the %1 voice. Check your connection and try again.")
-                                           .arg(name)
-                                     : tr("Could not remove the %1 voice. Try again.").arg(name));
-                  m_voiceStates.insert(plugin.id, QVariantMap{{QStringLiteral("busy"), false},
-                                                              {QStringLiteral("status"), message}});
-                  refreshVoiceLanguagesKeeping(message, plugin.id);
-              });
+    runPlugin(
+        plugin, request, download ? kVoiceDownloadTimeoutMs : kVoiceRemoveTimeoutMs,
+        [this, plugin, name, download](const QJsonObject &json, const QString &error) {
+            const bool ok = error.isEmpty() && json.value(QStringLiteral("ok")).toBool();
+            const QString message =
+                ok ? (download ? tr("The %1 voice is ready.").arg(name) : tr("The %1 voice was removed.").arg(name))
+                   : (download ? tr("Could not download the %1 voice. Check your connection and try again.").arg(name)
+                               : tr("Could not remove the %1 voice. Try again.").arg(name));
+            m_voiceStates.insert(plugin.id,
+                                 QVariantMap{{QStringLiteral("busy"), false}, {QStringLiteral("status"), message}});
+            refreshVoiceLanguagesKeeping(message, plugin.id);
+        });
 }
 
 void Plugins::migrateGlassVariant()
@@ -2228,8 +2232,7 @@ const Plugins::Plugin *Plugins::translatePluginFor(const QString &source, const 
     // automatic choice (#227).
     if (!proActive())
         return nullptr;
-    const QString pair = QStringLiteral("translate:") + source.trimmed().toLower() + u'>' +
-                         target.trimmed().toLower();
+    const QString pair = QStringLiteral("translate:") + source.trimmed().toLower() + u'>' + target.trimmed().toLower();
     const QList<Plugin> providers = providersFor(pair);
     const Plugin *best = nullptr;
     int bestScore = -1;
