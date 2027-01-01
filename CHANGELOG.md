@@ -18,6 +18,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Podcast episodes are roomier and easier to read, with the
+  published date shown when the feed provides one. Opening a
+  podcast shows the latest 10 episodes; search still looks deeper.
+
 - First setup is now one step at a time: pick the language you are
   learning, then your own language (both changeable later in
   Settings), sign in with Google, and only then choose Pro or start

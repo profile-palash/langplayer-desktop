@@ -3,6 +3,7 @@
 #include "appsettings.h"
 #include "plugins.h"
 
+#include <QDate>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QUrl>
@@ -143,13 +144,19 @@ QVariantList AddonHosts::validatedEpisodes(const QJsonValue &value)
         const int duration = qBound(
             0, durationValue.isDouble() ? int(durationValue.toDouble()) : durationValue.toString().left(40).toInt(),
             24 * 60 * 60);
+        // Published date (#243): plain YYYY-MM-DD only, anything
+        // else from an add-on is dropped.
+        QString published = episode.value(QStringLiteral("published")).toString().left(10);
+        if (!QDate::fromString(published, Qt::ISODate).isValid())
+            published.clear();
         out << QVariantMap{
             {QStringLiteral("id"), episode.value(QStringLiteral("id")).toString().left(500)},
             {QStringLiteral("title"), title},
             {QStringLiteral("description"), episode.value(QStringLiteral("description")).toString().left(2000)},
             {QStringLiteral("audioUrl"), audioUrl},
             {QStringLiteral("subtitleUrl"), subtitleUrl},
-            {QStringLiteral("duration"), duration}};
+            {QStringLiteral("duration"), duration},
+            {QStringLiteral("published"), published}};
     }
     return out;
 }

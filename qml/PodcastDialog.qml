@@ -7,9 +7,29 @@ Dialog {
     id: dialog
     objectName: "podcastDialog"
     property Session session
+    // Episode list style (#243): "cards" (bigger cards) or "roomy"
+    // (roomier list). Screenshot comparison for Palash; default cards.
+    property string episodeStyle: "cards"
+    function episodeDate(raw) {
+        if (!raw)
+            return ""
+        const d = new Date(raw + "T00:00:00")
+        return isNaN(d) ? "" : Qt.formatDate(d, "d MMM yyyy")
+    }
+    function episodeMeta(ep) {
+        const parts = []
+        const date = episodeDate(ep.published || "")
+        if (date.length > 0)
+            parts.push(date)
+        if (ep.duration > 0)
+            parts.push(qsTr("%1 min").arg(Math.max(1, Math.round(ep.duration / 60))))
+        if ((ep.subtitleUrl || "").length > 0)
+            parts.push(qsTr("Subtitles"))
+        return parts.join(" · ")
+    }
     parent: Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(760, parent ? parent.width - 40 : 760)
+    width: Math.min(880, parent ? parent.width - 40 : 880)
     height: Math.min(680, parent ? parent.height - 40 : 680)
     modal: true
     title: qsTr("Podcasts")
@@ -85,53 +105,59 @@ Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            spacing: 8
+            spacing: dialog.episodeStyle === "cards" ? 14 : 10
             model: AddonHosts.episodes
             delegate: Rectangle {
                 required property var modelData
+                readonly property bool cards: dialog.episodeStyle === "cards"
                 width: ListView.view.width
-                implicitHeight: episodeCol.implicitHeight + 24
-                radius: 12
+                height: episodeCol.implicitHeight + (cards ? 32 : 28)
+                radius: 14
                 color: Theme.glass
                 ColumnLayout {
                     id: episodeCol
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 4
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.margins: cards ? 16 : 14
+                    spacing: cards ? 6 : 5
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
                         color: Theme.text
                         font.bold: true
+                        font.pixelSize: cards ? 18 : 17
+                        lineHeight: 1.25
                         text: modelData.title
                     }
                     Label {
                         Layout.fillWidth: true
                         visible: text.length > 0
                         color: Theme.muted
-                        font.pixelSize: 12
-                        text: {
-                            const parts = []
-                            if (modelData.duration > 0)
-                                parts.push(qsTr("%1 min").arg(Math.max(1, Math.round(modelData.duration / 60))))
-                            if ((modelData.subtitleUrl || "").length > 0)
-                                parts.push(qsTr("Subtitles"))
-                            return parts.join(" · ")
-                        }
+                        font.pixelSize: cards ? 13 : 12
+                        text: dialog.episodeMeta(modelData)
                     }
                     Label {
                         Layout.fillWidth: true
-                        visible: (modelData.description || "").length > 0
+                        visible: cards && (modelData.description || "").length > 0
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         elide: Text.ElideRight
                         color: Theme.muted
-                        font.pixelSize: 12
+                        font.pixelSize: 14
+                        lineHeight: 1.35
                         text: modelData.description
                     }
                     Button {
                         text: qsTr("Play episode")
                         focusPolicy: Qt.NoFocus
+                        topPadding: cards ? 8 : 6
+                        bottomPadding: cards ? 8 : 6
+                        leftPadding: 18
+                        rightPadding: 18
+                        font.pixelSize: cards ? 15 : 14
                         onClicked: {
                             dialog.session.openStream(modelData.audioUrl, modelData.title,
                                                       modelData.subtitleUrl || "", AddonHosts.podcastFeedName)
