@@ -33,7 +33,13 @@ Dialog {
     title: qsTr("Podcasts")
     Overlay.modal: ModalDim {}
     background: Rectangle { color: Theme.bg; radius: 12; border.color: Theme.border }
+    property var channelFeeds: []
     onOpened: AddonHosts.loadPodcastFeeds()
+    function searchChannels(query) { AddonHosts.searchPodcastChannels(query) }
+    Connections {
+        target: AddonHosts
+        function onChanged() { dialog.channelFeeds = AddonHosts.podcastFeeds }
+    }
 
     contentItem: ColumnLayout {
         spacing: 12
@@ -79,16 +85,22 @@ Dialog {
                         onClicked: AddonHosts.searchPodcastChannels(channelSearchField.text)
                     }
                 }
-                ListView {
+                Flickable {
                     Layout.fillWidth: true
                     Layout.fillHeight: dialog.wide
                     Layout.preferredHeight: dialog.wide ? -1 : 150
                     clip: true
+                    contentHeight: channelCol.implicitHeight
+                    Column {
+                    id: channelCol
+                    objectName: "podcastChannelList"
+                    width: parent.width
                     spacing: 8
-                    model: AddonHosts.podcastFeeds
+                    Repeater {
+                    model: dialog.channelFeeds
                     delegate: Button {
                         required property var modelData
-                        width: ListView.view.width
+                        width: channelCol.width
                         focusPolicy: Qt.NoFocus
                         enabled: !AddonHosts.podcastBusy
                         background: Rectangle {
@@ -128,6 +140,8 @@ Dialog {
                         ToolTip.visible: hovered && (modelData.description || "").length > 0
                         ToolTip.text: modelData.description || ""
                         onClicked: AddonHosts.selectPodcastFeed(modelData.id, searchField.text)
+                    }
+                    }
                     }
                 }
             }

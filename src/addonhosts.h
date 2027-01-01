@@ -59,7 +59,7 @@ public:
     Q_INVOKABLE void loadPodcastFeeds();
     Q_INVOKABLE void selectPodcastFeed(const QString &feedId, const QString &query);
     Q_INVOKABLE void searchPodcasts(const QString &query);
-    // Search channels (Podcast Index via server proxy; no key in app/add-on).
+    // Search channels through Apple Podcasts; no key anywhere.
     Q_INVOKABLE void searchPodcastChannels(const QString &query);
     Q_INVOKABLE void clearPodcasts();
 

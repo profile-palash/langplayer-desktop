@@ -639,7 +639,10 @@ private slots:
         QVERIFY(QDir().mkpath(pluginDir));
         QFile mf(pluginDir + QStringLiteral("/plugin.json"));
         QVERIFY(mf.open(QIODevice::WriteOnly));
-        mf.write(R"JSON({"id":"podcast-fixture","name":"Podcast (RSS feed)","version":"1.0.3","apiVersion":1,"type":"podcast","hosts":[],"capabilities":["podcast"],"entry":{"type":"python","file":"main.py"}})JSON");
+        mf.write(QByteArrayLiteral(
+            "{\"id\": \"podcast-fixture\", \"name\": \"Podcast (RSS feed)\", \"version\": \"1.0.3\", \"apiVersion\": 1, \"type\": \"podcast\", \"hosts\": [], \"capabilities\": [\"podcast-source"
+            "\"], \"settingsSchemaVersion\": 2, \"settings\": [{\"key\": \"feedUrl\", \"label\": \"Podcast feed address\", \"type\": \"text\", \"placeholder\": \"https://example.com/podcast.xml"
+            "\", \"help\": \"Your own podcast feed address.\"}], \"entry\": {\"type\": \"python\", \"file\": \"main.py\"}}"));
         mf.close();
         QFile ef(pluginDir + QStringLiteral("/main.py"));
         QVERIFY(ef.open(QIODevice::WriteOnly));
@@ -649,7 +652,8 @@ private slots:
                      "data=[('Learning English with the morning news','Headlines in clear simple English, hard words explained slowly.',420,'2027-01-01'),('How to talk about your day','Everyday sentences for work, family and friends.',1500,'2026-12-31'),('The history of tea, part two','How one drink travelled the whole world.',3723,'2026-12-30'),('Coffee, conversation and small talk','Natural phrases for meeting people.',750,'2026-12-29'),('Stories for a quiet evening','A short story read slowly, then at natural speed.',1080,'2026-12-28')]",
                      "eps=[{'id':str(i),'title':t,'description':d,'audioUrl':'https://example.com/%d.mp3'%i,'subtitleUrl':('https://example.com/%d.vtt'%i if i==0 else ''),'duration':dur,'published':pub} for i,(t,d,dur,pub) in enumerate(data)]",
                      "feeds=[{'id':'send7','name':'Simple English News Daily','description':'News in simple English','language':'en','category':'Learn English'},{'id':'lukes-english','name':'Lukes English Podcast','description':'Fun British English lessons and stories','language':'en','category':'Learn English'},{'id':'stories','name':'Stories in Slow English','description':'Short stories, read slowly','language':'en','category':'Learn English'},{'id':'movies','name':'Movie Talk Weekly','description':'Films, actors and scenes','language':'en','category':'Movies'}]",
-                     "print(json.dumps({'ok':True,'feeds':feeds} if req.get('action')=='feeds' else {'ok':True,'episodes':eps}))",
+                     "found=[{'id':'found-tea','name':'Tea Talk Daily','description':'Tea, travel and slow conversation','language':'en','category':'Food','feedUrl':'https://example.com/tea.xml'},{'id':'found-stories','name':'Stories in Slow English','description':'Short stories, read slowly','language':'en','category':'Learn English','feedUrl':'https://example.com/stories.xml'}]",
+                     "print(json.dumps({'ok':True,'feeds':feeds} if req.get('action')=='feeds' else {'ok':True,'feeds':found} if req.get('action')=='searchFeeds' else {'ok':True,'episodes':eps}))",
                  }.join("\n"));
         ef.close();
         QFile marker(pluginDir + QStringLiteral("/.langplayer-signed.json"));
@@ -675,7 +679,14 @@ private slots:
         QTest::qWait(800);
         QTest::qWait(500);
         QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/channels-left-episodes-right.png")));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "searchChannels", Q_ARG(QVariant, QStringLiteral("tea"))));
+        auto *channelList = m_window->findChild<QQuickItem *>(QStringLiteral("podcastChannelList"));
+        QVERIFY(channelList);
+        QTRY_VERIFY_WITH_TIMEOUT(channelList->childItems().size() == 3, 10000);
+        QTest::qWait(800);
+        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/podcast-search-apple.png")));
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
         Plugins::instance()->refresh();
     }
