@@ -210,7 +210,9 @@ void AddonHosts::loadPodcastFeeds()
     for (const Plugins::Plugin &addon : addons) {
         const Plugins::Plugin plugin = addon;
         Plugins::instance()->runTyped(
-            plugin, QJsonObject{{QStringLiteral("action"), QStringLiteral("feeds")}}, Plugins::kPodcastTimeoutMs,
+            plugin, QJsonObject{{QStringLiteral("action"), QStringLiteral("feeds")},
+                                {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}},
+            Plugins::kPodcastTimeoutMs,
             [this, plugin, remaining, collected](const QJsonObject &json, const QString &error) {
                 QVariantList feeds;
                 if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
@@ -324,7 +326,8 @@ void AddonHosts::searchPodcastChannels(const QString &query)
     Plugins::instance()->runTyped(
         plugin,
         QJsonObject{{QStringLiteral("action"), QStringLiteral("searchFeeds")},
-                    {QStringLiteral("query"), query.trimmed().left(300)}},
+                    {QStringLiteral("query"), query.trimmed().left(300)},
+                    {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}},
         Plugins::kPodcastTimeoutMs, [this, plugin](const QJsonObject &json, const QString &error) {
             m_podcastBusy = false;
             if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
