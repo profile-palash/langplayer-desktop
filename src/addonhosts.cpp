@@ -210,8 +210,9 @@ void AddonHosts::loadPodcastFeeds()
     for (const Plugins::Plugin &addon : addons) {
         const Plugins::Plugin plugin = addon;
         Plugins::instance()->runTyped(
-            plugin, QJsonObject{{QStringLiteral("action"), QStringLiteral("feeds")},
-                                {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}},
+            plugin,
+            QJsonObject{{QStringLiteral("action"), QStringLiteral("feeds")},
+                        {QStringLiteral("language"), AppSettings::instance()->studyLang().left(20)}},
             Plugins::kPodcastTimeoutMs,
             [this, plugin, remaining, collected](const QJsonObject &json, const QString &error) {
                 QVariantList feeds;
