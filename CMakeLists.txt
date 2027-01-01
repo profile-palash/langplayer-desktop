@@ -326,6 +326,10 @@ if(LANGPLAYER_BUILD_TESTS)
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
   endforeach()
   target_sources(tst_httpsource PRIVATE tests/rangeserver.h)
+  foreach(name ui pluggable session)
+    target_compile_definitions(tst_${name} PRIVATE
+      LANGPLAYER_ADDON_MANIFESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/addon-manifests")
+  endforeach()
   target_compile_definitions(tst_pro PRIVATE
     LANGPLAYER_ACCOUNT_ANSWERS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/account-answers")
 endif()

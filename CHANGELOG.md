@@ -7,6 +7,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Voice downloads are back in Settings: each language your voice add-on
+  offers is listed again with Download and Remove. With two voice
+  add-ons, each one's Refresh button now checks its own voices.
 - Whisper subtitle making works again when TinyASR is also installed:
   generated lines now appear in the player and transcript.
 - TinyASR language packs can now be selected by tapping a downloaded

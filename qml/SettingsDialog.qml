@@ -57,7 +57,12 @@ Dialog {
                        || (pl.capabilities || []).includes("downloadableVoices")
                        || (pl.capabilities || []).includes("quota")
                        || (pl.capabilities || []).includes("testConnection")
-                       || (pl.modelCatalogue || []).length > 0))
+                       || catalogueRows(pl).length > 0))
+    // Speech models have their own list under Make subtitles; a second
+    // one here could disagree about what is downloaded.
+    function catalogueRows(pl) {
+        return pl.type === "speech" ? [] : (pl.modelCatalogue || [])
+    }
     function pageMatches(page) {
         const q = searchText.trim().toLowerCase()
         if (q.length === 0)
@@ -1432,8 +1437,9 @@ Dialog {
                 text: qsTr("Refresh")
                 flat: true
                 focusPolicy: Qt.NoFocus
-                enabled: !Plugins.voiceBusy
-                onClicked: Plugins.refreshVoiceLanguages()
+                objectName: "voiceRefresh_" + (voiceLanguages.plugin ? voiceLanguages.plugin.id : "")
+                enabled: voiceLanguages.state.busy !== true
+                onClicked: Plugins.refreshVoiceLanguages(voiceLanguages.plugin.id)
             }
         }
         Label {
@@ -1472,6 +1478,7 @@ Dialog {
                 }
                 Button {
                     text: qsTr("Download")
+                    objectName: "voiceDownload_" + voiceRow.modelData.pluginId + "_" + voiceRow.modelData.code
                     focusPolicy: Qt.NoFocus
                     visible: !voiceRow.modelData.downloaded
                     enabled: voiceLanguages.state.busy !== true
@@ -1480,6 +1487,7 @@ Dialog {
                 Button {
                     text: qsTr("Remove")
                     flat: true
+                    objectName: "voiceRemove_" + voiceRow.modelData.pluginId + "_" + voiceRow.modelData.code
                     focusPolicy: Qt.NoFocus
                     visible: voiceRow.modelData.downloaded
                     enabled: voiceLanguages.state.busy !== true
@@ -1588,7 +1596,7 @@ Dialog {
                     active: host.opened
                 }
                 Repeater {
-                    model: modelData.modelCatalogue || []
+                    model: host.catalogueRows(installedRow.modelData)
                     delegate: RowLayout {
                         required property var modelData
                         Layout.fillWidth: true

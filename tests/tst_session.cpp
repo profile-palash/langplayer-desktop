@@ -553,6 +553,40 @@ private slots:
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 
+    // Issue #253: Whisper's own model list is read now, so it has to
+    // stay the same files the built-in list downloads and checks.
+    void publishedWhisperModelsMatchBuiltIn()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile published(QStringLiteral(LANGPLAYER_ADDON_MANIFESTS_DIR "/whisper-1.0.2.json"));
+        QVERIFY(published.open(QIODevice::ReadOnly));
+        const QString pluginDir = dir.filePath(QStringLiteral("whisper"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        ProService::instance()->setActiveForTesting(true);
+        AppSettings::instance()->setAsrPluginId({});
+        AppSettings::instance()->setPreferredProvider(QStringLiteral("speech"), {});
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins::instance()->refresh();
+        AsrEngine asr;
+        const QVariantList builtIn = asr.models();
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/plugin.json"), published.readAll()));
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/langplayer-whisper-plugin"), "# fixture\n"));
+        Plugins::instance()->refresh();
+        QCOMPARE(asr.currentEngine(), QStringLiteral("whisper"));
+        const QVariantList own = asr.models();
+        QCOMPARE(own.size(), builtIn.size());
+        for (qsizetype i = 0; i < own.size(); ++i) {
+            QCOMPARE(own.at(i).toMap().value(QStringLiteral("id")), builtIn.at(i).toMap().value(QStringLiteral("id")));
+            QCOMPARE(own.at(i).toMap().value(QStringLiteral("bytes")),
+                     builtIn.at(i).toMap().value(QStringLiteral("bytes")));
+        }
+        QCOMPARE(own.at(3).toMap().value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Medium (best accuracy here) · 514 MB"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
+    }
+
     // Issue #226: Whisper + TinyASR both installed, user picks one,
     // choice persists, default stays Whisper for existing users.
     void speechEnginePicker()

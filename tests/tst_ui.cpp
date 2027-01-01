@@ -1775,6 +1775,116 @@ private slots:
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
+    // Issue #253: the published Piper manifest beside a second voice
+    // add-on. Each shows its own languages, and Download, Remove and
+    // Refresh reach only the add-on whose row was pressed.
+    void publishedVoiceManifestDownloads()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const auto write = [&](const QString &path, const QByteArray &bytes) {
+            QDir().mkpath(QFileInfo(dir.filePath(path)).absolutePath());
+            QFile file(dir.filePath(path));
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        // Answers like the real add-on, from the voices its own manifest
+        // lists, without downloading anything.
+        const QByteArray script = R"PY(import json, os, sys
+req = json.loads(sys.stdin.read() or "{}")
+action = req.get("action")
+open("requests.log", "a").write(action + ":" + (req.get("lang") or "") + "\n")
+have = json.load(open("have.json")) if os.path.exists("have.json") else []
+if action == "download":
+    have.append(req["lang"])
+elif action == "remove":
+    have.remove(req["lang"])
+json.dump(have, open("have.json", "w"))
+voices = json.load(open("plugin.json", encoding="utf-8"))["voiceCatalogue"]["voices"]
+print(json.dumps({"ok": True, "languages": [
+    {"code": v["language"], "name": v["label"], "sizeBytes": v["size"] + v["configSize"],
+     "downloaded": v["language"] in have} for v in voices]}))
+)PY";
+        QFile published(QStringLiteral(LANGPLAYER_ADDON_MANIFESTS_DIR "/piper-1.1.1.json"));
+        QVERIFY(published.open(QIODevice::ReadOnly));
+        QVERIFY(write(QStringLiteral("piper/plugin.json"), published.readAll()));
+        QVERIFY(write(QStringLiteral("piper/main.py"), script));
+        QVERIFY(write(QStringLiteral("studio/plugin.json"),
+                      R"({"id":"studio","name":"Studio voices","version":"1.0.0","apiVersion":1,"type":"voice",)"
+                      R"("hosts":[],"capabilities":["downloadableVoices"],"voiceCatalogue":{"voices":[)"
+                      R"({"language":"bn","label":"Bangla","size":4000000,"configSize":10},)"
+                      R"({"language":"ja","label":"Japanese","size":5000000,"configSize":10}]},)"
+                      R"("entry":{"type":"python","file":"main.py"}})"));
+        QVERIFY(write(QStringLiteral("studio/main.py"), script));
+        Plugins *plugins = Plugins::instance();
+        plugins->refresh();
+        plugins->setEnabled(QStringLiteral("piper"), true);
+        plugins->setEnabled(QStringLiteral("studio"), true);
+
+        const auto button = [&](const char *name) {
+            QList<QQuickItem *> found;
+            collectItems(m_window->contentItem(), QString::fromLatin1(name), found);
+            return found.size() == 1 ? found.first() : nullptr;
+        };
+        const auto shown = [&](const char *name) {
+            const QQuickItem *item = button(name);
+            return item && item->isVisible() && item->height() > 0;
+        };
+        const auto ready = [&](const char *name) { return shown(name) && button(name)->isEnabled(); };
+        const auto press = [&](const char *name) { return QMetaObject::invokeMethod(button(name), "click"); };
+        const auto asked = [&](const char *id, const char *request) {
+            QFile log(dir.filePath(QString::fromLatin1(id) + QStringLiteral("/requests.log")));
+            return log.open(QIODevice::ReadOnly) ? log.readAll().count(request) : 0;
+        };
+
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("installed"))));
+        for (const char *code : {"en", "es", "de", "fr", "bn", "ur"}) {
+            QTRY_VERIFY2(shown((QByteArray("voiceDownload_piper_") + code).constData()), code);
+            QVERIFY(!shown((QByteArray("voiceRemove_piper_") + code).constData()));
+        }
+        QTRY_VERIFY(shown("voiceDownload_studio_bn"));
+        QVERIFY(shown("voiceDownload_studio_ja"));
+        QVERIFY(!button("voiceDownload_studio_en"));
+
+        QTRY_VERIFY(ready("voiceDownload_piper_bn"));
+        QVERIFY(press("voiceDownload_piper_bn"));
+        QTRY_VERIFY(shown("voiceRemove_piper_bn"));
+        QVERIFY(!shown("voiceDownload_piper_bn"));
+        QCOMPARE(asked("piper", "download:bn"), 1);
+        QVERIFY(shown("voiceDownload_studio_bn"));
+        QCOMPARE(asked("studio", "download:"), 0);
+
+        QTRY_VERIFY(ready("voiceDownload_studio_bn"));
+        QVERIFY(press("voiceDownload_studio_bn"));
+        QTRY_VERIFY(shown("voiceRemove_studio_bn"));
+        QCOMPARE(asked("studio", "download:bn"), 1);
+
+        QTRY_VERIFY(ready("voiceRemove_piper_bn"));
+        QVERIFY(press("voiceRemove_piper_bn"));
+        QTRY_VERIFY(shown("voiceDownload_piper_bn"));
+        QCOMPARE(asked("piper", "remove:bn"), 1);
+        QVERIFY(shown("voiceRemove_studio_bn"));
+        QCOMPARE(asked("studio", "remove:"), 0);
+
+        QTRY_VERIFY(ready("voiceRefresh_piper") && ready("voiceRefresh_studio"));
+        const auto piperChecks = asked("piper", "status:");
+        const auto studioChecks = asked("studio", "status:");
+        QVERIFY(press("voiceRefresh_studio"));
+        QTRY_COMPARE(asked("studio", "status:"), studioChecks + 1);
+        QTRY_VERIFY(ready("voiceRefresh_studio"));
+        QCOMPARE(asked("piper", "status:"), piperChecks);
+
+        QObject *settingsDialog = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
+        QVERIFY(settingsDialog);
+        QVERIFY(QMetaObject::invokeMethod(settingsDialog, "close"));
+        QTest::qWait(300);
+        plugins->removePlugin(QStringLiteral("piper"));
+        plugins->removePlugin(QStringLiteral("studio"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        plugins->refresh();
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
     // Add-ons browsing groups merge related types under one plain
     // filter chip and heading; internal types stay separate. Subtitle:
     // speech (Make subtitles from speech), subtitle-search

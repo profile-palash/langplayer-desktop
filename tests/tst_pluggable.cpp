@@ -10,6 +10,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -46,6 +47,12 @@ elif action == "options":
 else:
     print(json.dumps({"ok": True, "text": "ok", "entries": [], "results": []}))
 )PY";
+
+QJsonObject publishedManifest(const QString &file)
+{
+    QFile source(QStringLiteral(LANGPLAYER_ADDON_MANIFESTS_DIR "/") + file);
+    return source.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(source.readAll()).object() : QJsonObject{};
+}
 
 void writePlugin(const QString &root, const QJsonObject &manifest)
 {
@@ -303,6 +310,59 @@ private slots:
         row.insert(QStringLiteral("file"), QStringLiteral("../m.bin"));
         bad[0] = row;
         QVERIFY(Plugins::validatedModelCatalogue(bad).isEmpty());
+    }
+
+    // Issue #253: the published manifests, not a hand-written copy.
+    void publishedManifestWords()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QJsonObject piper = publishedManifest(QStringLiteral("piper-1.1.1.json"));
+        QCOMPARE(piper.value(QStringLiteral("version")).toString(), QStringLiteral("1.1.1"));
+        writePlugin(dir.path(), piper);
+        // Another voice add-on, with the object form of capabilities.
+        QJsonObject studio = manifest(QStringLiteral("studio"), QStringLiteral("Studio"), QStringLiteral("voice"));
+        studio.insert(QStringLiteral("capabilities"), QJsonObject{{QStringLiteral("voice-catalogue"), true},
+                                                                  {QStringLiteral("downloadableVoices"), true},
+                                                                  {QStringLiteral("model-catalogue"), false}});
+        writePlugin(dir.path(), studio);
+        QJsonObject speakOnly =
+            manifest(QStringLiteral("speak-only"), QStringLiteral("Speak only"), QStringLiteral("voice"));
+        speakOnly.insert(QStringLiteral("capabilities"), QJsonArray{QStringLiteral("voice-speak")});
+        writePlugin(dir.path(), speakOnly);
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins::instance()->refresh();
+        QHash<QString, QVariantMap> rows;
+        for (const QVariant &value : Plugins::instance()->plugins())
+            rows.insert(value.toMap().value(QStringLiteral("id")).toString(), value.toMap());
+        qputenv("LANGPLAYER_PLUGIN_DIR", m_root.toUtf8());
+        Plugins::instance()->refresh();
+
+        const auto caps = [&](const char *id) {
+            return rows.value(QString::fromLatin1(id)).value(QStringLiteral("capabilities")).toStringList();
+        };
+        QCOMPARE(caps("piper"), (QStringList{QStringLiteral("voice-speak"), QStringLiteral("downloadableVoices"),
+                                             QStringLiteral("downloadableModels"), QStringLiteral("offline")}));
+        QCOMPARE(caps("studio"), QStringList{QStringLiteral("downloadableVoices")});
+        QCOMPARE(caps("speak-only"), QStringList{QStringLiteral("voice-speak")});
+        // The same voices are also listed as models, without a download
+        // address: core must not show every language twice.
+        QVERIFY(rows.value(QStringLiteral("piper")).value(QStringLiteral("modelCatalogue")).toList().isEmpty());
+    }
+
+    void modelCatalogueObjectForm()
+    {
+        const QJsonValue published =
+            publishedManifest(QStringLiteral("whisper-1.0.2.json")).value(QStringLiteral("modelCatalogue"));
+        QVERIFY(published.isObject());
+        const QJsonArray models = Plugins::validatedModelCatalogue(published);
+        QCOMPARE(models.size(), 4);
+        QCOMPARE(models.at(1).toObject().value(QStringLiteral("id")).toString(), QStringLiteral("base"));
+        // Published as "size"; a lost size makes every download fail
+        // its check.
+        QCOMPARE(models.at(1).toObject().value(QStringLiteral("sizeBytes")).toInteger(), qint64(59707625));
+        QVERIFY(Plugins::validatedModelCatalogue(QJsonObject{}).isEmpty());
+        QVERIFY(Plugins::validatedModelCatalogue(QStringLiteral("models.json")).isEmpty());
     }
 
     void languagesDataDriven()

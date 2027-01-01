@@ -17,6 +17,7 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -77,6 +78,20 @@ QStringList defaultCapabilities(const QString &type, const QString &auth, bool b
     if (batchTranslate)
         add("batchTranslate");
     return caps;
+}
+
+// Published manifests also spell these abilities another way (#253).
+// Core keeps one word for each, so no other check needs to know both.
+QStringList normalizedCapabilities(const QStringList &declared)
+{
+    static const QHash<QString, QString> aliases = {
+        {QStringLiteral("voice-catalogue"), QStringLiteral("downloadableVoices")},
+        {QStringLiteral("model-catalogue"), QStringLiteral("downloadableModels")}};
+    QStringList out;
+    for (const QString &capability : declared)
+        out << aliases.value(capability, capability);
+    out.removeDuplicates();
+    return out;
 }
 
 QString defaultCategory(const QString &type, const QString &kind)
@@ -1249,13 +1264,19 @@ QJsonArray Plugins::validatedModelCatalogue(const QJsonValue &value)
 {
     // Add-on-declared catalogue (#228/#234): core renders, downloads
     // (HTTPS only) and verifies; a malformed item is dropped alone.
+    // Manifest v2 wraps the list as {"models": [...]} and calls the
+    // size "size" (#253).
+    const QJsonArray rows =
+        value.isObject() ? value.toObject().value(QStringLiteral("models")).toArray() : value.toArray();
     QJsonArray out;
     QStringList seen;
     static const QRegularExpression idPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"));
-    for (const QJsonValue &item : value.toArray()) {
+    for (const QJsonValue &item : rows) {
         if (out.size() >= 200)
             break;
         const QJsonObject row = item.toObject();
+        const QJsonValue size =
+            row.value(row.contains(QStringLiteral("sizeBytes")) ? QStringLiteral("sizeBytes") : QStringLiteral("size"));
         const QString id = row.value(QStringLiteral("id")).toString().trimmed();
         const QString label = row.value(QStringLiteral("label")).toString().trimmed().left(120);
         const QString url = row.value(QStringLiteral("url")).toString().trimmed();
@@ -1270,8 +1291,7 @@ QJsonArray Plugins::validatedModelCatalogue(const QJsonValue &value)
         out << QJsonObject{{QStringLiteral("id"), id},
                            {QStringLiteral("label"), label},
                            {QStringLiteral("sizeBytes"),
-                            qBound<qint64>(0, row.value(QStringLiteral("sizeBytes")).toVariant().toLongLong(),
-                                           qint64(8) * 1024 * 1024 * 1024)},
+                            qBound<qint64>(0, size.toVariant().toLongLong(), qint64(8) * 1024 * 1024 * 1024)},
                            {QStringLiteral("url"), url.left(2048)},
                            {QStringLiteral("sha256"), sha},
                            {QStringLiteral("file"), file},
@@ -1735,7 +1755,7 @@ void Plugins::refresh()
         for (auto it = capsObject.constBegin(); it != capsObject.constEnd(); ++it)
             if (it.value().toBool(false) || !it.value().toString().isEmpty())
                 declaredCaps << it.key();
-        declaredCaps.removeDuplicates();
+        declaredCaps = normalizedCapabilities(declaredCaps);
         plugin.capabilities = declaredCaps.isEmpty()
                                   ? defaultCapabilities(plugin.type, plugin.auth, plugin.batchTranslate)
                                   : declaredCaps;

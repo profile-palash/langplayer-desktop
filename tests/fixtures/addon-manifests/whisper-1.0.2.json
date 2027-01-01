@@ -1,0 +1,113 @@
+{
+  "aliases": [
+    "speech",
+    "make-subtitles"
+  ],
+  "apiVersion": 1,
+  "authCapability": {
+    "type": "none",
+    "userKey": false
+  },
+  "author": "Palash",
+  "capabilities": [
+    "speech-transcribe",
+    "model-catalogue",
+    "offline"
+  ],
+  "category": "Subtitle",
+  "entry": {
+    "file": "langplayer-whisper-plugin",
+    "type": "executable"
+  },
+  "help": "Create subtitles on this computer when a video has none. Nothing is uploaded.",
+  "homepage": "https://github.com/profile-palash/langplayer-plugin-whisper",
+  "hosts": [],
+  "id": "whisper",
+  "languages": [
+    "*"
+  ],
+  "manifestVersion": 2,
+  "modelCatalogue": {
+    "file": "models.json",
+    "formatVersion": 1,
+    "kind": "speech-models",
+    "models": [
+      {
+        "default": false,
+        "file": "ggml-tiny-q5_1.bin",
+        "id": "tiny",
+        "label": "Tiny (fastest)",
+        "languages": [
+          "*"
+        ],
+        "sha256": "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
+        "size": 32152673,
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin"
+      },
+      {
+        "default": true,
+        "file": "ggml-base-q5_1.bin",
+        "id": "base",
+        "label": "Base (good everyday choice)",
+        "languages": [
+          "*"
+        ],
+        "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+        "size": 59707625,
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin"
+      },
+      {
+        "default": false,
+        "file": "ggml-small-q5_1.bin",
+        "id": "small",
+        "label": "Small (better accuracy)",
+        "languages": [
+          "*"
+        ],
+        "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+        "size": 190085487,
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin"
+      },
+      {
+        "default": false,
+        "file": "ggml-medium-q5_0.bin",
+        "id": "medium",
+        "label": "Medium (best accuracy here)",
+        "languages": [
+          "*"
+        ],
+        "sha256": "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+        "size": 539212467,
+        "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium-q5_0.bin"
+      }
+    ]
+  },
+  "name": "Make subtitles from speech (Whisper)",
+  "permissions": [],
+  "replaces": [],
+  "settings": [],
+  "settingsSchemaVersion": 2,
+  "setup": true,
+  "speech": {
+    "entry": {
+      "file": "langplayer-whisper-plugin",
+      "type": "executable"
+    },
+    "input": {
+      "channels": 1,
+      "format": "pcm-f32le",
+      "sampleRate": 16000
+    },
+    "languageArgument": "--language",
+    "legacyBinary": "langplayer-whisper-plugin",
+    "legacyFolder": "whisper",
+    "modelArgument": "--model",
+    "output": {
+      "format": "cues-json"
+    },
+    "pcmArgument": "--pcm"
+  },
+  "type": "speech",
+  "updateUrl": "https://raw.githubusercontent.com/profile-palash/langplayer-plugin-whisper/main/latest.json",
+  "version": "1.0.2"
+}

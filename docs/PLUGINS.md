@@ -50,6 +50,8 @@ labels come from your manifest `name`, and selection is generic.
   and `directPlaylist`. A manifest that declares capabilities is taken at
   its word; old manifests without them get type defaults for one release.
   Setup after install runs only for add-ons declaring `setup`.
+  `voice-catalogue` means the same as `downloadableVoices`, and
+  `model-catalogue` the same as `downloadableModels`.
 - **Category.** `"category": "video|subtitle|translation|dictionary|ai|
   games|themes|backup|other"` (or your own word) decides the Add-ons
   filter/group. Unknown types land in Other or their own group, never
@@ -66,9 +68,13 @@ labels come from your manifest `name`, and selection is generic.
   refresh — use it when an update stops asking for a key.
 - **Model catalogue.** Any add-on may declare
   `"modelCatalogue": [{"id","label","file","url","sha256","sizeBytes",
-  "languages","maxVersion"}]`. URLs must be HTTPS with a SHA-256; core's
-  generic installer streams, verifies, and stores files under
-  `plugin-data/<id>/models/`, with Download/Remove in Installed plugins.
+  "languages","maxVersion"}]`, or the same list as
+  `{"models": [...]}`; `size` works as well as `sizeBytes`. URLs must be
+  HTTPS with a SHA-256; core's generic installer streams, verifies, and
+  stores files under `plugin-data/<id>/models/`, with Download/Remove in
+  Installed plugins (speech models are under Make subtitles instead). An
+  item without its own `url` and `file` is left to the add-on and gets no
+  row.
 - **Install policy.** Add-ons installed through LangPlayer (signed Pro
   download) carry a signed marker and run. A folder copied in by hand is
   unsigned and **does not run in production builds**; it is listed with a

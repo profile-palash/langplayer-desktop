@@ -112,12 +112,15 @@ QList<AsrEngine::ModelInfo> AsrEngine::catalog() const
         QList<ModelInfo> out;
         for (const QJsonValue &item : info.modelCatalogue) {
             const QJsonObject row = item.toObject();
-            out << ModelInfo{row.value(QStringLiteral("id")).toString(),
-                             row.value(QStringLiteral("label")).toString(),
-                             row.value(QStringLiteral("file")).toString(),
-                             row.value(QStringLiteral("url")).toString(),
-                             row.value(QStringLiteral("sizeBytes")).toVariant().toLongLong(),
-                             row.value(QStringLiteral("sha256")).toString()};
+            const qint64 bytes = row.value(QStringLiteral("sizeBytes")).toVariant().toLongLong();
+            QString label = row.value(QStringLiteral("label")).toString();
+            // The picker shows only the label, and a model can be
+            // hundreds of MB: say so before the user downloads it.
+            if (bytes > 0)
+                label = tr("%1 · %2 MB").arg(label, QString::number(double(bytes) / 1048576, 'f', 0));
+            out << ModelInfo{
+                row.value(QStringLiteral("id")).toString(),  label, row.value(QStringLiteral("file")).toString(),
+                row.value(QStringLiteral("url")).toString(), bytes, row.value(QStringLiteral("sha256")).toString()};
         }
         if (!out.isEmpty())
             return out;
