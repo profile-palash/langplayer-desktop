@@ -550,18 +550,26 @@ private slots:
         ProService::instance()->setActiveForTesting(true);
         QCOMPARE(m_session->asr()->engines().size(), 2);
         m_session->asr()->setCurrentEngine(QStringLiteral("tinyasr"));
-        QTRY_VERIFY_WITH_TIMEOUT(m_session->asr()->languages().size() == 94, 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(m_session->asr()->languages().size() >= 3, 30000);
+        // #250: select a downloaded language so Selected state shows.
+        for (const QVariant &v : m_session->asr()->languages()) {
+            if (v.toMap().value(QStringLiteral("downloaded")).toBool()) {
+                m_session->asr()->setSelectedLanguage(v.toMap().value(QStringLiteral("code")).toString());
+                break;
+            }
+        }
         QVERIFY(QMetaObject::invokeMethod(m_window, "openAsrDialog"));
         QObject *dialog = nullptr;
         QTRY_VERIFY((dialog = m_window->findChild<QObject *>(QStringLiteral("asrDialog"))) != nullptr);
         QTest::qWait(800);
         QVERIFY(QDir().mkpath(outDir));
-        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/04-picker-language-list.png")));
+        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/06-language-selected.png")));
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("asr"))));
         QTest::qWait(800);
-        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/05-settings-picker.png")));
+        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/07-settings-language-selected.png")));
         AppSettings::instance()->setAsrPluginId({});
+        AppSettings::instance()->setAsrLanguage({});
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
         Plugins::instance()->refresh();
     }

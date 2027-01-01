@@ -600,6 +600,258 @@ private slots:
         Plugins::instance()->refresh();
     }
 
+    // Issues #248/#247: Whisper cues must reach the Generated track
+    // whether or not TinyASR is also installed, and switching video
+    // mid-generation must stop the old job at once with no stale cues.
+    void whisperCuesAndSwitchVideoCancel()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("Fixture speech helpers are shell scripts");
+#else
+        const auto writeWav = [](const QString &path) {
+            // 6 s of 16 kHz mono silence: enough for one ASR chunk.
+            const int samples = 16000 * 6;
+            QByteArray wav;
+            auto u32 = [&wav](quint32 v) {
+                for (int i = 0; i < 4; ++i)
+                    wav.append(char((v >> (8 * i)) & 0xff));
+            };
+            auto u16 = [&wav](quint16 v) {
+                wav.append(char(v & 0xff));
+                wav.append(char((v >> 8) & 0xff));
+            };
+            wav += "RIFF";
+            u32(quint32(36 + samples * 2));
+            wav += "WAVEfmt ";
+            u32(16);
+            u16(1);
+            u16(1);
+            u32(16000);
+            u32(32000);
+            u16(2);
+            u16(16);
+            wav += "data";
+            u32(quint32(samples * 2));
+            wav += QByteArray(samples * 2, '\0');
+            return writeFile(path, wav);
+        };
+        const auto installSpeech = [](const QString &root, const QString &id, const QString &engine,
+                                      const QString &mode, const QByteArray &script) {
+            const QString dir = QDir(root).filePath(id);
+            if (!QDir().mkpath(dir))
+                return false;
+            const QByteArray manifest =
+                QStringLiteral("{\"id\":\"%1\",\"name\":\"%1\",\"version\":\"1.0.0\",\"apiVersion\":1,"
+                               "\"type\":\"speech\",\"speechEngine\":\"%2\",\"sessionMode\":\"%3\","
+                               "\"entry\":{\"type\":\"executable\",\"file\":\"helper\"}}")
+                    .arg(id, engine, mode)
+                    .toUtf8();
+            if (!writeFile(dir + QStringLiteral("/plugin.json"), manifest) ||
+                !writeFile(dir + QStringLiteral("/helper"), script))
+                return false;
+            return QFile::setPermissions(dir + QStringLiteral("/helper"),
+                                         QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        };
+        const QByteArray whisperScript =
+            "#!/usr/bin/env python3\n"
+            "import json, sys, time\n"
+            "if '--slow' in open(sys.argv[sys.argv.index('--model') + 1], 'rb').read(16).decode('latin1'):\n"
+            "    time.sleep(3)\n"
+            "print(json.dumps({'cues': [{'start': 0.5, 'end': 2.0, 'text': 'Whisper line'}]}))\n";
+        const QByteArray tinyScript = "#!/usr/bin/env python3\n"
+                                      "import json, sys\n"
+                                      "print(json.dumps({'ok': True, 'languages': []}))\n"
+                                      "sys.exit(9)\n";
+        // Fake installed Whisper model (>1 MB passes the installed check).
+        const QString modelPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                                  QStringLiteral("/plugin-data/whisper/models/ggml-base-q5_1.bin");
+        QVERIFY(QDir().mkpath(QFileInfo(modelPath).absolutePath()));
+        QVERIFY(writeFile(modelPath, QByteArray(1100000, '\0')));
+        AppSettings::instance()->setAsrModel(QStringLiteral("base"));
+
+        for (const bool withTiny : {false, true}) {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+            QVERIFY(installSpeech(dir.path(), QStringLiteral("whisper"), QStringLiteral("whisper"),
+                                  QStringLiteral("chunk"), whisperScript));
+            if (withTiny)
+                QVERIFY(installSpeech(dir.path(), QStringLiteral("tinyasr"), QStringLiteral("tinyasr"),
+                                      QStringLiteral("session"), tinyScript));
+            Plugins::instance()->refresh();
+            ProService::instance()->setActiveForTesting(true);
+            Session session;
+            const QString media = dir.filePath(QStringLiteral("video.wav"));
+            QVERIFY(writeWav(media));
+            session.open(media);
+            session.asr()->setCurrentEngine(QStringLiteral("whisper"));
+            QSignalSpy cuesSpy(session.asr(), &AsrEngine::cuesReady);
+            QSignalSpy finishedSpy(session.asr(), &AsrEngine::finished);
+            session.asr()->generate(media, 0, 6, QStringLiteral("en"), 0, false);
+            QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 30000);
+            QVERIFY(cuesSpy.count() >= 1);
+            // Cues landed on the selected Generated track (player+transcript).
+            QVERIFY(session.subtitleKey().startsWith(QStringLiteral("file:")));
+            QCOMPARE(session.cues()->rowCount(), 1);
+            QVERIFY(!session.asr()->busy());
+        }
+
+        // #247: switch video while a slow chunk is running.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        QVERIFY(installSpeech(dir.path(), QStringLiteral("whisper"), QStringLiteral("whisper"), QStringLiteral("chunk"),
+                              whisperScript));
+        QVERIFY(writeFile(modelPath, QByteArray("--slow") + QByteArray(1100000, '\0')));
+        Plugins::instance()->refresh();
+        Session session;
+        const QString first = dir.filePath(QStringLiteral("first.wav"));
+        const QString second = dir.filePath(QStringLiteral("second.wav"));
+        QVERIFY(writeWav(first));
+        QVERIFY(writeWav(second));
+        session.open(first);
+        session.asr()->setCurrentEngine(QStringLiteral("whisper"));
+        QSignalSpy cuesSpy(session.asr(), &AsrEngine::cuesReady);
+        session.asr()->generate(first, 0, 6, QStringLiteral("en"), 0, false);
+        QTRY_VERIFY_WITH_TIMEOUT(session.asr()->busy(), 10000);
+        QTest::qWait(500);    // chunk is inside the slow helper now
+        session.open(second); // switch video: old generation stops
+        QVERIFY(!session.asr()->busy());
+        QCOMPARE(session.asr()->statusText(), QStringLiteral("Subtitle making stopped."));
+        QTest::qWait(4000);           // old helper would have finished by now
+        QCOMPARE(cuesSpy.count(), 0); // no stale cues in the new video
+        QCOMPARE(session.cues()->rowCount(), 0);
+        // New video is usable: generation works again (slow helper).
+        QSignalSpy finishedSpy(session.asr(), &AsrEngine::finished);
+        session.asr()->generate(second, 0, 6, QStringLiteral("en"), 0, false);
+        QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 30000);
+        QCOMPARE(session.cues()->rowCount(), 1);
+        QFile::remove(modelPath);
+        AppSettings::instance()->setAsrPluginId({});
+        AppSettings::instance()->setPreferredProvider(QStringLiteral("speech"), {});
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
+#endif
+    }
+
+    // Issue #250: tap downloaded TinyASR language to select, persist,
+    // default learning language, fallback when pack removed, selected
+    // language passed to the session.
+    void tinyAsrLanguageSelection()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("Fixture speech helper is a shell script");
+#else
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const QString pluginDir = dir.filePath(QStringLiteral("tinyasr"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        QVERIFY(writeFile(
+            pluginDir + QStringLiteral("/plugin.json"),
+            QByteArray(R"JSON({"id":"tinyasr","name":"Make subtitles (TinyASR)","version":"1.0.0","apiVersion":1,)JSON"
+                       R"("type":"speech","speechEngine":"tinyasr","sessionMode":"session",)"
+                       R"("entry":{"type":"executable","file":"helper"}})")));
+        const QByteArray helper =
+            "#!/usr/bin/env python3\n"
+            "import json, os, sys\n"
+            "args = sys.argv[1:]\n"
+            "def val(flag):\n"
+            "    return args[args.index(flag) + 1] if flag in args else ''\n"
+            "data = val('--data-dir')\n"
+            "os.makedirs(data, exist_ok=True)\n"
+            "state = os.path.join(data, 'downloaded.json')\n"
+            "downloaded = json.load(open(state)) if os.path.exists(state) else ['en', 'bn']\n"
+            "langs = [('en', 'English'), ('bn', 'Bangla'), ('de', 'German')]\n"
+            "if '--session' in args:\n"
+            "    open(os.path.join(data, 'session-language.txt'), 'w').write(val('--language'))\n"
+            "    for line in sys.stdin:\n"
+            "        cmd = json.loads(line)\n"
+            "        if cmd.get('cmd') == 'done':\n"
+            "            break\n"
+            "        print(json.dumps({'event': 'cues', 'id': cmd.get('id'), 'cues': "
+            "[{'start': 0.5, 'end': 2.0, 'text': 'Tiny line'}]}), flush=True)\n"
+            "    sys.exit(0)\n"
+            "action = val('--action')\n"
+            "if action == 'download' and val('--lang') not in downloaded:\n"
+            "    downloaded.append(val('--lang'))\n"
+            "if action == 'remove' and val('--lang') in downloaded:\n"
+            "    downloaded.remove(val('--lang'))\n"
+            "json.dump(downloaded, open(state, 'w'))\n"
+            "rows = [{'code': c, 'name': n, 'downloaded': c in downloaded, 'sizeBytes': 35000000} "
+            "for c, n in langs]\n"
+            "rows.sort(key=lambda r: (not r['downloaded'], r['name']))\n"
+            "print(json.dumps({'ok': True, 'languages': rows}))\n";
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/helper"), helper));
+        QVERIFY(QFile::setPermissions(pluginDir + QStringLiteral("/helper"),
+                                      QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        Plugins::instance()->refresh();
+        ProService::instance()->setActiveForTesting(true);
+        AppSettings::instance()->setStudyLang(QStringLiteral("bn"));
+        AppSettings::instance()->setAsrLanguage({});
+        QFile::remove(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                      QStringLiteral("/plugin-data/tinyasr/downloaded.json"));
+        AsrEngine asr;
+        asr.setCurrentEngine(QStringLiteral("tinyasr"));
+        QTRY_VERIFY_WITH_TIMEOUT(asr.languages().size() == 3, 10000);
+        QCOMPARE(asr.selectedLanguage(), QStringLiteral("bn")); // learning default
+        asr.setSelectedLanguage(QStringLiteral("de"));          // not downloaded: rejected
+        QCOMPARE(asr.selectedLanguage(), QStringLiteral("bn"));
+        asr.setSelectedLanguage(QStringLiteral("en"));
+        QCOMPARE(asr.selectedLanguage(), QStringLiteral("en"));
+        QCOMPARE(AppSettings::instance()->asrLanguage(), QStringLiteral("en")); // persisted
+        bool enSelected = false;
+        for (const QVariant &v : asr.languages())
+            if (v.toMap().value(QStringLiteral("code")).toString() == QStringLiteral("en"))
+                enSelected = v.toMap().value(QStringLiteral("selected")).toBool();
+        QVERIFY(enSelected);
+        // Removing the selected pack falls back to the learning language.
+        asr.removeLanguage(QStringLiteral("en"));
+        QTRY_VERIFY_WITH_TIMEOUT(asr.selectedLanguage() == QStringLiteral("bn"), 10000);
+        // Selected language is passed to the session process.
+        const QString media = dir.filePath(QStringLiteral("video.wav"));
+        QByteArray wav;
+        const int samples = 16000 * 6;
+        auto u32 = [&wav](quint32 v) {
+            for (int i = 0; i < 4; ++i)
+                wav.append(char((v >> (8 * i)) & 0xff));
+        };
+        auto u16 = [&wav](quint16 v) {
+            wav.append(char(v & 0xff));
+            wav.append(char((v >> 8) & 0xff));
+        };
+        wav += "RIFF";
+        u32(quint32(36 + samples * 2));
+        wav += "WAVEfmt ";
+        u32(16);
+        u16(1);
+        u16(1);
+        u32(16000);
+        u32(32000);
+        u16(2);
+        u16(16);
+        wav += "data";
+        u32(quint32(samples * 2));
+        wav += QByteArray(samples * 2, '\0');
+        QVERIFY(writeFile(media, wav));
+        QTRY_VERIFY_WITH_TIMEOUT(!asr.languageBusy(), 10000);
+        QSignalSpy cuesSpy(&asr, &AsrEngine::cuesReady);
+        QSignalSpy finishedSpy(&asr, &AsrEngine::finished);
+        asr.generate(media, 0, 6, QStringLiteral("en"), 0, false);
+        QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 30000);
+        QVERIFY(cuesSpy.count() >= 1);
+        QFile langFile(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                       QStringLiteral("/plugin-data/tinyasr/session-language.txt"));
+        QVERIFY(langFile.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(langFile.readAll()), QStringLiteral("bn"));
+        AppSettings::instance()->setAsrLanguage({});
+        AppSettings::instance()->setAsrPluginId({});
+        AppSettings::instance()->setPreferredProvider(QStringLiteral("speech"), {});
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
+#endif
+    }
+
     // Issue #226 real contract (opt-in): LANGPLAYER_TINYASR_PLUGIN +
     // LANGPLAYER_TINYASR_TEST_MEDIA point at the built helper and a
     // speech video; packs must already be in the app data dir.

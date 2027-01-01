@@ -5,6 +5,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Whisper subtitle making works again when TinyASR is also installed:
+  generated lines now appear in the player and transcript.
+- TinyASR language packs can now be selected by tapping a downloaded
+  language; the choice is remembered, mirrored in Settings, and
+  defaults to your learning language.
+- Switching to another video while subtitles are being made stops the
+  old job at once instead of hanging, and no lines from the old video
+  appear in the new one.
+
 ## [0.1.17] - 2027-01-02
 
 ### Added

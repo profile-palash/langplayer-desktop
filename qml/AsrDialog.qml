@@ -107,52 +107,10 @@ Dialog {
         }
 
 
-        Label { text: qsTr("Language"); font.bold: true; color: Theme.cyan; visible: dialog.tinySelected }
-        Label {
-            Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; visible: dialog.tinySelected
-            text: qsTr("Download a language once (about 35 MB). It stays on this computer and works without internet.")
-        }
-        TextField {
-            id: langSearch
+        SpeechLanguageList {
             Layout.fillWidth: true
             visible: dialog.tinySelected
-            placeholderText: qsTr("Search languages")
-        }
-        ListView {
-            id: langList
-            Layout.fillWidth: true
-            Layout.preferredHeight: 140
-            visible: dialog.tinySelected
-            clip: true
-            model: dialog.asr ? dialog.asr.languages.filter(l => langSearch.text.length === 0 || l.name.toLowerCase().includes(langSearch.text.toLowerCase())) : []
-            delegate: RowLayout {
-                required property var modelData
-                width: langList.width
-                spacing: 8
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 1
-                    Label { text: modelData.name; color: Theme.text }
-                    Label {
-                        Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12
-                        text: (modelData.sizeBytes / 1048576).toFixed(0) + " MB"
-                              + (modelData.downloaded ? qsTr(" · Downloaded") : "")
-                              + (modelData.alsoIncludes ? qsTr(" · also includes %1").arg(modelData.alsoIncludes) : "")
-                    }
-                }
-                Button {
-                    text: qsTr("Download"); focusPolicy: Qt.NoFocus
-                    visible: !modelData.downloaded
-                    enabled: dialog.asr && !dialog.asr.languageBusy && !dialog.asr.busy
-                    onClicked: dialog.asr.downloadLanguage(modelData.code)
-                }
-                Button {
-                    text: qsTr("Remove"); flat: true; focusPolicy: Qt.NoFocus
-                    visible: modelData.downloaded
-                    enabled: dialog.asr && !dialog.asr.languageBusy && !dialog.asr.busy
-                    onClicked: dialog.asr.removeLanguage(modelData.code)
-                }
-            }
+            speech: dialog.asr
         }
 
         Label { text: qsTr("Audio track"); font.bold: true; color: Theme.cyan }
