@@ -9,6 +9,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - The yearly Pro card now says four months free ($24 instead of $36),
   matching the settled yearly price.
+- Signing out while a video is playing now pauses the video, so it
+  no longer keeps playing behind the account and welcome screens.
+  It stays paused after signing in again until you press play.
 
 ### Added
 

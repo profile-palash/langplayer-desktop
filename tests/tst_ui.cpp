@@ -2165,6 +2165,34 @@ private slots:
         shot(QStringLiteral("22-addons-install-free-to-pro.png"));
 
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTest::qWait(300);
+
+        // Sign out while a video is playing (#222): the account gate
+        // pauses playback, the welcome/guide after signing in again
+        // has nothing playing behind it, and finishing the guide does
+        // not auto-resume — the user presses play.
+        QObject *player = m_window->property("player").value<QObject *>();
+        QVERIFY(player);
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        QVERIFY(!pro->onboardingRequired());
+        QVERIFY(player->setProperty("paused", false));
+        QTRY_VERIFY(!player->property("paused").toBool());
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, false, false); // signed out
+        QVERIFY(pro->onboardingRequired());
+        QTRY_VERIFY(onboarding->isVisible());
+        QTRY_VERIFY(player->property("paused").toBool());
+        shot(QStringLiteral("23-signout-while-playing-paused.png"));
+        pro->setOnboardingForTesting(QStringLiteral("free"), false, true, false); // signed in, guide
+        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("guide"));
+        QTest::qWait(400); // hover timers must not resume behind it
+        QVERIFY(player->property("paused").toBool());
+        shot(QStringLiteral("24-welcome-video-still-paused.png"));
+        pro->finishGuide();
+        QVERIFY(!pro->onboardingRequired());
+        QTRY_VERIFY(!onboarding->isVisible());
+        QTest::qWait(300);
+        QVERIFY(player->property("paused").toBool()); // no auto-resume
+
         pro->setActiveForTesting(true);
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
