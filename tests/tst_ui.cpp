@@ -626,7 +626,7 @@ private slots:
 
 
     // Issue #243 screenshot (opt-in): LANGPLAYER_PODCAST_SCREENSHOT_DIR.
-    // Same fixture episodes, both episode-list styles, labelled files.
+    // Same fixture episodes, channels left, episodes right.
     void podcastUiScreenshot()
     {
         const QString outDir = qEnvironmentVariable("LANGPLAYER_PODCAST_SCREENSHOT_DIR");
@@ -647,8 +647,8 @@ private slots:
                      "import json,sys",
                      "req=json.load(sys.stdin)",
                      "data=[('Learning English with the morning news','Headlines in clear simple English, hard words explained slowly.',420,'2027-01-01'),('How to talk about your day','Everyday sentences for work, family and friends.',1500,'2026-12-31'),('The history of tea, part two','How one drink travelled the whole world.',3723,'2026-12-30'),('Coffee, conversation and small talk','Natural phrases for meeting people.',750,'2026-12-29'),('Stories for a quiet evening','A short story read slowly, then at natural speed.',1080,'2026-12-28')]",
-                     "eps=[{'id':str(i),'title':t,'description':d,'audioUrl':'https://example.com/%d.mp3'%i,'subtitleUrl':'https://example.com/%d.vtt'%i,'duration':dur,'published':pub} for i,(t,d,dur,pub) in enumerate(data)]",
-                     "feeds=[{'id':'send7','name':'Simple English News Daily','description':'News in simple English','language':'en','category':'Learn English'},{'id':'culips','name':'Culips Everyday English','description':'Conversations','language':'en','category':'Learn English'}]",
+                     "eps=[{'id':str(i),'title':t,'description':d,'audioUrl':'https://example.com/%d.mp3'%i,'subtitleUrl':('https://example.com/%d.vtt'%i if i==0 else ''),'duration':dur,'published':pub} for i,(t,d,dur,pub) in enumerate(data)]",
+                     "feeds=[{'id':'send7','name':'Simple English News Daily','description':'News in simple English','language':'en','category':'Learn English'},{'id':'lukes-english','name':'Lukes English Podcast','description':'Fun British English lessons and stories','language':'en','category':'Learn English'},{'id':'stories','name':'Stories in Slow English','description':'Short stories, read slowly','language':'en','category':'Learn English'},{'id':'movies','name':'Movie Talk Weekly','description':'Films, actors and scenes','language':'en','category':'Movies'}]",
                      "print(json.dumps({'ok':True,'feeds':feeds} if req.get('action')=='feeds' else {'ok':True,'episodes':eps}))",
                  }.join("\n"));
         ef.close();
@@ -673,12 +673,8 @@ private slots:
         QVERIFY2(!AddonHosts::instance()->episodes().isEmpty(),
                  qPrintable(AddonHosts::instance()->podcastError()));
         QTest::qWait(800);
-        dialog->setProperty("episodeStyle", QStringLiteral("cards"));
         QTest::qWait(500);
-        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/A-bigger-cards.png")));
-        dialog->setProperty("episodeStyle", QStringLiteral("roomy"));
-        QTest::qWait(500);
-        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/B-roomier-list.png")));
+        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/channels-left-episodes-right.png")));
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
         Plugins::instance()->refresh();

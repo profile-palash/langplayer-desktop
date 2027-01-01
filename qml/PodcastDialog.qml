@@ -7,9 +7,7 @@ Dialog {
     id: dialog
     objectName: "podcastDialog"
     property Session session
-    // Episode list style (#243): "cards" (bigger cards) or "roomy"
-    // (roomier list). Screenshot comparison for Palash; default cards.
-    property string episodeStyle: "cards"
+    readonly property bool wide: width >= 760
     function episodeDate(raw) {
         if (!raw)
             return ""
@@ -29,8 +27,8 @@ Dialog {
     }
     parent: Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(880, parent ? parent.width - 40 : 880)
-    height: Math.min(680, parent ? parent.height - 40 : 680)
+    width: Math.min(1080, parent ? parent.width - 40 : 1080)
+    height: Math.min(700, parent ? parent.height - 40 : 700)
     modal: true
     title: qsTr("Podcasts")
     Overlay.modal: ModalDim {}
@@ -39,129 +37,210 @@ Dialog {
 
     contentItem: ColumnLayout {
         spacing: 12
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            color: Theme.muted
-            text: qsTr("Pick a podcast, then play an episode. Or use your own feed from the add-on settings.")
-        }
-        Flow {
-            Layout.fillWidth: true
-            spacing: 8
-            Repeater {
-                model: AddonHosts.podcastFeeds
-                delegate: Button {
-                    required property var modelData
-                    text: modelData.pluginName ? modelData.name + " · " + modelData.pluginName : modelData.name
-                    focusPolicy: Qt.NoFocus
-                    highlighted: AddonHosts.podcastFeedId === modelData.id
-                    enabled: !AddonHosts.podcastBusy
-                    background: Rectangle {
-                        radius: 16
-                        color: AddonHosts.podcastFeedId === modelData.id ? Theme.accent : Theme.glass
-                        border.color: Theme.border
-                    }
-                    contentItem: Label {
-                        text: modelData.pluginName ? modelData.name + " · " + modelData.pluginName : modelData.name
-                        color: AddonHosts.podcastFeedId === modelData.id ? Theme.bg : Theme.text
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        leftPadding: 12
-                        rightPadding: 12
-                        topPadding: 4
-                        bottomPadding: 4
-                        font.pixelSize: 13
-                    }
-                    ToolTip.visible: hovered && (modelData.description || "").length > 0
-                    ToolTip.text: modelData.description || ""
-                    onClicked: AddonHosts.selectPodcastFeed(modelData.id, searchField.text)
-                }
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            TextField {
-                id: searchField
-                Layout.fillWidth: true
-                placeholderText: qsTr("Search episodes…")
-                onAccepted: AddonHosts.searchPodcasts(text)
-            }
-            Button {
-                text: AddonHosts.podcastBusy ? qsTr("Loading…") : qsTr("Search")
-                enabled: !AddonHosts.podcastBusy
-                focusPolicy: Qt.NoFocus
-                onClicked: AddonHosts.searchPodcasts(searchField.text)
-            }
-        }
-        Label {
-            Layout.fillWidth: true
-            visible: AddonHosts.podcastError.length > 0
-            wrapMode: Text.Wrap
-            color: Theme.red
-            text: AddonHosts.podcastError
-        }
-        ListView {
+        GridLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            spacing: dialog.episodeStyle === "cards" ? 14 : 10
-            model: AddonHosts.episodes
-            delegate: Rectangle {
-                required property var modelData
-                readonly property bool cards: dialog.episodeStyle === "cards"
-                width: ListView.view.width
-                height: episodeCol.implicitHeight + (cards ? 32 : 28)
-                radius: 14
-                color: Theme.glass
-                ColumnLayout {
-                    id: episodeCol
-                    anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.margins: cards ? 16 : 14
-                    spacing: cards ? 6 : 5
-                    Label {
+            columns: dialog.wide ? 2 : 1
+            columnSpacing: 18
+            rowSpacing: 12
+
+            // Left: channels
+            ColumnLayout {
+                Layout.preferredWidth: dialog.wide ? 300 : -1
+                Layout.fillWidth: !dialog.wide
+                Layout.fillHeight: dialog.wide
+                spacing: 10
+                Label {
+                    text: qsTr("Channels")
+                    color: Theme.text
+                    font.bold: true
+                    font.pixelSize: 17
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.muted
+                    font.pixelSize: 13
+                    text: qsTr("Pick a podcast. Or use your own feed from the add-on settings.")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    TextField {
+                        id: channelSearchField
                         Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        color: Theme.text
-                        font.bold: true
-                        font.pixelSize: cards ? 18 : 17
-                        lineHeight: 1.25
-                        text: modelData.title
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        visible: text.length > 0
-                        color: Theme.muted
-                        font.pixelSize: cards ? 13 : 12
-                        text: dialog.episodeMeta(modelData)
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        visible: cards && (modelData.description || "").length > 0
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 3
-                        elide: Text.ElideRight
-                        color: Theme.muted
-                        font.pixelSize: 14
-                        lineHeight: 1.35
-                        text: modelData.description
+                        placeholderText: qsTr("Search podcasts…")
+                        onAccepted: AddonHosts.searchPodcastChannels(text)
                     }
                     Button {
-                        text: qsTr("Play episode")
+                        text: qsTr("Search")
+                        enabled: !AddonHosts.podcastBusy
                         focusPolicy: Qt.NoFocus
-                        topPadding: cards ? 8 : 6
-                        bottomPadding: cards ? 8 : 6
-                        leftPadding: 18
-                        rightPadding: 18
-                        font.pixelSize: cards ? 15 : 14
-                        onClicked: {
-                            dialog.session.openStream(modelData.audioUrl, modelData.title,
-                                                      modelData.subtitleUrl || "", AddonHosts.podcastFeedName)
-                            dialog.close()
+                        onClicked: AddonHosts.searchPodcastChannels(channelSearchField.text)
+                    }
+                }
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: dialog.wide
+                    Layout.preferredHeight: dialog.wide ? -1 : 150
+                    clip: true
+                    spacing: 8
+                    model: AddonHosts.podcastFeeds
+                    delegate: Button {
+                        required property var modelData
+                        width: ListView.view.width
+                        focusPolicy: Qt.NoFocus
+                        enabled: !AddonHosts.podcastBusy
+                        background: Rectangle {
+                            radius: 14
+                            color: AddonHosts.podcastFeedId === modelData.id ? Theme.accent : Theme.glass
+                            border.color: Theme.border
+                        }
+                        contentItem: ColumnLayout {
+                            spacing: 2
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 2
+                                elide: Text.ElideRight
+                                text: modelData.name
+                                color: AddonHosts.podcastFeedId === modelData.id ? Theme.bg : Theme.text
+                                font.bold: true
+                                font.pixelSize: 15
+                                leftPadding: 14
+                                rightPadding: 14
+                                topPadding: 10
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                visible: text.length > 0
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 2
+                                elide: Text.ElideRight
+                                text: modelData.description || modelData.pluginName || ""
+                                color: AddonHosts.podcastFeedId === modelData.id ? Theme.bg : Theme.muted
+                                font.pixelSize: 12
+                                leftPadding: 14
+                                rightPadding: 14
+                                bottomPadding: 10
+                            }
+                        }
+                        ToolTip.visible: hovered && (modelData.description || "").length > 0
+                        ToolTip.text: modelData.description || ""
+                        onClicked: AddonHosts.selectPodcastFeed(modelData.id, searchField.text)
+                    }
+                }
+            }
+
+            // Right: episodes
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 10
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
+                    text: AddonHosts.podcastFeedName.length > 0
+                          ? AddonHosts.podcastFeedName : qsTr("Episodes")
+                    color: Theme.text
+                    font.bold: true
+                    font.pixelSize: 17
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    TextField {
+                        id: searchField
+                        Layout.fillWidth: true
+                        placeholderText: qsTr("Search episodes…")
+                        onAccepted: AddonHosts.searchPodcasts(text)
+                    }
+                    Button {
+                        text: AddonHosts.podcastBusy ? qsTr("Loading…") : qsTr("Search")
+                        enabled: !AddonHosts.podcastBusy
+                        focusPolicy: Qt.NoFocus
+                        onClicked: AddonHosts.searchPodcasts(searchField.text)
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: AddonHosts.podcastError.length > 0
+                    wrapMode: Text.Wrap
+                    color: Theme.red
+                    text: AddonHosts.podcastError
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !AddonHosts.podcastBusy && AddonHosts.episodes.length === 0
+                             && AddonHosts.podcastError.length === 0
+                    wrapMode: Text.Wrap
+                    color: Theme.muted
+                    text: qsTr("No episodes yet. Pick a channel.")
+                }
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 14
+                    model: AddonHosts.episodes
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: ListView.view.width
+                        height: episodeCol.implicitHeight + 32
+                        radius: 14
+                        color: Theme.glass
+                        ColumnLayout {
+                            id: episodeCol
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.margins: 16
+                            spacing: 6
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 2
+                                elide: Text.ElideRight
+                                color: Theme.text
+                                font.bold: true
+                                font.pixelSize: 18
+                                lineHeight: 1.25
+                                text: modelData.title
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                visible: text.length > 0
+                                color: Theme.muted
+                                font.pixelSize: 13
+                                text: dialog.episodeMeta(modelData)
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                visible: (modelData.description || "").length > 0
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 3
+                                elide: Text.ElideRight
+                                color: Theme.muted
+                                font.pixelSize: 14
+                                lineHeight: 1.35
+                                text: modelData.description
+                            }
+                            Button {
+                                text: qsTr("Play episode")
+                                focusPolicy: Qt.NoFocus
+                                topPadding: 8
+                                bottomPadding: 8
+                                leftPadding: 18
+                                rightPadding: 18
+                                font.pixelSize: 15
+                                onClicked: {
+                                    dialog.session.openStream(modelData.audioUrl, modelData.title,
+                                                              modelData.subtitleUrl || "", AddonHosts.podcastFeedName)
+                                    dialog.close()
+                                }
+                            }
                         }
                     }
                 }

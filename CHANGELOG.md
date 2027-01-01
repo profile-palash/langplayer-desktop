@@ -18,8 +18,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Podcast episodes are roomier and easier to read, with the
-  published date shown when the feed provides one. Opening a
+- Podcasts now show channels on one side and roomier episode
+  cards on the other, with the published date when the feed
+  provides one. Opening a
   podcast shows the latest 10 episodes; search still looks deeper.
 
 - First setup is now one step at a time: pick the language you are
