@@ -702,6 +702,10 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(
             !AddonHosts::instance()->episodes().isEmpty() || !AddonHosts::instance()->podcastError().isEmpty(), 10000);
         QVERIFY2(!AddonHosts::instance()->episodes().isEmpty(), qPrintable(AddonHosts::instance()->podcastError()));
+        // "My own feed" stays visible, pinned first (#249).
+        QVERIFY(!AddonHosts::instance()->podcastFeeds().isEmpty());
+        QCOMPARE(AddonHosts::instance()->podcastFeeds().first().toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("My own feed"));
         QTest::qWait(800);
         QTest::qWait(500);
         QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/apple-top-podcasts.png")));

@@ -218,12 +218,12 @@ void AddonHosts::loadPodcastFeeds()
                 QVariantList feeds;
                 if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
                     feeds = validatedPodcastFeeds(json.value(QStringLiteral("feeds")));
-                feeds << QVariantMap{
-                    {QStringLiteral("id"), QStringLiteral("custom")},
-                    {QStringLiteral("name"), tr("My own feed")},
-                    {QStringLiteral("description"), tr("The podcast address in this add-on's settings.")},
-                    {QStringLiteral("language"), QString()},
-                    {QStringLiteral("category"), QString()}};
+                feeds.prepend(
+                    QVariantMap{{QStringLiteral("id"), QStringLiteral("custom")},
+                                {QStringLiteral("name"), tr("My own feed")},
+                                {QStringLiteral("description"), tr("The podcast address in this add-on's settings.")},
+                                {QStringLiteral("language"), QString()},
+                                {QStringLiteral("category"), QString()}});
                 for (const QVariant &item : feeds) {
                     QVariantMap feed = item.toMap();
                     feed.insert(QStringLiteral("feedId"), feed.value(QStringLiteral("id")));
@@ -239,8 +239,17 @@ void AddonHosts::loadPodcastFeeds()
                 bool known = false;
                 for (const QVariant &item : m_podcastFeeds)
                     known = known || item.toMap().value(QStringLiteral("id")).toString() == m_podcastFeedId;
-                if (!known && !m_podcastFeeds.isEmpty())
+                if (!known && !m_podcastFeeds.isEmpty()) {
+                    // Default to the first top podcast, not "My own feed"
+                    // (pinned first so it stays visible).
                     m_podcastFeedId = m_podcastFeeds.first().toMap().value(QStringLiteral("id")).toString();
+                    for (const QVariant &item : m_podcastFeeds) {
+                        if (item.toMap().value(QStringLiteral("feedId")).toString() != QStringLiteral("custom")) {
+                            m_podcastFeedId = item.toMap().value(QStringLiteral("id")).toString();
+                            break;
+                        }
+                    }
+                }
                 emit changed();
                 searchPodcasts(QString());
             });
