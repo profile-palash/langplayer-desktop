@@ -563,6 +563,65 @@ private slots:
         Plugins::instance()->refresh();
     }
 
+    void pluggablePickerScreenshot()
+    {
+        const QString outDir = qEnvironmentVariable("LANGPLAYER_PLUGGABLE_SCREENSHOT_DIR");
+        if (outDir.isEmpty())
+            QSKIP("Set LANGPLAYER_PLUGGABLE_SCREENSHOT_DIR");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const auto writePlugin = [&](const QString &id, const QByteArray &manifest) {
+            const QString pluginDir = dir.filePath(id);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QFile mf(pluginDir + QStringLiteral("/plugin.json"));
+            QVERIFY(mf.open(QIODevice::WriteOnly));
+            mf.write(manifest);
+            mf.close();
+            QFile ef(pluginDir + QStringLiteral("/main.py"));
+            QVERIFY(ef.open(QIODevice::WriteOnly));
+            ef.write("import json,sys\nprint(json.dumps({'ok':True,'languages':[]}))\n");
+            ef.close();
+            QFile marker(pluginDir + QStringLiteral("/.langplayer-signed.json"));
+            QVERIFY(marker.open(QIODevice::WriteOnly));
+            marker.write("{}");
+            marker.close();
+        };
+        const QList<QPair<QString, QString>> fixtures = {
+            {"translate-one", "Online translation"}, {"translate-two", "Offline translation"},
+            {"voice-one", "Piper voices"},           {"voice-two", "Studio voices"},
+            {"context-one", "Context AI"},           {"context-two", "Word helper"},
+            {"backup-one", "Local backup"},          {"backup-two", "Google backup"}};
+        for (const auto &[id, name] : fixtures) {
+            const QString type = id.section(u'-', 0, 0);
+            writePlugin(id, QStringLiteral(R"({"id":"%1","name":"%2","version":"1.0.0","apiVersion":1,)"
+                                           R"("type":"%3","hosts":[],"languages":["en","bn"],)"
+                                           R"("capabilities":["setup","downloadableVoices"],)"
+                                           R"("settings":[{"key":"apiKey","label":"API key","type":"password"},)"
+                                           R"({"key":"speed","label":"Speed","type":"slider","min":1,"max":10,"default":5},)"
+                                           R"({"key":"folder","label":"Folder","type":"folder"}],)"
+                                           R"("entry":{"type":"python","file":"main.py"}})")
+                                .arg(id, name, type)
+                                .toUtf8());
+        }
+        Plugins::instance()->refresh();
+        for (const auto &[id, name] : fixtures)
+            Plugins::instance()->setEnabled(id, true);
+        ProService::instance()->setActiveForTesting(true);
+        QVERIFY(Plugins::instance()->providerGroups().size() >= 4);
+        QVERIFY(QDir().mkpath(outDir));
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage",
+                                          Q_ARG(QVariant, QStringLiteral("installed"))));
+        QTest::qWait(1000);
+        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/01-preferred-picker.png")));
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage",
+                                          Q_ARG(QVariant, QStringLiteral("languages"))));
+        QTest::qWait(800);
+        QVERIFY(m_window->grabWindow().save(outDir + QStringLiteral("/02-languages.png")));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
+    }
+
     void homeLoadsCleanly()
     {
         // Issue #178: Practice, Settings and dialogs are not built at
@@ -972,7 +1031,7 @@ private slots:
         LearningGame *game = learning->findChild<LearningGame *>();
         QVERIFY(game);
         QTRY_VERIFY(game->games().size() == 3);
-        QVERIFY(learning->setProperty("tab", QStringLiteral("match")));
+        QVERIFY(learning->setProperty("tab", QStringLiteral("game:org.langplayer.game.match")));
         QTRY_VERIFY(game->roundActive());
         QCOMPARE(game->words().size(), 4);
         QTRY_VERIFY(!visualChildren(m_window, QStringLiteral("gameTab_org.langplayer.game.match")).isEmpty());
@@ -1551,11 +1610,13 @@ private slots:
         QQuickItem *chooser = choosers.first();
         QTRY_COMPARE(chooser->property("count").toInt(), 2);
         QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Computer voice"));
-        settings->setSpeechProvider(QStringLiteral("voice"));
+        settings->setSpeechProvider(QStringLiteral("test.voice"));
         QTRY_COMPARE(chooser->property("currentIndex").toInt(), 1);
-        QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Piper voice"));
+        QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Piper Voices"));
+        settings->setSpeechProvider(QStringLiteral("voice"));
         plugins->refresh();
-        QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Piper voice"));
+        QTRY_COMPARE(settings->speechProvider(), QStringLiteral("test.voice"));
+        QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Piper Voices"));
         QObject *settingsDialog = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
         QVERIFY(settingsDialog);
         // The voice add-on appears under Installed plugins for its rows.
@@ -1573,7 +1634,7 @@ private slots:
         QTest::qWait(400);
         QVERIFY(!requests().contains(QStringLiteral("speak:")));
         // Piper chosen and downloaded: the add-on speaks.
-        settings->setSpeechProvider(QStringLiteral("voice"));
+        settings->setSpeechProvider(QStringLiteral("test.voice"));
         lookup->speakWord(QStringLiteral("hola"), QStringLiteral("es"));
         QTRY_VERIFY(requests().contains(QStringLiteral("speak:es")));
         QTRY_VERIFY(lookup->speechError().isEmpty());
@@ -1589,7 +1650,7 @@ private slots:
         // the chooser offers Computer voice only.
         plugins->setEnabled(QStringLiteral("test.voice"), false);
         QVERIFY(!plugins->voiceAvailable());
-        QCOMPARE(settings->speechProvider(), QStringLiteral("voice"));
+        QCOMPARE(settings->speechProvider(), QStringLiteral("test.voice"));
         const int speaksBefore = requests().count(QStringLiteral("speak:"));
         lookup->speakWord(QStringLiteral("hola"), QStringLiteral("es"));
         QTest::qWait(400);

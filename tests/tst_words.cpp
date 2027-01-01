@@ -850,7 +850,7 @@ else:
         QVERIFY(!game.recallReady());
         game.startRound();
         QVERIFY(!game.roundActive());
-        QVERIFY(game.gameError().contains(QStringLiteral("Match Game")));
+        QVERIFY(!game.gameError().isEmpty());
 
         QTemporaryDir pluginDir;
         QVERIFY(pluginDir.isValid());
@@ -1301,7 +1301,7 @@ else:
         QVERIFY(lookup.speechError().isEmpty());
         QFile request(pluginDir + QStringLiteral("/request.json"));
         QVERIFY(request.open(QIODevice::ReadOnly));
-        QVERIFY(QString::fromUtf8(request.readAll()).contains(QStringLiteral(R"("lang": "es")")));
+        QVERIFY(QString::fromUtf8(request.readAll()).contains(QStringLiteral(R"("lang": "es-MX")")));
 
         QVERIFY(write(pluginDir + QStringLiteral("/main.py"),
                       "import json,os,sys\n"

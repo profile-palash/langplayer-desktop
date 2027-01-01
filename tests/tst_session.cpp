@@ -585,6 +585,7 @@ private slots:
         AsrEngine asr;
         QCOMPARE(asr.engines().size(), 2);
         AppSettings::instance()->setAsrPluginId({});
+        AppSettings::instance()->setPreferredProvider(QStringLiteral("speech"), {});
         QCOMPARE(asr.currentEngine(), QStringLiteral("whisper"));
         asr.setCurrentEngine(QStringLiteral("tinyasr"));
         QCOMPARE(asr.currentEngine(), QStringLiteral("tinyasr"));
@@ -595,6 +596,7 @@ private slots:
         QCOMPARE(asr.currentEngine(), QStringLiteral("whisper"));
         Plugins::instance()->setEnabled(QStringLiteral("tinyasr"), true);
         AppSettings::instance()->setAsrPluginId({});
+        AppSettings::instance()->setPreferredProvider(QStringLiteral("speech"), {});
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
         Plugins::instance()->refresh();
     }
@@ -925,7 +927,7 @@ private slots:
         const QJsonObject sent = QJsonDocument::fromJson(request.readAll()).object();
         QCOMPARE(sent.value(QStringLiteral("action")).toString(), QStringLiteral("speak"));
         QCOMPARE(sent.value(QStringLiteral("text")).toString(), QStringLiteral("hola"));
-        QCOMPARE(sent.value(QStringLiteral("lang")).toString(), QStringLiteral("es"));
+        QCOMPARE(sent.value(QStringLiteral("lang")).toString(), QStringLiteral("es-MX"));
 
         // An error answer (or no ok) is a failure the caller falls back from.
         QVERIFY(writeFile(dir.filePath(QStringLiteral("z.spanish/main.py")),
@@ -1487,7 +1489,7 @@ private slots:
             return context.error().isEmpty() ? context.text() : QStringLiteral("<error:") + context.error() + u'>';
         };
         QCOMPARE(explainOne(QStringLiteral("alpha")),
-                 QStringLiteral("<error:Install the Context AI add-on in Settings → Add-ons for word help.>"));
+                 QStringLiteral("<error:Install a word help add-on in Settings → Add-ons for word help.>"));
         const auto contextManifest = [](const QString &version) {
             return QStringLiteral(
                        R"({"id":"test.context","name":"Cascade Context","version":"%1",)"
@@ -1536,11 +1538,11 @@ private slots:
         QCOMPARE(explainOne(QStringLiteral("charlie")), QStringLiteral("ctxv2:charlie:openai:key"));
         plugins->setEnabled(QStringLiteral("test.context"), false);
         QCOMPARE(explainOne(QStringLiteral("delta")),
-                 QStringLiteral("<error:Install the Context AI add-on in Settings → Add-ons for word help.>"));
+                 QStringLiteral("<error:Install a word help add-on in Settings → Add-ons for word help.>"));
         plugins->setEnabled(QStringLiteral("test.context"), true);
         plugins->removePlugin(QStringLiteral("test.context"));
         QCOMPARE(explainOne(QStringLiteral("echo")),
-                 QStringLiteral("<error:Install the Context AI add-on in Settings → Add-ons for word help.>"));
+                 QStringLiteral("<error:Install a word help add-on in Settings → Add-ons for word help.>"));
         QVERIFY(installZip(QStringLiteral("context-v3.zip"), contextManifest(QStringLiteral("3.0.0")),
                            QByteArray("import json,sys\n"
                                       "req=json.load(sys.stdin)\n"
@@ -1549,7 +1551,7 @@ private slots:
                                       "else:\n"
                                       "    print(json.dumps({'ok':True}))\n")));
         QCOMPARE(explainOne(QStringLiteral("foxtrot")),
-                 QStringLiteral("<error:The Context AI add-on could not explain that. Check it in "
+                 QStringLiteral("<error:The word help add-on could not explain that. Check it in "
                                 "Settings → Add-ons, or try again.>"));
         plugins->removePlugin(QStringLiteral("test.context"));
         QSettings().remove(QStringLiteral("pluginSettings/test.context"));
