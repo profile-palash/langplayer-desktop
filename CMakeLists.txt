@@ -54,6 +54,7 @@ set(langplayer_qml
   qml/SubtitleSearchDialog.qml
   qml/PodcastDialog.qml
   qml/AsrDialog.qml
+  qml/SpeechLanguageList.qml
   qml/SettingsDialog.qml
   qml/HistoryDialog.qml
   qml/ShortcutsOverlay.qml)

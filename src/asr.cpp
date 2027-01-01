@@ -231,14 +231,33 @@ void AsrEngine::setTranscribing(bool on)
 
 void AsrEngine::cancel()
 {
+    const bool wasBusy = busy() || m_languageBusy || m_generateAfterDownload;
+    // Invalidate every in-flight callback first (#247): switching
+    // video must free the app at once, and the old generation must
+    // never emit cues into the new video or keep it busy.
+    ++m_generation;
     m_cancel->store(true);
     m_generateAfterDownload = false;
     m_extractInFlight = false;
     ++m_chunkEpoch;
     m_bufferWaitTimer.stop();
     stopTinySession(false);
+    if (m_languageProc && m_languageProc->state() != QProcess::NotRunning) {
+        QProcess *proc = m_languageProc;
+        m_languageProc.clear();
+        AddonProcess::killTree(proc);
+        proc->waitForFinished(2000);
+        proc->deleteLater();
+    }
+    m_languageBusy = false;
+    emit languagesChanged();
     if (m_download)
         m_download->abort();
+    setDownloading(false);
+    setTranscribing(false);
+    setProgress(0);
+    if (wasBusy)
+        setStatus(tr("Subtitle making stopped."));
 }
 
 void AsrEngine::downloadModel(const QString &id)
@@ -283,7 +302,9 @@ void AsrEngine::deleteModel(const QString &id)
 
 void AsrEngine::startDownload(const ModelInfo &info)
 {
-    m_cancel->store(false);
+    const int generation = ++m_generation;
+    m_cancel = std::make_shared<std::atomic_bool>(false);
+    auto cancel = m_cancel;
     setError({});
     setDownloading(true);
     setProgress(0);
@@ -302,10 +323,12 @@ void AsrEngine::startDownload(const ModelInfo &info)
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     m_download = StreamDownload::Download::start(
         Network::shared(), req, partial, info.bytes, this,
-        [this, info, path, partial](const StreamDownload::Result &result) {
+        [this, info, path, partial, generation, cancel](const StreamDownload::Result &result) {
+            if (generation != m_generation)
+                return; // stale download from a previous video (#247)
             m_download.clear();
             setDownloading(false);
-            if (m_cancel->load() || result.cancelled) {
+            if (cancel->load() || result.cancelled) {
                 setStatus(tr("Download cancelled."));
                 setProgress(0);
                 return;
@@ -361,17 +384,19 @@ void AsrEngine::generate(const QString &mediaPath, double startSeconds, double d
         return;
     }
     if (sessionSelected()) {
+        ++m_generation;
+        m_cancel = std::make_shared<std::atomic_bool>(false);
         // Language pack downloads to storage first (no-op when already
         // there), then one session process makes subtitles chunk by chunk.
         m_generateAfterDownload = true;
         m_pendingMedia = mediaPath;
         m_pendingStart = startSeconds;
         m_pendingDuration = durationSeconds;
-        m_pendingLang = language;
+        m_pendingLang = selectedLanguage();
         m_pendingAudioTrackId = audioTrackId;
         m_pendingStreaming = streaming;
         m_pendingHeaders = httpHeaders;
-        runLanguageAction(QStringLiteral("download"), langCode(language), true);
+        runLanguageAction(QStringLiteral("download"), m_pendingLang, true);
         return;
     }
     const QString id = currentModel();
@@ -401,7 +426,8 @@ void AsrEngine::startTranscription(const QString &mediaPath, double startSeconds
                                    const QString &language, const QString &modelFile, int audioTrackId, bool streaming,
                                    const QStringList &httpHeaders)
 {
-    m_cancel->store(false);
+    ++m_generation;
+    m_cancel = std::make_shared<std::atomic_bool>(false);
     setError({});
     m_mediaPath = mediaPath;
     m_language = langCode(language);
@@ -683,23 +709,27 @@ void AsrEngine::runChunk(double chunkStart, double span)
     const QStringList headers = m_httpHeaders;
     auto cancel = m_cancel;
     const int epoch = m_chunkEpoch;
+    const int generation = m_generation;
 
     m_extractInFlight = true;
     setStatus(tr("Transcribing %1–%2 s…").arg(int(chunkStart)).arg(int(chunkStart + span)));
 
-    m_chunkFuture = QtConcurrent::run([this, media, model, lang, aid, headers, chunkStart, span, cancel, epoch] {
+    m_chunkFuture = QtConcurrent::run([this, media, model, lang, aid, headers, chunkStart, span, cancel, epoch,
+                                       generation] {
         if (cancel->load())
             return;
-        const QVector<float> pcm = extractPcm(media, chunkStart, span, aid, headers);
+        const QVector<float> pcm = extractPcm(media, chunkStart, span, aid, headers, cancel);
         const bool extractOk = !pcm.isEmpty();
         CueList cues;
         const bool tiny = sessionSelected();
         if (extractOk && !cancel->load() && !tiny)
-            cues = runChunkPlugin(model, pcm, chunkStart, lang);
+            cues = runChunkPlugin(model, pcm, chunkStart, lang, cancel);
 
         QMetaObject::invokeMethod(
             this,
-            [this, cues, pcm, tiny, extractOk, chunkStart, span, cancel, epoch] {
+            [this, cues, pcm, tiny, extractOk, chunkStart, span, cancel, epoch, generation] {
+                if (generation != m_generation)
+                    return; // previous video's chunk (#247): drop silently
                 if (tiny && extractOk && !cancel->load()) {
                     // Session process lives on the main thread; cues come
                     // back line by line in onTinyReadyRead().
@@ -775,7 +805,7 @@ void AsrEngine::runChunk(double chunkStart, double span)
 }
 
 QVector<float> AsrEngine::extractPcm(const QString &mediaPath, double startSec, double durationSec, int audioTrackId,
-                                     const QStringList &httpHeaders)
+                                     const QStringList &httpHeaders, const std::shared_ptr<std::atomic_bool> &cancel)
 {
     // Decode a slice to 16 kHz mono s16 via a throwaway libmpv instance.
     QTemporaryFile tmp(QDir::temp().filePath(QStringLiteral("langplayer-asr-XXXXXX.wav")));
@@ -855,7 +885,7 @@ QVector<float> AsrEngine::extractPcm(const QString &mediaPath, double startSec, 
     bool loaded = !seekAfterLoad;
     const double endAt = startSec + durationSec;
     for (;;) {
-        if (m_cancel->load()) {
+        if (cancel->load()) {
             mpv_command_string(mpv, "stop");
             break;
         }
@@ -879,7 +909,7 @@ QVector<float> AsrEngine::extractPcm(const QString &mediaPath, double startSec, 
     }
     mpv_terminate_destroy(mpv);
 
-    if (m_cancel->load()) {
+    if (cancel->load()) {
         QFile::remove(outPath);
         return {};
     }
@@ -992,17 +1022,24 @@ void AsrEngine::setCurrentEngine(const QString &id)
 
 bool AsrEngine::sessionSelected() const
 {
+    // Declared contract, not engine name (#248): any session-mode
+    // speech add-on uses the session flow, any chunk-mode add-on
+    // (Whisper today) uses per-chunk calls.
     const QString id = currentEngine();
     for (const Plugins::SpeechPluginInfo &info : Plugins::instance()->speechPlugins())
         if (info.id == id)
-            return info.engine == QStringLiteral("tinyasr");
+            return info.sessionMode == QStringLiteral("session");
     return false;
 }
 
 QString AsrEngine::selectedSpeechPath() const
 {
+    // The selected add-on's own executable (#248). Returning another
+    // engine's binary made Whisper run TinyASR (or nothing) and
+    // produce zero cues.
+    const QString id = currentEngine();
     for (const Plugins::SpeechPluginInfo &info : Plugins::instance()->speechPlugins())
-        if (info.engine == QStringLiteral("tinyasr"))
+        if (info.id == id)
             return info.path;
     return {};
 }
@@ -1011,12 +1048,67 @@ QString AsrEngine::speechDataDir() const
 {
     // Downloaded language packs live in storage, never in RAM; the
     // model only loads while subtitles are being made.
-    return AppPaths::dataDir() + QStringLiteral("/plugin-data/tinyasr");
+    const QString id = currentEngine();
+    return AppPaths::dataDir() + QStringLiteral("/plugin-data/") + (id.isEmpty() ? QStringLiteral("speech") : id);
+}
+
+QString AsrEngine::selectedLanguage() const
+{
+    // Persisted choice wins while its pack is downloaded; otherwise
+    // the learning language, then any downloaded pack (#250). With
+    // no list yet, the stored/learning code is the honest default.
+    const QString stored = AppSettings::instance()->asrLanguage();
+    const QString learning = langCode(AppSettings::instance()->studyLang());
+    if (m_languages.isEmpty())
+        return stored.isEmpty() ? learning : stored;
+    QString firstDownloaded;
+    bool learningDownloaded = false;
+    for (const QVariant &v : m_languages) {
+        const QVariantMap row = v.toMap();
+        if (!row.value(QStringLiteral("downloaded")).toBool())
+            continue;
+        const QString code = row.value(QStringLiteral("code")).toString();
+        if (code == stored)
+            return stored;
+        if (firstDownloaded.isEmpty())
+            firstDownloaded = code;
+        if (code == learning)
+            learningDownloaded = true;
+    }
+    if (learningDownloaded)
+        return learning;
+    return firstDownloaded.isEmpty() ? learning : firstDownloaded;
+}
+
+void AsrEngine::setSelectedLanguage(const QString &code)
+{
+    const QString clean = langCode(code);
+    for (const QVariant &v : m_languages) {
+        const QVariantMap row = v.toMap();
+        if (row.value(QStringLiteral("code")).toString() == clean && row.value(QStringLiteral("downloaded")).toBool()) {
+            AppSettings::instance()->setAsrLanguage(clean);
+            refreshSelectedFlags();
+            emit languagesChanged();
+            setStatus(tr("Language selected."));
+            return;
+        }
+    }
+}
+
+void AsrEngine::refreshSelectedFlags()
+{
+    const QString selected = selectedLanguage();
+    for (QVariant &v : m_languages) {
+        QVariantMap row = v.toMap();
+        row[QStringLiteral("selected")] = row.value(QStringLiteral("code")).toString() == selected &&
+                                          row.value(QStringLiteral("downloaded")).toBool();
+        v = row;
+    }
 }
 
 void AsrEngine::refreshLanguages()
 {
-    if (!m_languageBusy && !selectedSpeechPath().isEmpty())
+    if (!m_languageBusy && sessionSelected() && !selectedSpeechPath().isEmpty())
         runLanguageAction(QStringLiteral("status"), {}, false);
 }
 
@@ -1037,8 +1129,9 @@ void AsrEngine::removeLanguage(const QString &code)
 void AsrEngine::runLanguageAction(const QString &action, const QString &code, bool thenGenerate)
 {
     const QString plugin = selectedSpeechPath();
-    if (plugin.isEmpty() || m_languageBusy)
+    if (plugin.isEmpty() || m_languageBusy || !sessionSelected())
         return;
+    const int generation = m_generation;
     m_languageBusy = true;
     emit languagesChanged();
     if (action == QStringLiteral("download")) {
@@ -1051,54 +1144,65 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
     QStringList args{QStringLiteral("--action"), action, QStringLiteral("--data-dir"), speechDataDir()};
     if (!code.isEmpty())
         args << QStringLiteral("--lang") << code;
-    connect(proc, &QProcess::finished, this, [this, proc, action, thenGenerate](int exitCode, QProcess::ExitStatus) {
-        const QByteArray out = proc->readAllStandardOutput();
-        const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
-        proc->deleteLater();
-        m_languageBusy = false;
-        setDownloading(false);
-        const QJsonObject json = QJsonDocument::fromJson(out).object();
-        if (action == QStringLiteral("status") && json.value(QStringLiteral("ok")).toBool()) {
-            QVariantList rows;
-            const int supported = json.value(QStringLiteral("supportedVersion")).toInt(0);
-            for (const QJsonValue &v : json.value(QStringLiteral("languages")).toArray()) {
-                const QJsonObject o = v.toObject();
-                // Newer packs than this add-on build understands stay
-                // hidden (#226); the add-on also filters its own list.
-                const int minVersion =
-                    o.value(QStringLiteral("minVersion")).toInt(o.value(QStringLiteral("version")).toInt(0));
-                if (supported > 0 && minVersion > supported)
-                    continue;
-                if (o.value(QStringLiteral("code")).toString().isEmpty())
-                    continue;
-                rows << QVariantMap{{"code", o.value(QStringLiteral("code")).toString()},
-                                    {"name", o.value(QStringLiteral("name")).toString()},
-                                    {"sizeBytes", o.value(QStringLiteral("sizeBytes")).toVariant()},
-                                    {"downloaded", o.value(QStringLiteral("downloaded")).toBool()},
-                                    {"alsoIncludes", o.value(QStringLiteral("alsoIncludes")).toString()}};
-            }
-            m_languages = rows;
-        }
-        emit languagesChanged();
-        if (exitCode != 0) {
-            const QString msg = err.isEmpty() ? tr("Language pack download failed. Try again.") : err;
-            setError(msg);
-            if (thenGenerate) {
-                m_generateAfterDownload = false;
-                emit failed(msg);
-            }
-            return;
-        }
-        if (action != QStringLiteral("status")) {
-            setStatus(action == QStringLiteral("download") ? tr("Language pack ready.") : tr("Language pack removed."));
-            refreshLanguages();
-        }
-        if (thenGenerate && m_generateAfterDownload) {
-            m_generateAfterDownload = false;
-            startTranscription(m_pendingMedia, m_pendingStart, m_pendingDuration, m_pendingLang, {},
-                               m_pendingAudioTrackId, m_pendingStreaming, m_pendingHeaders);
-        }
-    });
+    connect(proc, &QProcess::finished, this,
+            [this, proc, action, code, thenGenerate, generation](int exitCode, QProcess::ExitStatus) {
+                if (generation != m_generation) {
+                    proc->deleteLater();
+                    return; // cancelled by a video switch (#247)
+                }
+                const QByteArray out = proc->readAllStandardOutput();
+                const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
+                proc->deleteLater();
+                m_languageBusy = false;
+                setDownloading(false);
+                const QJsonObject json = QJsonDocument::fromJson(out).object();
+                if (action == QStringLiteral("status") && json.value(QStringLiteral("ok")).toBool()) {
+                    QVariantList rows;
+                    const int supported = json.value(QStringLiteral("supportedVersion")).toInt(0);
+                    for (const QJsonValue &v : json.value(QStringLiteral("languages")).toArray()) {
+                        const QJsonObject o = v.toObject();
+                        // Newer packs than this add-on build understands stay
+                        // hidden (#226); the add-on also filters its own list.
+                        const int minVersion =
+                            o.value(QStringLiteral("minVersion")).toInt(o.value(QStringLiteral("version")).toInt(0));
+                        if (supported > 0 && minVersion > supported)
+                            continue;
+                        if (o.value(QStringLiteral("code")).toString().isEmpty())
+                            continue;
+                        rows << QVariantMap{{"code", o.value(QStringLiteral("code")).toString()},
+                                            {"name", o.value(QStringLiteral("name")).toString()},
+                                            {"sizeBytes", o.value(QStringLiteral("sizeBytes")).toVariant()},
+                                            {"downloaded", o.value(QStringLiteral("downloaded")).toBool()},
+                                            {"alsoIncludes", o.value(QStringLiteral("alsoIncludes")).toString()}};
+                    }
+                    m_languages = rows;
+                    refreshSelectedFlags();
+                }
+                emit languagesChanged();
+                if (exitCode != 0) {
+                    const QString msg = err.isEmpty() ? tr("Language pack download failed. Try again.") : err;
+                    setError(msg);
+                    if (thenGenerate) {
+                        m_generateAfterDownload = false;
+                        emit failed(msg);
+                    }
+                    return;
+                }
+                if (action != QStringLiteral("status")) {
+                    setStatus(action == QStringLiteral("download") ? tr("Language pack ready.")
+                                                                   : tr("Language pack removed."));
+                    if (action == QStringLiteral("download") && !code.isEmpty())
+                        AppSettings::instance()->setAsrLanguage(langCode(code));
+                    if (action == QStringLiteral("remove") && AppSettings::instance()->asrLanguage() == langCode(code))
+                        AppSettings::instance()->setAsrLanguage({});
+                    refreshLanguages();
+                }
+                if (thenGenerate && m_generateAfterDownload) {
+                    m_generateAfterDownload = false;
+                    startTranscription(m_pendingMedia, m_pendingStart, m_pendingDuration, m_pendingLang, {},
+                                       m_pendingAudioTrackId, m_pendingStreaming, m_pendingHeaders);
+                }
+            });
     proc->start(plugin, args);
 }
 
@@ -1111,7 +1215,10 @@ void AsrEngine::startTinySession()
     m_tinyProc = new QProcess(this);
     AddonProcess::prepare(m_tinyProc);
     connect(m_tinyProc, &QProcess::readyReadStandardOutput, this, &AsrEngine::onTinyReadyRead);
-    connect(m_tinyProc, &QProcess::finished, this, [this](int, QProcess::ExitStatus) {
+    const int generation = m_generation;
+    connect(m_tinyProc, &QProcess::finished, this, [this, generation](int, QProcess::ExitStatus) {
+        if (generation != m_generation)
+            return;
         if (m_tinyPendingId >= 0 && m_transcribing && !m_cancel->load()) {
             m_tinyPendingId = -1;
             m_extractInFlight = false;
@@ -1123,6 +1230,7 @@ void AsrEngine::startTinySession()
     });
     m_tinyBuffer.clear();
     m_tinyPendingId = -1;
+    m_tinyGeneration = m_generation;
     m_tinyProc->start(plugin, {QStringLiteral("--session"), QStringLiteral("--language"), m_language,
                                QStringLiteral("--data-dir"), speechDataDir()});
 }
@@ -1159,7 +1267,7 @@ void AsrEngine::sendTinyChunk(const QVector<float> &pcm, double chunkStart, doub
     if (!m_tinyProc || m_tinyProc->state() == QProcess::NotRunning) {
         m_extractInFlight = false;
         setTranscribing(false);
-        const QString msg = tr("TinyASR is not running. Download the language pack first.");
+        const QString msg = tr("The speech add-on is not running. Download the language pack first.");
         setError(msg);
         emit failed(msg);
         return;
@@ -1226,6 +1334,8 @@ void AsrEngine::onTinyReadyRead()
 
 void AsrEngine::finishTinyChunk(const CueList &cues, bool ok)
 {
+    if (m_tinyGeneration != m_generation)
+        return; // previous video's session (#247)
     const double chunkStart = m_tinyPendingStart;
     const double span = m_tinyPendingSpan;
     const int epoch = m_tinyPendingEpoch;
@@ -1268,7 +1378,7 @@ void AsrEngine::finishTinyChunk(const CueList &cues, bool ok)
 // --language <code|auto> --offset <seconds> --pcm <float32le 16kHz mono file>
 // prints {"cues":[{"start":s,"end":s,"text":"..."}]} on stdout.
 CueList AsrEngine::runChunkPlugin(const QString &modelFile, const QVector<float> &pcm, double offsetSec,
-                                  const QString &language)
+                                  const QString &language, const std::shared_ptr<std::atomic_bool> &cancel)
 {
     CueList out;
     if (!ProService::instance()->isActive())
@@ -1307,7 +1417,7 @@ CueList AsrEngine::runChunkPlugin(const QString &modelFile, const QVector<float>
             tooLarge = true;
     };
     while (proc.state() != QProcess::NotRunning) {
-        if (m_cancel && m_cancel->load()) {
+        if (cancel && cancel->load()) {
             AddonProcess::killTree(&proc);
             proc.waitForFinished(2000);
             return out;

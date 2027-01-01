@@ -43,12 +43,13 @@ class AsrEngine : public QObject
     // downloaded, alsoIncludes}], downloaded first then A-Z.
     Q_PROPERTY(QVariantList languages READ languages NOTIFY languagesChanged)
     Q_PROPERTY(bool languageBusy READ languageBusy NOTIFY languagesChanged)
+    Q_PROPERTY(QString selectedLanguage READ selectedLanguage NOTIFY languagesChanged)
 
 public:
     explicit AsrEngine(QObject *parent = nullptr);
     ~AsrEngine() override;
 
-    bool busy() const { return m_downloading || m_transcribing; }
+    bool busy() const { return m_downloading || m_transcribing || m_languageBusy; }
     bool downloading() const { return m_downloading; }
     bool transcribing() const { return m_transcribing; }
     double progress() const { return m_progress; }
@@ -66,6 +67,8 @@ public:
     Q_INVOKABLE void refreshLanguages();
     Q_INVOKABLE void downloadLanguage(const QString &code);
     Q_INVOKABLE void removeLanguage(const QString &code);
+    QString selectedLanguage() const;
+    Q_INVOKABLE void setSelectedLanguage(const QString &code);
 
     Q_INVOKABLE void setCurrentModel(const QString &id);
     Q_INVOKABLE void downloadModel(const QString &id);
@@ -136,7 +139,7 @@ private:
     bool isCovered(double from, double to) const;
     void onPlayerSeekSettled();
     CueList runChunkPlugin(const QString &modelFile, const QVector<float> &pcm, double offsetSec,
-                           const QString &language);
+                           const QString &language, const std::shared_ptr<std::atomic_bool> &cancel);
     // Session speech add-ons (#226/#228): one process per generation,
     // model loaded once, chunks fed as extracted, cues stream back
     // line by line, process exits after generation (RAM only active).
@@ -144,13 +147,14 @@ private:
     QString selectedSpeechPath() const;
     QString speechDataDir() const;
     void runLanguageAction(const QString &action, const QString &code, bool thenGenerate);
+    void refreshSelectedFlags();
     void startTinySession();
     void stopTinySession(bool sendDone);
     void sendTinyChunk(const QVector<float> &pcm, double chunkStart, double span, int epoch);
     void onTinyReadyRead();
     void finishTinyChunk(const CueList &cues, bool ok);
     QVector<float> extractPcm(const QString &mediaPath, double startSec, double durationSec, int audioTrackId,
-                              const QStringList &httpHeaders = {});
+                              const QStringList &httpHeaders, const std::shared_ptr<std::atomic_bool> &cancel);
 
     struct Interval {
         double a = 0;
@@ -184,6 +188,10 @@ private:
     bool m_firstChunk = true;
     bool m_extractInFlight = false;
     int m_chunkEpoch = 0;
+    // Bumped on every start/cancel (#247): callbacks from a previous
+    // video's generation must never emit cues or touch state.
+    int m_generation = 0;
+    int m_tinyGeneration = 0;
     int m_cuesEmitted = 0;
     int m_extractFailures = 0;
     int m_bufferWaitTicks = 0;

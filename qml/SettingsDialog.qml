@@ -970,8 +970,14 @@ Dialog {
             currentIndex: asr ? Math.max(0, asr.models.findIndex(m => m.id === Settings.asrModel)) : 0
             onActivated: index => { if (asr) asr.setCurrentModel(asr.models[index].id) }
         }
+        SpeechLanguageList {
+            Layout.fillWidth: true
+            visible: !!currentSpeech && currentSpeech.sessionMode === "session"
+            speech: asr
+            onVisibleChanged: if (visible && asr) asr.refreshLanguages()
+        }
         Hint {
-            text: qsTr("Speech runs in a separate add-on, so the app itself stays small. Models and language packs download on demand from the subtitle menu → Generate subtitles (local), and only load while subtitles are being made.")
+            text: qsTr("Speech runs in a separate add-on, so the app itself stays small. Models and language packs download on demand, and only load while subtitles are being made.")
         }
     }
 

@@ -367,6 +367,14 @@ void AppSettings::setAsrPluginId(const QString &v)
 {
     store("asr/pluginId", v, &AppSettings::asrPluginIdChanged);
 }
+QString AppSettings::asrLanguage() const
+{
+    return m_settings.value("asr/language").toString();
+}
+void AppSettings::setAsrLanguage(const QString &v)
+{
+    store("asr/language", v, &AppSettings::asrLanguageChanged);
+}
 
 QString AppSettings::googleEmail() const
 {
