@@ -79,7 +79,7 @@ Item {
             IconButton {
                 baseColor: Theme.overlayText
                 iconName: "replay"
-                tip: qsTr("Repeat subtitle (S)")
+                tip: qsTr("Play line again (S)")
                 onClicked: bar.session.repeatSubtitle()
             }
             IconButton {
@@ -342,7 +342,7 @@ Item {
         }
         footerLabels: footerActions.map(action => action === "load" ? qsTr("Load subtitle file…")
                                         : action === "search" ? qsTr("Find subtitles…")
-                                        : qsTr("Generate subtitles (local)…"))
+                                        : qsTr("Make subtitles…"))
         onChosen: key => bar.session.selectSubtitle(key)
         onFooterAction: index => {
             const action = footerActions[index]

@@ -19,7 +19,7 @@ SettingsPageColumn {
     }
     readonly property var currentSpeech: asr ? asr.engines.find(e => e.id === asr.currentEngine) : null
     Label {
-        text: currentSpeech ? qsTr("%1 model").arg(currentSpeech.name) : qsTr("Model")
+        text: currentSpeech ? qsTr("%1 quality").arg(currentSpeech.name) : qsTr("Quality")
         color: Theme.muted
         visible: !!currentSpeech && currentSpeech.sessionMode !== "session"
     }
@@ -40,6 +40,6 @@ SettingsPageColumn {
         onVisibleChanged: if (visible && asr) asr.refreshLanguages()
     }
     SettingsHint {
-        text: qsTr("Speech runs in a separate add-on, so the app itself stays small. Models and language packs download on demand, and only load while subtitles are being made.")
+        text: qsTr("Making subtitles uses a separate add-on, so the app itself stays small. Its downloads happen only when needed, and only load while subtitles are being made.")
     }
 }

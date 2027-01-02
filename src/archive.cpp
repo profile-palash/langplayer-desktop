@@ -1,6 +1,7 @@
 #include "archive.h"
 
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -80,7 +81,7 @@ bool writeTar(const QString &path, const QList<File> &files, QString *error)
     for (const File &file : files) {
         if (file.first.isEmpty() || file.first.size() > 100) {
             if (error)
-                *error = QStringLiteral("Archive name is empty or too long");
+                *error = QCoreApplication::translate("Archive", "The download is damaged. Please try again.");
             return false;
         }
         out.write(headerFor(file.first, file.second));
@@ -111,7 +112,7 @@ QList<File> readTar(const QByteArray &bytes, QString *error)
         const quint64 size = readOctal(block + 124, 12);
         if (offset + qint64(size) > bytes.size()) {
             if (error)
-                *error = QStringLiteral("Archive ended inside %1").arg(name);
+                *error = QCoreApplication::translate("Archive", "The download is damaged. Please try again.");
             return {};
         }
         files.append({name, bytes.mid(offset, int(size))});
@@ -155,7 +156,7 @@ bool extractEntry(QFile &zip, const ZipEntry &entry, QIODevice &out, QString *er
 {
     const auto damaged = [&] {
         if (error)
-            *error = QStringLiteral("Package is damaged.");
+            *error = QCoreApplication::translate("Archive", "The download is damaged. Please try again.");
         return false;
     };
     if (!zip.seek(entry.dataOffset))
@@ -211,7 +212,8 @@ bool extractEntry(QFile &zip, const ZipEntry &entry, QIODevice &out, QString *er
             return damaged();
     } else {
         if (error)
-            *error = QStringLiteral("Package uses an unsupported compression.");
+            *error =
+                QCoreApplication::translate("Archive", "This download cannot be opened by this version of LangPlayer.");
         return false;
     }
     if (written != entry.plainSize)
@@ -233,11 +235,13 @@ bool swapStagingIntoPlace(const QString &staging, const QString &dest, QString *
     const QString backup = dest + QStringLiteral(".old-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
     const bool hadDest = QFileInfo::exists(dest);
     if (hadDest && !QDir().rename(dest, backup))
-        return fail(QStringLiteral("Could not replace the previous install."));
+        return fail(
+            QCoreApplication::translate("Archive", "Could not replace the previous version. Please try again."));
     if (!QDir().rename(staging, dest)) {
         if (hadDest)
             QDir().rename(backup, dest); // roll back
-        return fail(QStringLiteral("Could not replace the previous install."));
+        return fail(
+            QCoreApplication::translate("Archive", "Could not replace the previous version. Please try again."));
     }
     if (hadDest)
         QDir(backup).removeRecursively();
@@ -252,7 +256,7 @@ bool listZipEntries(const QString &path, QList<ZipEntry> *entries, QString *erro
     QFile zip(path);
     if (!zip.open(QIODevice::ReadOnly)) {
         if (error)
-            *error = QStringLiteral("That file is not a package.");
+            *error = QCoreApplication::translate("Archive", "That file is not a LangPlayer download.");
         return false;
     }
     const qint64 fileSize = zip.size();
@@ -277,12 +281,12 @@ bool listZipEntries(const QString &path, QList<ZipEntry> *entries, QString *erro
             totalPlain > kMaxPlainBytes || entries->size() > kMaxZipEntries ||
             (entry.method == 0 && entry.compressedSize != entry.plainSize)) {
             if (error)
-                *error = QStringLiteral("Package is damaged.");
+                *error = QCoreApplication::translate("Archive", "The download is damaged. Please try again.");
             return false;
         }
         if (!zip.seek(nameAt)) {
             if (error)
-                *error = QStringLiteral("Package is damaged.");
+                *error = QCoreApplication::translate("Archive", "The download is damaged. Please try again.");
             return false;
         }
         const QString name = QString::fromUtf8(zip.read(nameLen));
@@ -292,7 +296,8 @@ bool listZipEntries(const QString &path, QList<ZipEntry> *entries, QString *erro
         const QString clean = QDir::cleanPath(name);
         if (clean.startsWith(u'/') || clean == ".." || clean.startsWith(QStringLiteral("../"))) {
             if (error)
-                *error = QStringLiteral("Package contains an unsafe path.");
+                *error = QCoreApplication::translate("Archive",
+                                                     "The download contains unsafe files, so it was not installed.");
             return false;
         }
         entry.name = clean;
@@ -308,7 +313,7 @@ bool listZipEntries(const QString &path, QList<ZipEntry> *entries, QString *erro
     }
     if (entries->isEmpty()) {
         if (error)
-            *error = QStringLiteral("That file is not a package.");
+            *error = QCoreApplication::translate("Archive", "That file is not a LangPlayer download.");
         return false;
     }
     return true;
@@ -318,13 +323,13 @@ QByteArray readZipEntry(const QString &path, const ZipEntry &entry, QString *err
 {
     if (entry.plainSize > kMaxEntryReadBytes) {
         if (error)
-            *error = QStringLiteral("Package is damaged.");
+            *error = QCoreApplication::translate("Archive", "The download is damaged. Please try again.");
         return {};
     }
     QFile zip(path);
     if (!zip.open(QIODevice::ReadOnly)) {
         if (error)
-            *error = QStringLiteral("That file is not a package.");
+            *error = QCoreApplication::translate("Archive", "That file is not a LangPlayer download.");
         return {};
     }
     QByteArray plain;
@@ -342,7 +347,7 @@ bool stageAndSwapZip(const QString &zipPath, const QList<ZipEntry> &entries, con
     QFile zip(zipPath);
     if (!zip.open(QIODevice::ReadOnly)) {
         if (error)
-            *error = QStringLiteral("That file is not a package.");
+            *error = QCoreApplication::translate("Archive", "That file is not a LangPlayer download.");
         return false;
     }
     const QString staging = dest + QStringLiteral(".staging-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -360,13 +365,15 @@ bool stageAndSwapZip(const QString &zipPath, const QList<ZipEntry> &entries, con
             continue;
         const QString path = QDir(staging).filePath(relative);
         if (!QDir().mkpath(QFileInfo(path).absolutePath()))
-            return fail(QStringLiteral("Could not write the package files."));
+            return fail(QCoreApplication::translate("Archive", "Could not save the download on this computer."));
         QFile file(path);
         if (!file.open(QIODevice::WriteOnly))
-            return fail(QStringLiteral("Could not write the package files."));
+            return fail(QCoreApplication::translate("Archive", "Could not save the download on this computer."));
         QString extractError;
         if (!extractEntry(zip, entry, file, &extractError))
-            return fail(extractError.isEmpty() ? QStringLiteral("Could not write the package files.") : extractError);
+            return fail(extractError.isEmpty()
+                            ? QCoreApplication::translate("Archive", "Could not save the download on this computer.")
+                            : extractError);
         file.close();
         if (relative == entryFile)
             file.setPermissions(file.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeGroup |

@@ -632,8 +632,10 @@ void AppSettings::setRecentTitle(const QString &location, const QString &title)
     // Local and direct web files are shown by file name, never by a title
     // the player happened to report. Only links a source plugin claimed
     // (its name is stored as the source) are shown by their real title.
-    const QString source = recentSource(location);
-    if (source == tr("Local") || source == tr("Web"))
+    // Only links an add-on claimed (its name is stored as the source)
+    // take a title. Decided from the stored source, not from the
+    // displayed "Local" / "Web" words.
+    if (!recentHasStoredSource(location))
         return;
     migrateHistoryFromSettings(m_settings);
     QSqlDatabase db = historyDb();
@@ -893,6 +895,18 @@ void AppSettings::importJson(const QJsonObject &object, bool mergeHistory)
     emit recentChanged();
     emit preferredProvidersChanged();
     emit asrPluginIdChanged();
+}
+
+bool AppSettings::recentHasStoredSource(const QString &location) const
+{
+    migrateHistoryFromSettings(m_settings);
+    QSqlDatabase db = historyDb();
+    if (!db.isOpen())
+        return false;
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT source FROM watch_history WHERE location = ?"));
+    q.addBindValue(location);
+    return q.exec() && q.next() && !q.value(0).toString().trimmed().isEmpty();
 }
 
 QString AppSettings::recentSourcePluginId(const QString &location) const

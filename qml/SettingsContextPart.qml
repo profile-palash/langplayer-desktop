@@ -18,10 +18,10 @@ SettingsPageColumn {
         onClicked: host.currentTab = 1
     }
     SettingsHint {
-        text: qsTr("Word help comes from the add-on. Its provider, key, model, and prompt settings are under All settings → Installed plugins.")
+        text: qsTr("Word help comes from the add-on. Its settings are in Words.")
     }
     Button {
-        text: qsTr("Open Installed plugins")
+        text: qsTr("Open Words")
         flat: true
         focusPolicy: Qt.NoFocus
         onClicked: host.scrollToSection("installed")

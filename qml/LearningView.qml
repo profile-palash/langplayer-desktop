@@ -222,7 +222,7 @@ Item {
         view.cueWordId = -1
         view.refreshRows()
         view.syncDetail()
-        view.deleteMessage = qsTr("Deleted %n word(s).", "", deleted)
+        view.deleteMessage = qsTr("Deleted saved words: %n.", "", deleted)
         deleteMessageTimer.restart()
     }
 
@@ -1262,7 +1262,7 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 Label {
-                                    text: qsTr("Cues")
+                                    text: qsTr("Lines")
                                     color: Theme.muted
                                     font.pixelSize: 12
                                     font.bold: true
@@ -1354,7 +1354,7 @@ Item {
                       : game.allSavedCount === 0
                       ? qsTr("No saved words yet. Click a word in a subtitle and choose Save word.")
                       : game.poolCount < 4
-                        ? qsTr("Only %1 saved word(s) in %2. Choose a wider Saved filter above — All shows %3.")
+                        ? qsTr("Saved words in %2: only %1. Choose a wider Saved filter above. All shows %3.")
                               .arg(game.poolCount).arg(view.rangeLabel()).arg(game.allSavedCount)
                         : qsTr("Not enough different meanings in %1 for this meaning source. Choose a wider Saved filter, or save a few more words.").arg(view.rangeLabel())
             }
@@ -1371,7 +1371,7 @@ Item {
                       : game.allSavedCount === 0
                       ? qsTr("No saved words yet. Click a word in a subtitle and choose Save word.")
                       : game.poolCount < 4
-                        ? qsTr("Only %1 saved word(s) in %2. Choose a wider Saved filter above — All shows %3.")
+                        ? qsTr("Saved words in %2: only %1. Choose a wider Saved filter above. All shows %3.")
                               .arg(game.poolCount).arg(view.rangeLabel()).arg(game.allSavedCount)
                         : qsTr("Not enough different meanings in %1 to build choices. Choose a wider Saved filter, or save a few more words.").arg(view.rangeLabel())
             }
@@ -1403,7 +1403,7 @@ Item {
                             }
                             Item { Layout.fillWidth: true }
                             PillButton {
-                                text: qsTr("Replay Cue")
+                                text: qsTr("Play line again")
                                 iconName: "play"
                                 iconSize: 14
                                 fill: Theme.glass
@@ -1525,7 +1525,7 @@ Item {
                             anchors.margins: 14
                             spacing: 8
                             Label {
-                                text: qsTr("Scene Cues (5 Lines)")
+                                text: qsTr("Lines from the scene")
                                 color: Theme.text
                                 font.pixelSize: 16
                                 font.bold: true
@@ -1623,7 +1623,7 @@ Item {
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: qsTr("Games are add-ons. Install a game in Settings → Add-ons → Games.")
+                        text: qsTr("Games are add-ons. Add a game in Settings → Add-ons → Practice.")
                         color: Theme.muted
                         font.pixelSize: 14
                     }
@@ -1654,7 +1654,7 @@ Item {
                             TextField {
                                 id: searchField
                                 Layout.fillWidth: true
-                                placeholderText: qsTr("Search word, cues, or definition…")
+                                placeholderText: qsTr("Search word, subtitle line, or meaning…")
                                 placeholderTextColor: Theme.muted
                                 color: Theme.text
                                 font.pixelSize: 14
@@ -1799,9 +1799,9 @@ Item {
                     spacing: 12
                     visible: view.shownRows.length > 0
                     Label { text: qsTr("Word"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colWord }
-                    Label { text: qsTr("Subtitle Cue & Context"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true }
+                    Label { text: qsTr("Subtitle line and context"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true }
                     Label { text: qsTr("Status"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colStatus }
-                    Label { text: qsTr("Matches (R / W)"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colMatches }
+                    Label { text: qsTr("Right / Wrong"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colMatches }
                     Label { text: qsTr("Streak"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colStreak }
                     Label { text: qsTr("Saved At"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colSaved }
                     Item { Layout.preferredWidth: view.colGo }
@@ -2401,7 +2401,7 @@ Item {
                         }
                     }
                     Label {
-                        text: qsTr("Scene cues")
+                        text: qsTr("Lines from the scene")
                         color: Theme.muted
                         font.pixelSize: 12
                     }
@@ -2535,7 +2535,7 @@ Item {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.muted
-                text: qsTr("Chat, grammar help, or sentence correction from the %1 add-on. Its provider and key settings are under All settings → Installed plugins.").arg(AddonHosts.tutorName)
+                text: qsTr("Chat, grammar help, or sentence correction from the %1 add-on. Its settings are in Practice.").arg(AddonHosts.tutorName)
             }
             RowLayout {
                 spacing: 8
@@ -2838,7 +2838,7 @@ Item {
                 PillButton {
                     id: deleteConfirmButton
                     objectName: "deleteConfirmButton"
-                    text: qsTr("Delete %1 word(s)").arg(view.deleteCount())
+                    text: qsTr("Delete saved words: %1").arg(view.deleteCount())
                     implicitHeight: 42
                     fill: Theme.text
                     bold: true
@@ -2942,7 +2942,7 @@ Item {
                             return
                         }
                         view.refreshRows()
-                        view.wordFileMessage = qsTr("Loaded %n word(s) from the file.", "", added)
+                        view.wordFileMessage = qsTr("Loaded saved words from the file: %n.", "", added)
                         wordFileMessageTimer.restart()
                     }
                 }

@@ -532,7 +532,7 @@ void BackupService::exportToFile(const QString &pluginId, const QUrl &file)
         target += QStringLiteral(".tar");
     setBusy(true);
     setError({});
-    setStatus(tr("Exporting to %1…").arg(QFileInfo(target).fileName()));
+    setStatus(tr("Saving your words to %1…").arg(QFileInfo(target).fileName()));
     const QString stamp = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd'T'HHmmss'Z'"));
     const QString path = tempArchivePath(QStringLiteral("langplayer-backup-%1.tar").arg(stamp));
     QString error;
@@ -547,12 +547,12 @@ void BackupService::exportToFile(const QString &pluginId, const QUrl &file)
     runBackup(pluginId, request, [this, path, target](const QJsonObject &json, const QString &error) {
         QFile::remove(path);
         if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
-            finishWithError(plainError(json, error, tr("Export failed.")));
+            finishWithError(plainError(json, error, tr("Could not save your words to that file.")));
             return;
         }
         setBusy(false);
         setError({});
-        setStatus(tr("Exported to %1").arg(target));
+        setStatus(tr("Saved your words to %1").arg(target));
     });
 }
 
@@ -565,7 +565,7 @@ void BackupService::importFromFile(const QString &pluginId, const QUrl &file, bo
         return;
     setBusy(true);
     setError({});
-    setStatus(tr("Importing %1…").arg(QFileInfo(source).fileName()));
+    setStatus(tr("Loading words from %1…").arg(QFileInfo(source).fileName()));
     const QString path = tempArchivePath(QStringLiteral("import.tar"));
     QFile::remove(path);
     const QJsonObject request{{QStringLiteral("action"), QStringLiteral("import")},
@@ -574,19 +574,19 @@ void BackupService::importFromFile(const QString &pluginId, const QUrl &file, bo
     runBackup(pluginId, request, [this, path, alsoSettingsHistory](const QJsonObject &json, const QString &error) {
         if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
             QFile::remove(path);
-            finishWithError(plainError(json, error, tr("Import failed.")));
+            finishWithError(plainError(json, error, tr("Could not load words from that file.")));
             return;
         }
         QString applyError;
         const bool ok = applyArchive(path, &applyError, alsoSettingsHistory);
         QFile::remove(path);
         if (!ok) {
-            finishWithError(applyError.isEmpty() ? tr("Couldn't import that file.") : applyError);
+            finishWithError(applyError.isEmpty() ? tr("Could not load words from that file.") : applyError);
             return;
         }
         setBusy(false);
         setError({});
-        setStatus(tr("Imported. Words from the file were merged with the words saved on this computer."));
+        setStatus(tr("Loaded. Words from the file were merged with the words saved on this computer."));
         emit changed();
     });
 }
@@ -642,7 +642,7 @@ void BackupService::mergeGoogleBackups(const QString &pluginId)
                                   setStatus(tr("Google backups merged. Words already on this computer were kept."));
                                   if (*failures > 0)
                                       setError(
-                                          tr("%1 Google backup(s) could not be downloaded or merged.").arg(*failures));
+                                          tr("Google backups that could not be downloaded or merged: %1.").arg(*failures));
                                   emit changed();
                               }
                           });

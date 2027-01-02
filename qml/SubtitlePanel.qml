@@ -29,7 +29,7 @@ Item {
         spacing: 8
 
         IconButton { iconName: "previous"; tip: qsTr("Previous subtitle (A)"); onClicked: panel.session.stepSubtitle(-1) }
-        IconButton { iconName: "replay"; tip: qsTr("Repeat subtitle (S)"); onClicked: panel.session.repeatSubtitle() }
+        IconButton { iconName: "replay"; tip: qsTr("Play line again (S)"); onClicked: panel.session.repeatSubtitle() }
 
         Item {
             id: textArea

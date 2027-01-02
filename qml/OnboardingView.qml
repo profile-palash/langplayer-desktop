@@ -288,7 +288,7 @@ Rectangle {
                         font.bold: true
                     }
                     PlainText { text: qsTr("Every add-on unlocked: translation, dictionary, voices, games, backup and more.") }
-                    PlainText { text: qsTr("Core stays free. Pro supports development.") }
+                    PlainText { text: qsTr("The player stays free. Pro adds every add-on and supports development.") }
                     PlainText {
                         text: qsTr("%1 a month or %2 a year. Cancel any time.").arg(Pro.monthlyPriceText).arg(Pro.yearlyPriceText)
                     }

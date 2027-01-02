@@ -222,7 +222,7 @@ SettingsPageColumn {
     FileDialog {
         id: exportDialog
         property string pluginId: ""
-        title: qsTr("Export backup")
+        title: qsTr("Save words to a backup file")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "tar"
         nameFilters: [qsTr("LangPlayer backup (*.tar)")]
@@ -231,7 +231,7 @@ SettingsPageColumn {
     FileDialog {
         id: importDialog
         property string pluginId: ""
-        title: qsTr("Import backup")
+        title: qsTr("Load words from a backup file")
         fileMode: FileDialog.OpenFile
         nameFilters: [qsTr("LangPlayer backup (*.tar)"), qsTr("All files (*)")]
         onAccepted: page.host.askImport(pluginId, selectedFile)

@@ -1304,7 +1304,7 @@ private slots:
         for (const char *id : {"languages", "watching", "subtitles", "words", "practice", "look", "help"})
             QVERIFY2(pageIds().contains(QLatin1String(id)), id);
         QVERIFY(!pageIds().contains(QStringLiteral("installed")));
-        QVERIFY(!subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
+        QVERIFY(!subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Make subtitles")));
         // No subtitle-search add-on: no Find subtitles entry, but manual
         // Load subtitle file (core) always stays (#141).
         QVERIFY(!subtitleMenu->property("footerLabels")
@@ -1372,7 +1372,7 @@ private slots:
         QVERIFY(pageIds().contains(QStringLiteral("words")));
         QVERIFY(pageIds().contains(QStringLiteral("subtitles")));
         QVERIFY(pageIds().contains(QStringLiteral("backup")));
-        QVERIFY(subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
+        QVERIFY(subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Make subtitles")));
         QVERIFY(subtitleMenu->property("footerLabels")
                     .toStringList()
                     .join(u' ')

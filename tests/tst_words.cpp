@@ -10,6 +10,7 @@
 #include "proservice.h"
 #include "secretstore.h"
 #include "session.h"
+#include "supportlog.h"
 #include "translation.h"
 #include "wordstore.h"
 
@@ -360,7 +361,7 @@ else:
         context.explain(QStringLiteral("hello"), {QStringLiteral("hello there")}, QStringLiteral("en"),
                         QStringLiteral("bn"));
         QVERIFY(!context.busy());
-        QVERIFY(context.error().contains(QStringLiteral("Offline")));
+        QVERIFY(context.error().contains(QStringLiteral("downloaded dictionaries")));
 
         settings->setOfflineDictionary(false);
     }
@@ -1470,6 +1471,28 @@ else:
         QCOMPARE(store->rowsInRange(QStringLiteral("all")).first().word, QStringLiteral("hola"));
 
         ProService::instance()->setActiveForTesting(true);
+    }
+
+    // Stage 3: copied support details carry no private data.
+    void supportDetailsHidePrivateData()
+    {
+        const QString dirty = QStringLiteral(
+            "Could not open https://www.youtube.com/watch?v=abc123 for palash@example.com "
+            "api_key=SECRETVALUE123 in /home/palash/Videos/movie.mkv token: abcdefghijklmnopqrstuvwxyz0123456789");
+        const QString clean = SupportLog::redact(dirty);
+        QVERIFY2(!clean.contains(QStringLiteral("youtube")), qPrintable(clean));
+        QVERIFY2(!clean.contains(QStringLiteral("palash@example.com")), qPrintable(clean));
+        QVERIFY2(!clean.contains(QStringLiteral("SECRETVALUE123")), qPrintable(clean));
+        QVERIFY2(!clean.contains(QStringLiteral("movie.mkv")), qPrintable(clean));
+        QVERIFY2(!clean.contains(QStringLiteral("/home/palash")), qPrintable(clean));
+        QVERIFY2(!clean.contains(QStringLiteral("abcdefghijklmnopqrstuvwxyz")), qPrintable(clean));
+        SupportLog::instance()->add(dirty);
+        const QString details = SupportLog::instance()->details();
+        QVERIFY(details.contains(QStringLiteral("LangPlayer")));
+        QVERIFY(details.contains(QStringLiteral("Add-ons:")));
+        QVERIFY(!details.contains(QStringLiteral("youtube.com")));
+        QVERIFY(!details.contains(QStringLiteral("palash@example.com")));
+        QVERIFY(!details.contains(QStringLiteral("movie.mkv")));
     }
 };
 

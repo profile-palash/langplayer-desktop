@@ -125,6 +125,7 @@ qt_add_qml_module(langplayer_core
     src/learning.cpp src/learning.h
     src/wordstore.cpp src/wordstore.h
     src/plugins.cpp src/plugins.h
+    src/supportlog.cpp src/supportlog.h
     src/proservice.cpp src/proservice.h
     src/dictionarypacks.cpp src/dictionarypacks.h
     src/bytesource.cpp src/bytesource.h
@@ -365,6 +366,10 @@ if(LANGPLAYER_BUILD_TESTS)
     add_test(NAME ${name} COMMAND tst_${name})
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
   endforeach()
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME ui_text COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_ui_text.py)
+  endif()
   target_sources(tst_httpsource PRIVATE tests/rangeserver.h)
   foreach(name ui pluggable session)
     target_compile_definitions(tst_${name} PRIVATE

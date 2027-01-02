@@ -12,7 +12,7 @@ SettingsPageColumn {
         SettingsLinkRow {
             label: qsTr("Guide")
             hint: qsTr("How to use LangPlayer.")
-            onActivated: Qt.openUrlExternally("https://github.com/profile-palash/langplayer-desktop/blob/main/docs/USER_GUIDE.md")
+            onActivated: Qt.openUrlExternally("https://langplayer.palashh.com.bd/guide.html")
         }
         SettingsLinkRow {
             label: qsTr("Keyboard shortcuts")
@@ -25,12 +25,22 @@ SettingsPageColumn {
         }
         SettingsLinkRow {
             label: qsTr("Something not working?")
-            onActivated: Qt.openUrlExternally("https://github.com/profile-palash/langplayer-desktop/issues")
+            onActivated: Qt.openUrlExternally("https://langplayer.palashh.com.bd/troubleshooting.html")
         }
         SettingsLinkRow {
             last: true
             label: qsTr("Contact")
-            onActivated: Qt.openUrlExternally("https://langplayer.palashh.com.bd/")
+            onActivated: Qt.openUrlExternally("https://langplayer.palashh.com.bd/contact.html")
+        }
+        SettingsRow {
+            last: true
+            label: qsTr("Copy details for support")
+            hint: qsTr("Copies the app version, your system, add-ons and recent problems. Private details such as keys, email, links and file names are removed.")
+            AppButton {
+                objectName: "copySupportDetails"
+                text: qsTr("Copy")
+                onClicked: SupportLog.copyDetails()
+            }
         }
     }
 

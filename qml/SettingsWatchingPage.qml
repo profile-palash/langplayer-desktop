@@ -48,7 +48,7 @@ SettingsPageColumn {
             label: qsTr("Video not playing well?")
             hint: qsTr("Options for a black picture, slow internet, or late subtitles.")
             SettingsRow {
-                label: qsTr("Hardware decoding")
+                label: qsTr("Use the graphics card to play video")
                 hint: qsTr("Turn off if the picture is black or broken.")
                 SettingsCombo {
                     id: hwdecBox
@@ -60,28 +60,41 @@ SettingsPageColumn {
                 }
             }
             SettingsRow {
-                label: qsTr("Read-ahead cache")
-                hint: qsTr("How much of the video to load ahead. More helps on slow internet.")
-                SpinBox {
-                    implicitHeight: Theme.controlHeight
-                    from: 16
-                    to: 1024
-                    stepSize: 16
-                    editable: true
-                    value: Settings.cacheForwardMiB
-                    onValueModified: Settings.cacheForwardMiB = value
+                label: qsTr("Load more of the video ahead")
+                hint: qsTr("For slow internet.")
+                SettingsCombo {
+                    id: cacheBox
+                    // Normal 64 MB, More 256 MB, Most 1024 MB. Any other
+                    // saved value stays until the user picks one of these.
+                    readonly property var values: [64, 256, 1024]
+                    readonly property bool custom: values.indexOf(Settings.cacheForwardMiB) < 0
+                    model: custom ? [qsTr("Custom (%1 MB)").arg(Settings.cacheForwardMiB), qsTr("Normal"), qsTr("More"), qsTr("Most")]
+                                  : [qsTr("Normal"), qsTr("More"), qsTr("Most")]
+                    function sync() {
+                        const i = values.indexOf(Settings.cacheForwardMiB)
+                        currentIndex = i < 0 ? 0 : i
+                    }
+                    Component.onCompleted: sync()
+                    onActivated: index => {
+                        const i = custom ? index - 1 : index
+                        if (i >= 0)
+                            Settings.cacheForwardMiB = values[i]
+                    }
+                    Connections {
+                        target: Settings
+                        function onCacheForwardMiBChanged() { cacheBox.sync() }
+                    }
                 }
-                Label { text: qsTr("MiB"); color: Theme.muted; font.pixelSize: Theme.fontBody }
             }
             SettingsSwitch {
-                label: qsTr("Read MKV subtitles from the bytes being played")
+                label: qsTr("Show subtitles sooner in online videos")
                 hint: qsTr("Applies to the next video you open.")
                 checked: Settings.streamEngine
                 onToggled: on => Settings.streamEngine = on
             }
             SettingsSwitch {
                 last: true
-                label: qsTr("Fetch every subtitle when the video opens")
+                label: qsTr("Load all subtitles at the start")
                 hint: qsTr("Applies to the next video you open.")
                 checked: Settings.prefetchTranscript
                 onToggled: on => Settings.prefetchTranscript = on

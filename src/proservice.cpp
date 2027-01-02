@@ -1394,7 +1394,7 @@ void ProService::signInWithGoogle()
         return tr("LangPlayer is finishing sign-in. Return to the app.");
     });
     if (!started) {
-        fail(tr("Could not open a local port for Google sign-in."));
+        fail(tr("Google sign-in could not start on this computer. Please try again."));
         return;
     }
     m_redirect = m_googleServer->redirectUri();

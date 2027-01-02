@@ -593,6 +593,9 @@ private:
     bool installDownloadedPython(const QString &path, const QString &downloadedSha256, QString *error);
     QList<std::function<void(const QString &, const QString &)>> m_pythonWaiters;
     bool m_pythonDownloading = false;
+    // The last one-time download for add-ons failed. Setup shows that
+    // message as it is; checked by this flag, not by the message text.
+    bool m_pythonDownloadFailed = false;
     // {"action":"setup"} after install/update. Plain status only: whatever
     // the plugin reports, no tool names reach the user, and failure just
     // leaves setup to the first resolve.

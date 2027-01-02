@@ -604,7 +604,7 @@ Dialog {
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
-        title: qsTr("Import backup")
+        title: qsTr("Load words from a backup file")
         width: 440
         standardButtons: Dialog.Yes | Dialog.Cancel
         Overlay.modal: ModalDim {}

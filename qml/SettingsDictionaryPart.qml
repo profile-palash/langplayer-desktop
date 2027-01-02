@@ -7,21 +7,21 @@ import LangPlayer
 SettingsPageColumn {
     required property var host
     SettingsOptionSwitch {
-        label: qsTr("Use offline dictionary only")
+        label: qsTr("Only use downloaded dictionaries")
         checked: Settings.offlineDictionary
         onToggled: on => Settings.offlineDictionary = on
     }
-    SettingsHint { text: qsTr("When this is on, clicking a word uses only the dictionary packs downloaded on this computer. LangPlayer does not ask online services for that word, and a translation already shown before is kept when you save the word.") }
+    SettingsHint { text: qsTr("When this is on, clicking a word uses only the dictionaries downloaded on this computer. LangPlayer does not ask online services for that word, and a translation already shown before is kept when you save the word.") }
     SettingsOptionSwitch {
         label: qsTr("Play a word’s sound when it is clicked")
         checked: Settings.autoPlayWordAudio
         onToggled: on => Settings.autoPlayWordAudio = on
     }
 
-    SettingsSectionTitle { text: qsTr("Offline dictionary packs") }
-    SettingsHint { text: qsTr("Dictionary packs are separate downloads with word meanings for one language. They contain data only — no code — and are not part of the app download. When a pack is installed, word lookups use it first. Unless offline dictionary only is on, an online dictionary add-on is asked if the word is not in the pack.") }
-    SettingsHint { visible: !Pro.active; text: qsTr("Dictionary packs are part of Pro. Installed packs are paused until Pro is active; your saved words keep their meanings.") }
-    Label { Layout.fillWidth: true; visible: DictionaryPacks.packs.length === 0; wrapMode: Text.Wrap; color: Theme.muted; text: Settings.offlineDictionary ? qsTr("No dictionary packs installed yet, so offline lookups will find nothing. Install a pack below or in Add-ons.") : Plugins.dictionaryAvailable ? qsTr("No dictionary packs installed yet. Online meanings come from the dictionary add-on.") : qsTr("No dictionary packs installed yet. Install an online dictionary add-on in Add-ons for online meanings.") }
+    SettingsSectionTitle { text: qsTr("Downloaded dictionaries") }
+    SettingsHint { text: qsTr("Dictionaries are separate downloads with word meanings for one language. They contain data only, and are not part of the app download. When a dictionary is downloaded, word lookups use it first. Unless “Only use downloaded dictionaries” is on, an online dictionary add-on is asked if the word is not in the dictionary.") }
+    SettingsHint { visible: !Pro.active; text: qsTr("Downloaded dictionaries are part of Pro. Downloaded dictionaries are paused until Pro is active; your saved words keep their meanings.") }
+    Label { Layout.fillWidth: true; visible: DictionaryPacks.packs.length === 0; wrapMode: Text.Wrap; color: Theme.muted; text: Settings.offlineDictionary ? qsTr("No dictionaries downloaded yet, so lookups on this computer will find nothing. Download a dictionary below or in Add-ons.") : Plugins.dictionaryAvailable ? qsTr("No dictionaries downloaded yet. Online meanings come from the dictionary add-on.") : qsTr("No dictionaries downloaded yet. Add an online dictionary add-on in Add-ons for online meanings.") }
     Repeater {
         model: DictionaryPacks.packs
         delegate: ColumnLayout {
@@ -80,7 +80,7 @@ SettingsPageColumn {
     SettingsHint {
         readonly property var chosen: Plugins.plugins.find(pl => pl.id === Settings.speechProvider)
         text: Settings.speechProvider !== "system" && chosen && chosen.enabled
-              ? qsTr("Words are spoken by %1. Download or remove language voices in Installed plugins.").arg(chosen.name)
+              ? qsTr("Words are spoken by %1. Download or remove language voices in Words.").arg(chosen.name)
               : Settings.speechProvider !== "system"
               ? qsTr("That voice add-on is not installed or is switched off, so the computer voice speaks for now. Your choice is kept.")
               : Plugins.voiceAvailable

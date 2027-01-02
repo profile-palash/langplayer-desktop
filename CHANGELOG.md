@@ -20,6 +20,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
   appear in the new one.
 ### Changed
 
+- Settings is split into eight sections: Languages, Watching, Subtitles,
+  Words, Practice, Backup, Look, and Help & about. Old links still open
+  the right section, and search still finds old names.
+- Text across the app uses plain words. Plugins are called add-ons,
+  subtitle quality is Fast / Good / Better / Best, and technical reasons
+  are no longer shown.
+- **Video not playing well?** in Watching holds the less common video
+  options. The player no longer shows "hw" and "cache" readings.
+- Help & about has **Copy details for support**. It copies the version,
+  system, add-ons and recent problems, with keys, email addresses, links,
+  file names and home folder paths removed.
+- Guide, Something not working? and Contact open the LangPlayer website.
+- tools/check_ui_text.py fails the tests when on-screen text uses a
+  banned technical word.
+
 - Podcasts now open on **Top podcasts** from Apple Podcasts
   instead of a built-in list. Search still finds any podcast.
 

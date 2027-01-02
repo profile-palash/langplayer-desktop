@@ -18,7 +18,7 @@ Dialog {
     modal: true
     Overlay.modal: ModalDim {}
     focus: true
-    title: qsTr("Generate subtitles (local)")
+    title: qsTr("Make subtitles")
     background: Rectangle { color: Theme.bg; radius: 12; border.color: Theme.border }
     standardButtons: Dialog.Close
 
@@ -39,7 +39,7 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.muted
-            text: qsTr("Uses a speech add-on on this computer. Nothing is uploaded. Subtitles are made chunk by chunk while the video keeps playing.")
+            text: qsTr("Uses a speech add-on on this computer. Nothing is uploaded. Subtitles are made part by part while the video keeps playing.")
         }
 
         Label {
@@ -62,7 +62,7 @@ Dialog {
             onActivated: index => { if (dialog.asr) dialog.asr.setCurrentEngine(dialog.asr.engines[index].id) }
         }
 
-        Label { text: qsTr("Model"); font.bold: true; color: Theme.cyan; visible: !dialog.tinySelected }
+        Label { text: qsTr("Quality"); font.bold: true; color: Theme.cyan; visible: !dialog.tinySelected }
         PlainComboBox {
             id: modelBox
             visible: !dialog.tinySelected
@@ -157,7 +157,7 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             Button {
-                text: qsTr("Start from playhead")
+                text: qsTr("Start from here")
                 highlighted: true
                 enabled: dialog.session && dialog.session.hasMedia && dialog.asr && dialog.asr.pluginInstalled && !dialog.asr.busy
                          && dialog.selectedAudioId !== 0

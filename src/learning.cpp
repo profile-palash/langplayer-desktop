@@ -437,7 +437,7 @@ void LearningGame::deal(const QList<qint64> &avoid, const QString &wantedId)
         }
     }
     if (!chosen) {
-        m_gameError = tr("Install a matching game add-on in Settings → Add-ons → Games.");
+        m_gameError = tr("Add a matching game in Settings → Add-ons → Practice.");
         clearMatch();
         emit changed();
         return;
@@ -721,7 +721,7 @@ void LearningGame::startRecall(const QString &wantedId)
         }
     }
     if (!chosen) {
-        m_gameError = tr("Install a recall game add-on in Settings → Add-ons → Games.");
+        m_gameError = tr("Add a recall game in Settings → Add-ons → Practice.");
         clearRecall();
         emit changed();
         return;

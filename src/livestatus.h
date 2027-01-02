@@ -4,6 +4,8 @@
 #include <QtGlobal>
 #include <QVariantMap>
 
+void supportLogAdd(const QString &reason);
+
 // One live message ("Downloading the Bangla voice…") for the status line
 // beside Close in Settings (qml/StatusLine.qml). Services say what kind of
 // message it is, so the line never has to guess from the words.
@@ -29,6 +31,8 @@ struct LiveStatus {
         kind = newKind;
         percent = -1;
         serial = ++lastSerial;
+        if (newKind == Kind::Problem)
+            supportLogAdd(newText);
     }
 
     // True when the shown number changed. It never goes back, and 100 is

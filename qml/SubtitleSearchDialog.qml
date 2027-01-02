@@ -158,7 +158,7 @@ Dialog {
                         }
                         Label {
                             visible: row.modelData.hearingImpaired
-                            text: qsTr("HI")
+                            text: qsTr("For hard of hearing")
                             color: Theme.cyan
                             font.pixelSize: 11
                             font.bold: true

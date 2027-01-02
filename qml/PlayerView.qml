@@ -134,29 +134,6 @@ Item {
                 color: Theme.muted
                 font.pixelSize: 12
             }
-            Row {
-                anchors.right: parent.right
-                anchors.rightMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 12
-                Label {
-                    text: stage.player.hwdecCurrent.length > 0 && stage.player.hwdecCurrent !== "no" ? qsTr("hw: %1").arg(stage.player.hwdecCurrent) : qsTr("hw: off")
-                    color: Theme.muted
-                    font.pixelSize: 12
-                    font.family: Theme.mono
-                }
-                Label {
-                    text: qsTr("cache: %1 s").arg(Math.round(stage.player.cacheDuration))
-                    color: Theme.muted
-                    font.pixelSize: 12
-                    font.family: Theme.mono
-                    ToolTip.visible: cacheHover.hovered
-                    ToolTip.text: qsTr("How far ahead the video is buffered in memory")
-                    HoverHandler {
-                        id: cacheHover
-                    }
-                }
-            }
         }
     }
 }

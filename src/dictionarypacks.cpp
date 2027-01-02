@@ -244,7 +244,7 @@ bool DictionaryPacks::installPackageFile(const QString &path, const QString &dow
                                          bool requireChecksum)
 {
     if (QFileInfo(path).size() > kMax) {
-        *error = tr("Dictionary pack is too large.");
+        *error = tr("The dictionary download is too large.");
         return false;
     }
     QString actualSha256 = downloadedSha256;
@@ -252,8 +252,8 @@ bool DictionaryPacks::installPackageFile(const QString &path, const QString &dow
         actualSha256 = Archive::sha256OfFile(path);
     if (!Archive::checksumMatches(actualSha256, expectedSha256, requireChecksum)) {
         *error = expectedSha256.trimmed().isEmpty()
-                     ? tr("That dictionary download has no checksum, so it was not installed.")
-                     : tr("Dictionary pack download did not match its checksum; not installed.");
+                     ? tr("That dictionary download could not be checked, so it was not installed.")
+                     : tr("The dictionary download was damaged. Please try again.");
         return false;
     }
     QList<Archive::ZipEntry> entries;
@@ -282,7 +282,7 @@ bool DictionaryPacks::installPackageFile(const QString &path, const QString &dow
         j["language"].toString().isEmpty() || j["license"].toString().isEmpty() ||
         j["attribution"].toString().isEmpty()) {
         *error =
-            tr("This dictionary pack is not for this version of LangPlayer, or is missing its licence/attribution.");
+            tr("This dictionary is not for this version of LangPlayer, or is missing its licence or credit.");
         return false;
     }
     // Data only: reject code/executables and unknown payloads.
@@ -292,12 +292,12 @@ bool DictionaryPacks::installPackageFile(const QString &path, const QString &dow
         QString rel = entry.name.mid(prefix.size());
         if (!(rel == "pack.json" || rel == "dictionary.db" || rel == "ATTRIBUTION.md" || rel == "README.md" ||
               rel.startsWith("LICENSE"))) {
-            *error = tr("Dictionary packs may contain data only; this package was rejected.");
+            *error = tr("Dictionaries may contain data only, so this download was not installed.");
             return false;
         }
     }
     if (!findEntry(prefix + QStringLiteral("dictionary.db")) || !findEntry(prefix + QStringLiteral("ATTRIBUTION.md"))) {
-        *error = tr("Dictionary pack is missing its data or attribution file.");
+        *error = tr("The dictionary download is missing its data or credit file.");
         return false;
     }
     QString dest = QDir(packsDir()).filePath(id);
@@ -327,7 +327,7 @@ bool DictionaryPacks::installFromFileForTesting(const QUrl &url)
 {
     QFile f(url.isLocalFile() ? url.toLocalFile() : url.toString());
     if (!f.open(QIODevice::ReadOnly) || f.size() > kMax) {
-        setStatus(f.isOpen() ? tr("Dictionary pack is too large.") : tr("Could not read that file."),
+        setStatus(f.isOpen() ? tr("The dictionary download is too large.") : tr("Could not read that file."),
                   LiveStatus::Kind::Problem);
         return false;
     }

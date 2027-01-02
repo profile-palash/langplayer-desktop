@@ -107,8 +107,8 @@ QString settingsSectionKey(const QString &type)
         return QStringLiteral("subtitles");
     if (t == QLatin1String("source") || t == QLatin1String("podcast"))
         return QStringLiteral("watching");
-    if (t == QLatin1String("dictionary") || t == QLatin1String("dictionary-pack") ||
-        t == QLatin1String("voice") || t == QLatin1String("context"))
+    if (t == QLatin1String("dictionary") || t == QLatin1String("dictionary-pack") || t == QLatin1String("voice") ||
+        t == QLatin1String("context"))
         return QStringLiteral("words");
     if (t == QLatin1String("word-game") || t == QLatin1String("ai-tutor"))
         return QStringLiteral("practice");
@@ -1124,8 +1124,8 @@ QString Plugins::addonCatalogGroup(const QString &type, const QString &category)
         return tr("Subtitles");
     if (t == QLatin1String("translate"))
         return tr("Translation");
-    if (t == QLatin1String("dictionary") || t == QLatin1String("dictionary-pack") ||
-        t == QLatin1String("voice") || t == QLatin1String("context"))
+    if (t == QLatin1String("dictionary") || t == QLatin1String("dictionary-pack") || t == QLatin1String("voice") ||
+        t == QLatin1String("context"))
         return tr("Words & voices");
     if (t == QLatin1String("word-game") || t == QLatin1String("ai-tutor"))
         return tr("Practice");
@@ -2553,7 +2553,7 @@ void Plugins::runSetupAfterInstall(const Plugin &plugin, const QString &version)
             // plugin's, so that one is shown as-is.
             if (error.isEmpty() && json.value(QStringLiteral("ok")).toBool())
                 setStatus(tr("Installed %1 %2.").arg(name, version));
-            else if (error.startsWith(tr("Could not download Python")))
+            else if (m_pythonDownloadFailed)
                 setStatus(tr("Installed %1 %2. %3").arg(name, version, error), LiveStatus::Kind::Problem);
             else
                 setStatus(tr("Installed %1 %2. Setup will finish when you first use it.").arg(name, version));
@@ -2564,7 +2564,7 @@ void Plugins::runSetupAfterInstall(const Plugin &plugin, const QString &version)
 bool Plugins::installDownloadedPython(const QString &path, const QString &downloadedSha256, QString *error)
 {
     if (!Archive::checksumMatches(downloadedSha256, pythonDownloadSha256(), true)) {
-        *error = tr("Could not download Python for add-ons. Check your internet and try again.");
+        *error = tr("Could not get add-ons ready. Check your internet and try again.");
         return false;
     }
     QList<Archive::ZipEntry> entries;
@@ -2581,13 +2581,13 @@ bool Plugins::installDownloadedPython(const QString &path, const QString &downlo
     if (!Archive::listZipEntries(path, &entries, error) || !hasEntry(QStringLiteral("python.exe")) ||
         (!testArchive && (!hasEntry(QStringLiteral("python313.dll")) || !hasEntry(QStringLiteral("python313.zip")) ||
                           !hasEntry(QStringLiteral("LICENSE.txt"))))) {
-        *error = tr("Could not download Python for add-ons. Check your internet and try again.");
+        *error = tr("Could not get add-ons ready. Check your internet and try again.");
         return false;
     }
     // Staged beside the destination and swapped in only when complete,
     // extracted streamed like every other package (#185).
     if (!Archive::stageAndSwapZip(path, entries, {}, downloadedPythonDir(), QStringLiteral("python.exe"), error)) {
-        *error = tr("Could not download Python for add-ons. Check your internet and try again.");
+        *error = tr("Could not get add-ons ready. Check your internet and try again.");
         return false;
     }
     return true;
@@ -2620,8 +2620,9 @@ void Plugins::ensurePython(bool announce, std::function<void(const QString &, co
     if (m_pythonDownloading)
         return;
     m_pythonDownloading = true;
+    m_pythonDownloadFailed = false;
     if (announce)
-        setStatus(tr("Downloading Python for add-ons (one time, about 11 MB)…"), LiveStatus::Kind::Working);
+        setStatus(tr("Getting add-ons ready (one time, about 11 MB)…"), LiveStatus::Kind::Working);
     QNetworkRequest request{QUrl(pythonDownloadUrl())};
     request.setTransferTimeout(120000);
     const QString partial = partialDownloadPath();
@@ -2633,10 +2634,11 @@ void Plugins::ensurePython(bool announce, std::function<void(const QString &, co
             m_pythonWaiters.clear();
             QString error;
             const bool ok = result.ok && installDownloadedPython(partial, result.sha256, &error);
+            m_pythonDownloadFailed = !ok;
             QFile::remove(partial);
             if (!ok) {
                 if (error.isEmpty())
-                    error = tr("Could not download Python for add-ons. Check your internet and try again.");
+                    error = tr("Could not get add-ons ready. Check your internet and try again.");
                 for (const auto &waiter : waiters)
                     waiter({}, error);
                 return;
@@ -2684,7 +2686,7 @@ void Plugins::runPlugin(const Plugin &plugin, const QJsonObject &requestIn, int 
             if (python.isEmpty()) {
                 done({},
                      error.isEmpty()
-                         ? tr("The %1 plugin needs %2 installed on this computer.").arg(plugin.name, plugin.entryType)
+                         ? tr("The %1 add-on needs %2 installed on this computer.").arg(plugin.name, plugin.entryType)
                          : error);
                 return;
             }
@@ -2701,7 +2703,7 @@ void Plugins::runPlugin(const Plugin &plugin, const QJsonObject &requestIn, int 
         program = entry;
     }
     if (program.isEmpty()) {
-        done({}, tr("The %1 plugin needs %2 installed on this computer.").arg(plugin.name, plugin.entryType));
+        done({}, tr("The %1 add-on needs %2 installed on this computer.").arg(plugin.name, plugin.entryType));
         return;
     }
     runPluginWithProgram(plugin, request, timeoutMs, program, args, done);
@@ -2755,7 +2757,7 @@ void Plugins::runPluginWithProgram(const Plugin &plugin, const QJsonObject &requ
         if (output->finished)
             return;
         AddonProcess::killTree(process);
-        finish({}, tr("The %1 plugin sent too much data, so it was stopped.").arg(name));
+        finish({}, tr("The %1 add-on sent too much data, so it was stopped.").arg(name));
     };
     connect(process, &QProcess::readyReadStandardOutput, this, [process, output, stopRunaway] {
         const QByteArray chunk = process->readAllStandardOutput();
@@ -2779,7 +2781,7 @@ void Plugins::runPluginWithProgram(const Plugin &plugin, const QJsonObject &requ
         if (output->finished)
             return;
         AddonProcess::killTree(process);
-        finish({}, tr("The %1 plugin took too long.").arg(name));
+        finish({}, tr("The %1 add-on took too long.").arg(name));
     });
     connect(process, &QProcess::finished, this,
             [process, finish, output, stopRunaway, name = plugin.name](int, QProcess::ExitStatus) {
@@ -2806,17 +2808,17 @@ void Plugins::runPluginWithProgram(const Plugin &plugin, const QJsonObject &requ
                         // Keep the answer beside the error: a quota refusal
                         // carries its remaining-downloads counter there (#165).
                         // Callers check the error first, as before.
-                        finish(json, error.isEmpty() ? tr("The %1 plugin could not do that.").arg(name) : error);
+                        finish(json, error.isEmpty() ? tr("The %1 add-on could not do that.").arg(name) : error);
                     else
                         finish(json, {});
                     return;
                 }
                 const QString detail = QString::fromUtf8(output->err).trimmed().left(200);
-                finish({}, detail.isEmpty() ? tr("The %1 plugin failed.").arg(name)
-                                            : tr("The %1 plugin failed: %2").arg(name, detail));
+                finish({}, detail.isEmpty() ? tr("The %1 add-on failed.").arg(name)
+                                            : tr("The %1 add-on failed.").arg(name, detail));
             });
     connect(process, &QProcess::errorOccurred, this, [finish, name = plugin.name](QProcess::ProcessError) {
-        finish({}, tr("The %1 plugin could not start.").arg(name));
+        finish({}, tr("The %1 add-on could not start.").arg(name));
     });
 
     process->start();
@@ -2828,7 +2830,7 @@ bool Plugins::installPackageFile(const QString &path, const QString &downloadedS
                                  QString *error, bool requireChecksum)
 {
     if (QFileInfo(path).size() > kMaxPackageBytes) {
-        *error = tr("Plugin package is too large.");
+        *error = tr("The add-on download is too large.");
         return false;
     }
     QString actualSha256 = downloadedSha256;
@@ -2836,15 +2838,18 @@ bool Plugins::installPackageFile(const QString &path, const QString &downloadedS
         actualSha256 = Archive::sha256OfFile(path);
     if (!Archive::checksumMatches(actualSha256, expectedSha256, requireChecksum)) {
         *error = expectedSha256.trimmed().isEmpty()
-                     ? tr("That add-on download has no checksum, so it was not installed.")
-                     : tr("Plugin download did not match its checksum; not installed.");
+                     ? tr("That add-on download could not be checked, so it was not installed.")
+                     : tr("The add-on download was damaged. Please try again.");
         return false;
     }
     QList<Archive::ZipEntry> entries;
     if (!Archive::listZipEntries(path, &entries, error)) {
         // The archive reader's generic wording, in plugin terms.
-        if (*error == QStringLiteral("That file is not a package."))
-            *error = QStringLiteral("That file is not a plugin package.");
+        // Not a zip file at all: say so in add-on words. Checked by the
+        // file itself, not by the reader's message.
+        QFile zip(path);
+        if (zip.open(QIODevice::ReadOnly) && !zip.read(4).startsWith("PK"))
+            *error = tr("That file is not an add-on.");
         return false;
     }
     const auto findEntry = [&entries](const QString &name) -> const Archive::ZipEntry * {
@@ -2869,11 +2874,11 @@ bool Plugins::installPackageFile(const QString &path, const QString &downloadedS
     const QString id = manifest.value(QStringLiteral("id")).toString();
     const QString name = manifest.value(QStringLiteral("name")).toString();
     if (id.isEmpty() || name.isEmpty() || manifest.value(QStringLiteral("apiVersion")).toInt() != kApiVersion) {
-        *error = tr("This plugin is not for this version of LangPlayer.");
+        *error = tr("This add-on is not for this version of LangPlayer.");
         return false;
     }
     if (!safePluginId(id)) {
-        *error = tr("Plugin has an unsafe id.");
+        *error = tr("This add-on has an unsafe name, so it was not installed.");
         return false;
     }
     if (manifest.value(QStringLiteral("type")).toString() == QStringLiteral("theme")) {
@@ -2882,7 +2887,7 @@ bool Plugins::installPackageFile(const QString &path, const QString &downloadedS
         // Anything else is refused whole, before a file is written.
         if (manifest.contains(QStringLiteral("entry")) ||
             !manifest.value(QStringLiteral("permissions")).toArray().isEmpty() || manifestBytes.size() > 256 * 1024) {
-            *error = tr("That theme package is not colours and font only, so it was not installed.");
+            *error = tr("That theme add-on is not colours and font only, so it was not installed.");
             return false;
         }
         qint64 totalBytes = 0;
@@ -2895,7 +2900,7 @@ bool Plugins::installPackageFile(const QString &path, const QString &downloadedS
                 continue;
             totalBytes += entry.plainSize;
             if (++fileCount > 32 || totalBytes > 16 * 1024 * 1024 || !themePackageFileAllowed(relative)) {
-                *error = tr("That theme package is not colours and font only, so it was not installed.");
+                *error = tr("That theme add-on is not colours and font only, so it was not installed.");
                 return false;
             }
         }
@@ -2918,7 +2923,7 @@ bool Plugins::installPackageFile(const QString &path, const QString &downloadedS
         }
     } else if (!safeEntryFile(
                    manifest.value(QStringLiteral("entry")).toObject().value(QStringLiteral("file")).toString())) {
-        *error = tr("Plugin has an unsafe entry file.");
+        *error = tr("This add-on has an unsafe start file, so it was not installed.");
         return false;
     }
     const QString dest = QDir(pluginsDir()).filePath(id);
@@ -2968,7 +2973,7 @@ bool Plugins::installFromFileForTesting(const QUrl &url)
     const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxPackageBytes) {
-        setStatus(file.isOpen() ? tr("Plugin package is too large.") : tr("Could not read that file."),
+        setStatus(file.isOpen() ? tr("The add-on download is too large.") : tr("Could not read that file."),
                   LiveStatus::Kind::Problem);
         return false;
     }

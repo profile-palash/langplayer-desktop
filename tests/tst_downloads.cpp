@@ -338,7 +338,8 @@ private slots:
                 QVERIFY2(error.isEmpty(), qPrintable(error));
                 QCOMPARE(answer.value(QStringLiteral("text")).toString(), QStringLiteral("hola"));
             } else {
-                QVERIFY2(error.contains(QStringLiteral("provider exploded")), qPrintable(error));
+                QVERIFY2(!error.contains(QStringLiteral("provider exploded")), qPrintable(error));
+                QVERIFY2(error.contains(QStringLiteral("add-on failed")), qPrintable(error));
             }
         }
         qunsetenv("LANGPLAYER_PLUGIN_DIR");

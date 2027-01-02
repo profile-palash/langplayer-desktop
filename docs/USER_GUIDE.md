@@ -207,7 +207,7 @@ and a card shows:
   computer, listed there) or **Piper voice**, shown while the Piper add-on
   is installed and switched on (install it in Settings → Add-ons under
   **AI**). Download Piper's language voices one by one in Settings →
-  Installed plugins; speaking a word never downloads a voice on its own, so
+  Words; speaking a word never downloads a voice on its own, so
   if your Study language is not downloaded yet LangPlayer tells you where
   to get it. If Piper is removed or switched off, the computer voice
   speaks and your Piper choice is kept;
@@ -290,7 +290,7 @@ Context AI, AI Tutor, Games, Themes (colours and font only), Backup, the speech 
 (make subtitles from speech on this computer) and offline dictionary packs (word meanings
 without internet). Use the type filter at the top to see one kind only. The Add-ons tab is
 only for install, update, remove, and on/off; an add-on's own settings are under
-**All settings → Installed plugins**. Each video, podcast, subtitle, and backup service is
+the matching Settings section. Each video, podcast, subtitle, and backup service is
 its own add-on. Online translation and Context AI send the word or line
 online; Context AI also receives the key from its own settings. Offline translation
 and dictionary packs work without internet after download. Install, update, switch off or remove
@@ -316,29 +316,41 @@ brings the Default look back straight away.
 ## Settings
 
 Open them with <kbd>Ctrl</kbd>+<kbd>,</kbd> or the gear button. At the top, the
-**All settings / Add-ons** pill switch works like **Play / Practice**. Use
-**Search settings** to find a setting by name; sections are grouped under Start,
-Watching, Words and More, with plain labels like **I am learning** and **My language**.
+**Settings / Add-ons / Account** buttons switch between the settings, the
+add-on list and your account. One section is open at a time. Use
+**Search settings** to find a setting by name; old names such as plugin,
+Piper, hardware, cache, MKV, restore, code and billing still find it.
+Live messages appear in the bar beside **Close**.
 
-| Setting | What it does |
+| Section | What is there |
 |---|---|
-| Languages | The language you study and your own language |
-| Look | Light, dark, or follow your desktop; with a theme add-on installed, pick the theme and its variant here |
-| Translation | Shown only with a translation add-on: whether it is ready, and a button to open Add-ons |
-| Dictionary | Word sounds and built-in voices, **Use offline dictionary only**, and offline dictionary packs |
-| Word help | Shown only with the Context AI add-on: extra help under a word meaning; its service, key, model and prompt settings are under Installed plugins |
-| Installed plugins | Shown only when a switched-on add-on has settings: each add-on's own fields, grouped by add-on name |
-| Make subtitles | Shown only with the speech add-on: speech model size |
-| Text size | Size of the subtitle text in every layout |
-| Auto repeat | Play each subtitle 3, 5, 10 or 20 times, or keep repeating, then continue |
-| Delay | The current subtitle delay (<kbd>Z</kbd>/<kbd>X</kbd>), with a reset button |
-| Hardware decoding | *Automatic (safe)* uses the GPU when it is known to work well; *Automatic (any)* tries harder; *Off* decodes on the CPU |
-| Read-ahead cache | How much video mpv keeps in memory ahead of the playhead. Raise it for slow or unreliable networks. |
-| Stream engine | Reads MKV subtitles from the bytes mpv plays (needed for the full transcript of MKV files). Turn off to let mpv open files directly. |
-| Full transcript | Fetches every subtitle when an MKV file opens |
+| Languages | **I am learning**, **My language**, and showing your language under the subtitles |
+| Watching | Picture size, starting quality for online videos, touchpad, and the closed **Video not playing well?** part |
+| Subtitles | Text size, repeating each line, **Subtitles too early or too late?** (Earlier / Later / Reset), making subtitles and finding subtitles |
+| Words | Meanings and downloaded dictionaries, saying the word aloud, voices and voice downloads, and word help |
+| Practice | Game settings and AI tutor settings |
+| Backup | One **Keep my words safe** card |
+| Look | Light / Dark / Same as my computer, theme and style |
+| Help & about | Guide, keyboard shortcuts, **Something not working?**, Contact, version, updates, and **Copy details for support** |
+| Other add-ons | Shown only when an installed add-on of an unknown kind has settings |
 
-The languages, the layout, the volume and watch history (the newest 200) are remembered too.
-Long text boxes in Settings, like an add-on prompt, wrap inside the box.
+**Video not playing well?** holds the less common video options:
+
+| Option | What it does |
+|---|---|
+| Use the graphics card to play video | Turn it off if the picture is black or broken |
+| Load more of the video ahead | Normal / More / Most. More helps on slow internet. A value you set before stays until you change it |
+| Show subtitles sooner in online videos | Applies to the next video you open |
+| Load all subtitles at the start | Applies to the next video you open |
+
+Subtitle quality is **Fast**, **Good**, **Better** or **Best**. Better quality is a bigger download and takes longer.
+
+**Copy details for support** copies the app version, your system, the
+names and versions of your add-ons, and recent problems. Keys, sign-in
+secrets, email addresses, video links, file names and your home folder
+are removed. The details are kept only while the app is open.
+
+Guide, Something not working? and Contact open the LangPlayer website.
 
 ## Backups
 
