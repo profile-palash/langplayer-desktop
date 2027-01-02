@@ -42,6 +42,8 @@ SettingsPageColumn {
             }
             VoiceLanguages {
                 Layout.fillWidth: true
+                Layout.leftMargin: Theme.spaceL
+                Layout.rightMargin: Theme.spaceL
                 plugin: installedRow.modelData
                 active: list.host.opened
             }

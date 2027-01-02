@@ -16,6 +16,48 @@ Item {
     readonly property bool menuOpen: controls.menuOpen
     property bool controlsShown: true
 
+    readonly property var mediaKind: {
+        const result = { audio: false, cover: false }
+        if (!stage.session || !stage.session.hasMedia)
+            return result
+        let audio = false
+        let video = false
+        let cover = false
+        const tracks = mpv.tracks || []
+        for (let i = 0; i < tracks.length; ++i) {
+            const t = tracks[i]
+            const art = t.albumart === true || t["albumart"] === true
+            if (t.type === "audio")
+                audio = true
+            else if (t.type === "video") {
+                if (art) {
+                    if (t.selected !== false)
+                        cover = true
+                } else
+                    video = true
+            }
+        }
+        if (stage.session.podcast) {
+            result.audio = !video || !stage.session.loaded
+            result.cover = result.audio && cover && stage.session.loaded
+            return result
+        }
+        if (stage.session.loaded && (audio || video)) {
+            result.audio = audio && !video
+            result.cover = result.audio && cover
+            return result
+        }
+        let path = stage.session.location || ""
+        if (/^https?:/i.test(path))
+            path = path.split(/[?#]/)[0]
+        const match = path.match(/\.([a-z0-9]+)$/i)
+        const ext = match ? match[1].toLowerCase() : ""
+        result.audio = ["mp3", "mka", "flac", "ogg", "oga", "opus", "wav", "m4a", "m4b", "aac", "wma", "aiff", "aif"].indexOf(ext) >= 0
+        return result
+    }
+    readonly property bool audioOnly: mediaKind.audio
+    readonly property bool showAudioCover: audioOnly && mediaKind.cover
+
     signal wordClicked(string word, point scenePos, int cueIndex)
 
     HoverPause {
@@ -49,14 +91,34 @@ Item {
 
     MpvItem {
         id: mpv
-        anchors.fill: parent
+        x: stage.showAudioCover ? audioView.coverRect.x : 0
+        y: stage.showAudioCover ? audioView.coverRect.y : 0
+        width: stage.showAudioCover ? audioView.coverRect.width : stage.width
+        height: stage.showAudioCover ? audioView.coverRect.height : stage.height
+        z: stage.showAudioCover ? 2 : 0
     }
 
     Image {
         anchors.fill: parent
+        z: 0
         visible: mpv.screenshotBackdrop.toString().length > 0 && stage.session.hasMedia
         source: mpv.screenshotBackdrop
         fillMode: Image.PreserveAspectFit
+    }
+
+    AudioStage {
+        id: audioView
+        objectName: "audioStage"
+        anchors.fill: parent
+        visible: stage.audioOnly
+        z: 1
+        session: stage.session
+        player: mpv
+        controlsHeight: controls.height
+        cinema: stage.overlaySubtitles && !stage.fullscreen
+        subtitlesActive: overlay.visible
+        subtitleAreaHeight: overlay.visible ? overlay.height + 12 : 0
+        cornerRadius: stage.rounded ? Theme.radius : 0
     }
 
     // Touchpad gestures on the video (Settings → Watching, on by default):
@@ -71,6 +133,7 @@ Item {
     // pauses/resumes. This area sits under the subtitle words and the
     // control bar, so word clicks and buttons win.
     Item {
+        z: 3
         id: gestureArea
         objectName: "gestureArea"
         anchors.fill: parent
@@ -193,7 +256,7 @@ Item {
         id: hideTimer
         interval: 2500
         onTriggered: {
-            if (!mpv.paused && !stage.menuOpen && !controls.hovered)
+            if (!mpv.paused && !stage.menuOpen && !controls.hovered && !stage.audioOnly)
                 stage.controlsShown = false
         }
     }
@@ -201,9 +264,14 @@ Item {
         target: mpv
         function onPausedChanged() { stage.poke() }
     }
+    Connections {
+        target: stage
+        function onAudioOnlyChanged() { stage.poke() }
+    }
 
     // Subtitles on the picture (Cinema layout and fullscreen).
     Column {
+        z: 3
         id: overlay
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
@@ -229,7 +297,7 @@ Item {
                 session: stage.session
                 source: stage.session.activeText
                 color: "white"
-                font.pixelSize: Math.round(Math.max(22, stage.height * 0.042) * Settings.subtitleScale)
+                font.pixelSize: Math.round((stage.audioOnly && stage.height < 360 ? 18 : Math.max(22, stage.height * 0.042)) * Settings.subtitleScale)
                 horizontalAlignment: Text.AlignHCenter
                 onWordClicked: (word, pos) => stage.wordClicked(word, pos, stage.session.activeIndex)
                 onTextHoverChanged: inside => hoverPause.setInside(stage.overlaySubtitles && inside)
@@ -257,12 +325,14 @@ Item {
     }
 
     BusyIndicator {
+        z: 3
         anchors.centerIn: parent
         running: stage.session.hasMedia && (mpv.buffering || !stage.session.loaded)
         visible: running
     }
 
     Rectangle {
+        z: 3
         id: osd
         x: 16
         y: 16
@@ -290,6 +360,7 @@ Item {
     // download. This stays on screen until it loads or fails, so a
     // click never looks like nothing happened (issue #123).
     Rectangle {
+        z: 3
         id: subtitleLoading
         objectName: "subtitleLoading"
         x: 16
@@ -319,14 +390,17 @@ Item {
     }
 
     ControlBar {
+        z: 3
         id: controls
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
+        height: implicitHeight
         session: stage.session
         player: mpv
         fullscreen: stage.fullscreen
-        opacity: stage.controlsShown ? 1 : 0
+        audioOnly: stage.audioOnly
+        opacity: stage.controlsShown || stage.audioOnly ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 180 } }
         onToggleFullscreenRequested: stage.toggleFullscreenRequested()
@@ -341,6 +415,7 @@ Item {
     // Rounds the video's corners by painting the background colour over them. This costs nothing per
     // frame, unlike masking the video texture, and the surrounding margin hides the outer edge.
     Rectangle {
+        z: 4
         visible: stage.rounded
         anchors.fill: parent
         anchors.margins: -Theme.radius

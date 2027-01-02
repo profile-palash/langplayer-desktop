@@ -16,6 +16,7 @@ ToolBar {
     // the normal header even when a video is open behind it.
     readonly property bool cinema: watching && !learningOpen && Settings.layout === "cinema"
     readonly property bool compactCinema: cinema && width < 980
+    readonly property bool compactPlayerHeader: watching && !learningOpen && width < 980
     readonly property real controlsOpacity: cinema ? 1 : watching ? 0.72 : 1
 
     signal homeRequested()
@@ -46,9 +47,11 @@ ToolBar {
             Layout.alignment: Qt.AlignVCenter
             Layout.preferredHeight: 36
             Layout.preferredWidth: brand.implicitWidth
-                                   + (mediaTitle.visible ? Math.min(220, mediaTitle.implicitWidth) + 12 : 0)
+                                   + (mediaTitle.visible ? Math.min(bar.cinema ? 220 : 320, mediaTitle.implicitWidth) + 12 : 0)
                                    + (bar.cinema ? 24 : 0)
-            Layout.maximumWidth: bar.cinema ? Math.max(132, bar.width / 2 - 140) : 10000
+            Layout.maximumWidth: bar.cinema ? Math.max(132, bar.width / 2 - 140)
+                                    : bar.compactPlayerHeader ? Math.max(92, rightPill.x - centerPill.width - 48)
+                                    : 10000
             radius: 18
             color: bar.cinema ? Theme.cinemaPill : "transparent"
 
@@ -78,7 +81,7 @@ ToolBar {
                     id: mediaTitle
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    Layout.maximumWidth: 220
+                    Layout.maximumWidth: bar.cinema ? 220 : 320
                     Layout.leftMargin: 12
                     visible: !bar.compactCinema && text.length > 0
                     text: bar.session ? bar.session.mediaName : ""
@@ -181,6 +184,7 @@ ToolBar {
     // In Cinema its existing pill becomes the stronger translucent group
     // background; the switcher itself is unchanged.
     Rectangle {
+        id: centerPill
         objectName: "cinemaCentrePill"
         anchors.verticalCenter: parent.verticalCenter
         // Centred, unless a narrow window would push the right-hand
@@ -211,9 +215,10 @@ ToolBar {
                 delegate: AbstractButton {
                     id: mainTab
                     required property var modelData
+                    required property int index
                     readonly property bool selected: bar.learningOpen === modelData.practice
                     focusPolicy: Qt.NoFocus
-                    implicitWidth: 118
+                    implicitWidth: bar.compactPlayerHeader ? (mainTab.index === 0 ? 64 : 80) : 118
                     implicitHeight: 32
                     onClicked: bar.practiceRequested(modelData.practice)
                     background: Rectangle {

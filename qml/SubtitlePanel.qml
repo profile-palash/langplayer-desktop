@@ -37,22 +37,80 @@ Item {
             id: textArea
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.leftMargin: 4
+            Layout.rightMargin: 4
             clip: true
+
+            // Reduce the font in small steps instead of shrinking the whole
+            // block, so long subtitles still use the available width.
+            property real fit: 1
+            property bool fitting: false
+            readonly property bool hasMain: panel.subtitlesVisible && panel.session && panel.session.activeText.length > 0
+            readonly property bool hasTranslation: panel.subtitlesVisible && panel.session && panel.session.activeTranslation.length > 0
+            readonly property string fitKey: JSON.stringify([
+                panel.session ? panel.session.activeText : "",
+                panel.session ? panel.session.activeTranslation : "",
+                panel.subtitlesVisible, width, height, Settings.subtitleScale, Theme.fontFamily
+            ])
+
+            function fittedHeight() {
+                let h = 0
+                if (hasMain) h += measureMain.implicitHeight
+                if (hasTranslation) h += measureTranslation.implicitHeight
+                if (hasMain && hasTranslation) h += Math.max(2, Math.round(6 * fit))
+                return h
+            }
+            function refit() {
+                if (fitting || width <= 0 || height <= 0)
+                    return
+                fitting = true
+                let f = 1
+                fit = f
+                while (fittedHeight() > height - 4 && f > 0.2) {
+                    f = Math.max(0.2, Math.round((f - 0.05) * 100) / 100)
+                    fit = f
+                }
+                fitting = false
+            }
+            onFitKeyChanged: refit()
+            Component.onCompleted: refit()
+
+            Text {
+                id: measureMain
+                visible: false
+                width: textArea.width
+                textFormat: Text.RichText
+                text: panel.session ? panel.session.wordHtml(panel.session.activeText, -1, Theme.text) : ""
+                font.family: mainText.font.family
+                font.pixelSize: mainSize
+                readonly property int mainSize: Math.max(1, Math.round(24 * Settings.subtitleScale * textArea.fit))
+                wrapMode: Text.Wrap
+            }
+            Text {
+                id: measureTranslation
+                visible: false
+                width: textArea.width
+                textFormat: Text.AutoText
+                text: panel.session ? panel.session.activeTranslation : ""
+                font: translationText.font
+                wrapMode: Text.Wrap
+            }
 
             ColumnLayout {
                 id: content
                 anchors.centerIn: parent
                 width: textArea.width
-                spacing: 6
+                spacing: Math.max(2, Math.round(6 * textArea.fit))
                 scale: implicitHeight > textArea.height ? textArea.height / implicitHeight : 1
 
                 WordText {
+                    id: mainText
                     Layout.fillWidth: true
                     visible: panel.subtitlesVisible && panel.session.activeText.length > 0
                     session: panel.session
                     source: panel.session.activeText
                     color: Theme.text
-                    font.pixelSize: Math.round(24 * Settings.subtitleScale)
+                    font.pixelSize: Math.max(1, Math.round(24 * Settings.subtitleScale * textArea.fit))
                     horizontalAlignment: Text.AlignHCenter
                     onWordClicked: (word, pos) => panel.wordClicked(word, pos, panel.session.activeIndex)
                     onTextHoverChanged: inside => hoverPause.setInside(inside)
@@ -67,12 +125,13 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                 }
                 Label {
+                    id: translationText
                     Layout.fillWidth: true
                     visible: panel.subtitlesVisible && panel.session.activeTranslation.length > 0
                     text: panel.session.activeTranslation
                     color: Theme.translation
                     font.bold: true
-                    font.pixelSize: Math.round(17 * Settings.subtitleScale)
+                    font.pixelSize: Math.max(1, Math.round(17 * Settings.subtitleScale * textArea.fit))
                     wrapMode: Text.Wrap
                     horizontalAlignment: Text.AlignHCenter
                 }

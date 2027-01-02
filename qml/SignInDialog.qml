@@ -59,9 +59,8 @@ Dialog {
                 focusPolicy: Qt.NoFocus
                 onClicked: dialog.reject()
             }
-            Button {
+            PrimaryButton {
                 text: GoogleAuth.busy ? qsTr("Waiting for the browser…") : qsTr("Sign in with Google")
-                highlighted: true
                 enabled: !GoogleAuth.busy
                 focusPolicy: Qt.NoFocus
                 onClicked: GoogleAuth.signIn()

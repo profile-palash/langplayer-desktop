@@ -11,6 +11,7 @@ Item {
     property Session session
     property MpvItem player
     property bool fullscreen: false
+    property bool audioOnly: false
     readonly property bool menuOpen: subMenu.opened || translationMenu.opened || audioMenu.opened || speedMenu.opened || qualityMenu.opened
     readonly property bool hovered: hover.hovered
     readonly property var speeds: [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
@@ -23,7 +24,9 @@ Item {
     signal osd(string message)
     signal interacted()
 
-    implicitHeight: 84
+    readonly property bool narrowControls: width > 0
+        && playbackButtons.implicitWidth + optionButtons.implicitWidth + 32 > width
+    implicitHeight: narrowControls ? 124 : 84
 
     HoverHandler {
         id: hover
@@ -54,140 +57,161 @@ Item {
             onSeeked: bar.interacted()
         }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 2
+            Item {
+                id: buttonArea
+                Layout.fillWidth: true
+                Layout.preferredHeight: bar.narrowControls ? 80 : 40
 
-            IconButton {
-                baseColor: Theme.overlayText
-                iconName: bar.player.paused ? "play" : "pause"
-                iconSize: 26
-                tip: qsTr("Play / pause (Space)")
-                onClicked: {
-                    const wasPlaying = !bar.player.paused
-                    bar.player.togglePause()
-                    if (wasPlaying)
-                        bar.osd(qsTr("Paused · press Space to resume"))
+                RowLayout {
+                    id: playbackButtons
+                    x: 0
+                    y: bar.narrowControls ? 0 : Math.round((parent.height - height) / 2)
+                    width: implicitWidth
+                    height: 40
+                    spacing: 2
+
+
+                IconButton {
+                    baseColor: Theme.overlayText
+                    iconName: bar.player.paused ? "play" : "pause"
+                    iconSize: 26
+                    tip: qsTr("Play / pause (Space)")
+                    onClicked: {
+                        const wasPlaying = !bar.player.paused
+                        bar.player.togglePause()
+                        if (wasPlaying)
+                            bar.osd(qsTr("Paused · press Space to resume"))
+                    }
+                }
+                IconButton {
+                    baseColor: Theme.overlayText
+                    iconName: "previous"
+                    tip: qsTr("Previous subtitle (A)")
+                    onClicked: bar.session.stepSubtitle(-1)
+                }
+                IconButton {
+                    baseColor: Theme.overlayText
+                    iconName: "replay"
+                    tip: qsTr("Play line again (S)")
+                    onClicked: bar.session.repeatSubtitle()
+                }
+                IconButton {
+                    baseColor: Theme.overlayText
+                    iconName: "next"
+                    tip: qsTr("Next subtitle (D)")
+                    onClicked: bar.session.stepSubtitle(1)
+                }
+                Label {
+                    Layout.leftMargin: 6
+                    text: bar.session.formatTime(bar.player.position) + " / " + bar.session.formatTime(bar.player.duration)
+                    color: "#dddddd"
+                    font.family: Theme.mono
+                    font.pixelSize: 13
+                }
+
+                }
+
+                RowLayout {
+                    id: optionButtons
+                    x: Math.max(0, parent.width - width)
+                    y: bar.narrowControls ? 40 : Math.round((parent.height - height) / 2)
+                    width: Math.min(parent.width, implicitWidth)
+                    height: 40
+                    spacing: 2
+
+                IconButton {
+                    id: subtitleButton
+                    objectName: "subtitleButton"
+                    baseColor: Theme.overlayMuted
+                    activeColor: Theme.overlayText
+                    iconName: "subtitles"
+                    active: bar.session.subtitleKey !== "off"
+                    tip: qsTr("Subtitles (J cycles, V hides)")
+                    onClicked: subMenu.openAbove(subtitleButton)
+                }
+                IconButton {
+                    id: translationButton
+                    objectName: "translationButton"
+                    baseColor: Theme.overlayMuted
+                    activeColor: Theme.overlayText
+                    iconName: "translate"
+                    // Manual translation tracks are core; automatic needs the add-on.
+                    active: bar.session.translationKey !== "auto"
+                            || (Plugins.translationAvailable && bar.session.translateEnabled)
+                    tip: qsTr("Translation")
+                    onClicked: translationMenu.openAbove(translationButton)
+                }
+                IconButton {
+                    baseColor: Theme.overlayText
+                    iconName: "audio"
+                    text: bar.session.audioOptions.length > 1 ? String(bar.session.audioOptions.length) : ""
+                    tip: qsTr("Audio track (#)")
+                    onClicked: audioMenu.popup(this, 0, -audioMenu.implicitHeight - 4)
+                }
+                IconButton {
+                    baseColor: Theme.overlayText
+                    visible: bar.session.qualityOptions.length > 0
+                    text: bar.session.qualityHeight > 0 ? bar.session.qualityHeight + "p" : qsTr("Auto")
+                    tip: qsTr("Video quality")
+                    onClicked: qualityMenu.popup(this, 0, -qualityMenu.implicitHeight - 4)
+                }
+                IconButton {
+                    baseColor: Theme.overlayText
+                    text: bar.player.speed + "×"
+                    tip: qsTr("Speed ([ and ], Backspace resets)")
+                    onClicked: speedMenu.popup(this, 0, -speedMenu.implicitHeight - 4)
+                }
+                IconButton {
+                    baseColor: Theme.overlayText
+                    iconName: bar.player.muted || bar.player.volume === 0 ? "mute" : "volume"
+                    tip: qsTr("Mute (M)")
+                    onClicked: bar.player.muted = !bar.player.muted
+                }
+                Slider {
+                    objectName: "volumeSlider"
+                    Layout.preferredWidth: bar.width < 780 ? 64 : 110
+                    Layout.minimumWidth: 36
+                    focusPolicy: Qt.NoFocus
+                    // Player controls sit on a dark gradient in both themes, so
+                    // the sound bar stays light like the icons beside it instead
+                    // of inheriting the light theme's dark accent (#126).
+                    Material.accent: Theme.overlayText
+                    Material.foreground: Theme.overlayMuted
+                    from: 0
+                    to: 130
+                    stepSize: 1
+                    value: bar.player.volume
+                    onMoved: {
+                        bar.player.volume = value
+                        bar.player.muted = false
+                        bar.interacted()
+                    }
+                    ToolTip.visible: pressed || hovered
+                    ToolTip.text: qsTr("Volume %1% (9 and 0)").arg(Math.round(value))
+                }
+                IconButton {
+                    objectName: "videoFitButton"
+                    visible: !bar.audioOnly
+                    baseColor: Theme.overlayText
+                    iconName: Settings.videoFit === "fill" ? "videoFill"
+                              : Settings.videoFit === "unscaled" ? "videoOriginal" : "videoFit"
+                    tip: qsTr("Video size")
+                    // One click cycles Fit -> Fill -> Original -> Fit; icon
+                    // only, no label and no menu (#126).
+                    onClicked: {
+                        Settings.videoFit = Settings.videoFit === "fit" ? "fill"
+                                            : Settings.videoFit === "fill" ? "unscaled" : "fit"
+                        bar.interacted()
+                    }
+                }
+                IconButton {
+                    baseColor: Theme.overlayText
+                    iconName: bar.fullscreen ? "fullscreenExit" : "fullscreen"
+                    tip: qsTr("Fullscreen (F)")
+                    onClicked: bar.toggleFullscreenRequested()
+                }
                 }
             }
-            IconButton {
-                baseColor: Theme.overlayText
-                iconName: "previous"
-                tip: qsTr("Previous subtitle (A)")
-                onClicked: bar.session.stepSubtitle(-1)
-            }
-            IconButton {
-                baseColor: Theme.overlayText
-                iconName: "replay"
-                tip: qsTr("Play line again (S)")
-                onClicked: bar.session.repeatSubtitle()
-            }
-            IconButton {
-                baseColor: Theme.overlayText
-                iconName: "next"
-                tip: qsTr("Next subtitle (D)")
-                onClicked: bar.session.stepSubtitle(1)
-            }
-            Label {
-                Layout.leftMargin: 6
-                text: bar.session.formatTime(bar.player.position) + " / " + bar.session.formatTime(bar.player.duration)
-                color: "#dddddd"
-                font.family: Theme.mono
-                font.pixelSize: 13
-            }
-
-            Item { Layout.fillWidth: true }
-
-            IconButton {
-                id: subtitleButton
-                objectName: "subtitleButton"
-                baseColor: Theme.overlayMuted
-                activeColor: Theme.overlayText
-                iconName: "subtitles"
-                active: bar.session.subtitleKey !== "off"
-                tip: qsTr("Subtitles (J cycles, V hides)")
-                onClicked: subMenu.openAbove(subtitleButton)
-            }
-            IconButton {
-                id: translationButton
-                objectName: "translationButton"
-                baseColor: Theme.overlayMuted
-                activeColor: Theme.overlayText
-                iconName: "translate"
-                // Manual translation tracks are core; automatic needs the add-on.
-                active: bar.session.translationKey !== "auto"
-                        || (Plugins.translationAvailable && bar.session.translateEnabled)
-                tip: qsTr("Translation")
-                onClicked: translationMenu.openAbove(translationButton)
-            }
-            IconButton {
-                baseColor: Theme.overlayText
-                iconName: "audio"
-                text: bar.session.audioOptions.length > 1 ? String(bar.session.audioOptions.length) : ""
-                tip: qsTr("Audio track (#)")
-                onClicked: audioMenu.popup(this, 0, -audioMenu.implicitHeight - 4)
-            }
-            IconButton {
-                baseColor: Theme.overlayText
-                visible: bar.session.qualityOptions.length > 0
-                text: bar.session.qualityHeight > 0 ? bar.session.qualityHeight + "p" : qsTr("Auto")
-                tip: qsTr("Video quality")
-                onClicked: qualityMenu.popup(this, 0, -qualityMenu.implicitHeight - 4)
-            }
-            IconButton {
-                baseColor: Theme.overlayText
-                text: bar.player.speed + "×"
-                tip: qsTr("Speed ([ and ], Backspace resets)")
-                onClicked: speedMenu.popup(this, 0, -speedMenu.implicitHeight - 4)
-            }
-            IconButton {
-                baseColor: Theme.overlayText
-                iconName: bar.player.muted || bar.player.volume === 0 ? "mute" : "volume"
-                tip: qsTr("Mute (M)")
-                onClicked: bar.player.muted = !bar.player.muted
-            }
-            Slider {
-                objectName: "volumeSlider"
-                Layout.preferredWidth: 110
-                focusPolicy: Qt.NoFocus
-                // Player controls sit on a dark gradient in both themes, so
-                // the sound bar stays light like the icons beside it instead
-                // of inheriting the light theme's dark accent (#126).
-                Material.accent: Theme.overlayText
-                Material.foreground: Theme.overlayMuted
-                from: 0
-                to: 130
-                stepSize: 1
-                value: bar.player.volume
-                onMoved: {
-                    bar.player.volume = value
-                    bar.player.muted = false
-                    bar.interacted()
-                }
-                ToolTip.visible: pressed || hovered
-                ToolTip.text: qsTr("Volume %1% (9 and 0)").arg(Math.round(value))
-            }
-            IconButton {
-                objectName: "videoFitButton"
-                baseColor: Theme.overlayText
-                iconName: Settings.videoFit === "fill" ? "videoFill"
-                          : Settings.videoFit === "unscaled" ? "videoOriginal" : "videoFit"
-                tip: qsTr("Video size")
-                // One click cycles Fit -> Fill -> Original -> Fit; icon
-                // only, no label and no menu (#126).
-                onClicked: {
-                    Settings.videoFit = Settings.videoFit === "fit" ? "fill"
-                                        : Settings.videoFit === "fill" ? "unscaled" : "fit"
-                    bar.interacted()
-                }
-            }
-            IconButton {
-                baseColor: Theme.overlayText
-                iconName: bar.fullscreen ? "fullscreenExit" : "fullscreen"
-                tip: qsTr("Fullscreen (F)")
-                onClicked: bar.toggleFullscreenRequested()
-            }
-        }
     }
 
     // Separate searchable menus for the study subtitle and for the

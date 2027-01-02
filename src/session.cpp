@@ -232,6 +232,8 @@ void Session::openStream(const QString &url, const QString &title, const QString
     setError(QString());
     m_location = url;
     m_locationIsUrl = true;
+    m_podcast = true;
+    m_podcastSource = sourceName.trimmed().left(80);
     m_mediaName = title.trimmed().left(300);
     m_savedTranslationChoice = AppSettings::instance()->translationChoice(m_location);
     m_translationRestoreDone = m_savedTranslationChoice.isEmpty();
@@ -453,6 +455,8 @@ void Session::close()
     m_loaded = false;
     m_mediaName.clear();
     m_location.clear();
+    m_podcast = false;
+    m_podcastSource.clear();
     if (had) {
         emit mediaChanged();
         emit tracksChanged();

@@ -59,7 +59,7 @@ Item {
                         // Fit (default): card sized to the picture. Fill and
                         // Original size: stage takes the whole area and mpv
                         // crops (fill) or centres unscaled (original).
-                        readonly property bool fullArea: view.cinema || Settings.videoFit !== "fit"
+                        readonly property bool fullArea: view.cinema || stage.audioOnly || Settings.videoFit !== "fit"
                         x: fullArea ? 0 : Math.round((videoArea.width - width) / 2)
                         y: fullArea ? 0 : Math.round((videoArea.height - height - videoArea.stripSpace) / 2)
                         width: fullArea ? videoArea.width : Math.round(videoArea.fitWidth)
@@ -114,6 +114,7 @@ Item {
         // Full-width footer: copyright anchored to the exact centre of the
         // window, independent of the status text on either side.
         Item {
+            id: footer
             Layout.fillWidth: true
             Layout.preferredHeight: 26
             visible: !view.cinema
@@ -122,13 +123,18 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(180, view.width * 0.32)
+                width: Math.max(0, Math.min(Math.max(180, view.width * 0.32),
+                                            (footer.width - footerCopyright.implicitWidth) / 2 - 24))
                 text: view.session.subtitleStatus
                 color: Theme.muted
                 font.pixelSize: 12
                 elide: Text.ElideRight
+                ToolTip.visible: statusHover.hovered && truncated
+                ToolTip.text: text
+                HoverHandler { id: statusHover }
             }
             Label {
+                id: footerCopyright
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("© %1 LangPlayer. Md Palash Hossain.").arg(new Date().getFullYear())

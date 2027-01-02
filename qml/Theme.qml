@@ -32,6 +32,47 @@ QtObject {
         return themeColors[name] !== undefined ? themeColors[name] : fallback
     }
 
+    function luminance(c) {
+        function channel(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
+    }
+
+    // Keep the theme's own label colour whenever it is readable.
+    function readableOn(background, preferred) {
+        const a = luminance(Qt.color(background))
+        const b = luminance(Qt.color(preferred))
+        if ((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5)
+            return preferred
+        // Choose pure black or white, whichever contrasts more.
+        return a > 0.179 ? Qt.color("#000000") : Qt.color("#ffffff")
+    }
+    readonly property color accentText: readableOn(accent, bg)
+    // Keep the muted colour unless it is hard to read on a disabled button.
+    readonly property color disabledText: {
+        function composite(fg, back) {
+            return Qt.rgba(fg.r * fg.a + back.r * (1 - fg.a),
+                           fg.g * fg.a + back.g * (1 - fg.a),
+                           fg.b * fg.a + back.b * (1 - fg.a), 1)
+        }
+        const surfaces = [composite(theme.glass, theme.bg), composite(theme.glass, theme.panel)]
+        const target = Qt.color(theme.dark ? "#ffffff" : "#000000")
+        for (let step = 0; step <= 10; ++step) {
+            const t = step / 10
+            const c = step === 0 ? theme.muted
+                : Qt.rgba(theme.muted.r + (target.r - theme.muted.r) * t,
+                         theme.muted.g + (target.g - theme.muted.g) * t,
+                         theme.muted.b + (target.b - theme.muted.b) * t, 1)
+            let ok = true
+            for (let i = 0; i < surfaces.length; ++i) {
+                const x = theme.luminance(Qt.color(c)), y = theme.luminance(surfaces[i])
+                if ((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) < 4.5)
+                    ok = false
+            }
+            if (ok) return c
+        }
+        return target
+    }
+
     function mix(a, b, amount, alpha) {
         return Qt.rgba(a.r + (b.r - a.r) * amount,
                        a.g + (b.g - a.g) * amount,

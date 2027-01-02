@@ -365,7 +365,10 @@ Item {
         implicitHeight: 36
         leftPadding: 12
         rightPadding: 12
-        opacity: enabled ? 1 : 0.4
+        opacity: 1
+        readonly property bool inverse: Qt.colorEqual(labelColor, Theme.bg)
+        readonly property color shownText: !enabled ? (inverse || fill.a < 1 ? Theme.disabledText : labelColor)
+                                            : (inverse ? Theme.readableOn(fill, labelColor) : labelColor)
         HoverHandler { cursorShape: pill.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         contentItem: Row {
             spacing: 8
@@ -373,12 +376,12 @@ Item {
                 visible: pill.iconName.length > 0
                 name: pill.iconName
                 size: pill.iconSize
-                color: pill.iconColor
+                color: pill.enabled ? (pill.inverse && Qt.colorEqual(pill.iconColor, pill.labelColor) ? pill.shownText : pill.iconColor) : pill.shownText
                 anchors.verticalCenter: parent.verticalCenter
             }
             Label {
                 text: pill.text
-                color: pill.labelColor
+                color: pill.shownText
                 font.pixelSize: pill.labelSize
                 font.bold: pill.bold
                 anchors.verticalCenter: parent.verticalCenter
@@ -393,7 +396,8 @@ Item {
         }
         background: Rectangle {
             radius: 10
-            color: pill.fill.a === 0 && pill.hovered ? Theme.hoverWash : pill.fill
+            color: !pill.enabled && pill.inverse ? Theme.glass
+                   : pill.fill.a === 0 && pill.hovered ? Theme.hoverWash : pill.fill
             border.width: pill.lineColor.a > 0 ? 1 : 0
             border.color: pill.lineColor
         }
@@ -1521,7 +1525,7 @@ Item {
                                     }
                                     contentItem: Label {
                                         text: (choice.showCorrect ? "✓  " : choice.showWrong ? "✕  " : "") + choice.modelData.text
-                                        color: choice.showCorrect ? Theme.bg : Theme.text
+                                        color: choice.showCorrect ? Theme.readableOn(Theme.text, Theme.bg) : Theme.text
                                         font.pixelSize: view.scaled(14)
                                         wrapMode: Text.Wrap
                                         verticalAlignment: Text.AlignVCenter
@@ -1586,7 +1590,7 @@ Item {
                                     id: cueRow
                                     required property int index
                                     Layout.fillWidth: true
-                                    implicitHeight: Math.max(view.shortWindow ? 28 : 36, cueLine.implicitHeight + (view.shortWindow ? 8 : 16))
+                                    implicitHeight: Math.max(view.shortWindow ? 28 : 36, cueLine.implicitHeight + 16)
                                     radius: 8
                                     color: index === 2 ? Theme.glassStrong : Theme.glass
                                     Label {
@@ -2057,7 +2061,7 @@ Item {
                                     required property var modelData
                                     required property int index
                                     Layout.fillWidth: true
-                                    implicitHeight: 56
+                                    implicitHeight: Math.max(56, genericChoiceLabel.implicitHeight + 16)
                                     focusPolicy: Qt.NoFocus
                                     hoverEnabled: true
                                     readonly property bool picked: index === game.genericPick
@@ -2069,6 +2073,7 @@ Item {
                                         border.color: Theme.text
                                     }
                                     contentItem: Label {
+                                        id: genericChoiceLabel
                                         text: genericChoice.modelData.text
                                         color: Theme.text
                                         font.pixelSize: view.scaled(15)

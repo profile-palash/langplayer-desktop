@@ -44,11 +44,15 @@ ColumnLayout {
             spacing: 8
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: 2
                 Label {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     text: voiceRow.modelData.name
                     color: Theme.text
                     font.bold: true
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 }
                 Label {
                     Layout.fillWidth: true

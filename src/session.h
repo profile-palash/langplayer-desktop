@@ -60,6 +60,8 @@ class Session : public QObject
     Q_PROPERTY(bool loaded READ loaded NOTIFY mediaChanged)
     Q_PROPERTY(QString mediaName READ mediaName NOTIFY mediaChanged)
     Q_PROPERTY(QString location READ location NOTIFY mediaChanged)
+    Q_PROPERTY(bool podcast READ podcast NOTIFY mediaChanged)
+    Q_PROPERTY(QString podcastSource READ podcastSource NOTIFY mediaChanged)
     Q_PROPERTY(bool streamEngine READ streamEngine NOTIFY mediaChanged)
     Q_PROPERTY(QString errorText READ errorText NOTIFY errorTextChanged)
     Q_PROPERTY(int activeIndex READ activeIndex NOTIFY activeCueChanged)
@@ -111,6 +113,8 @@ public:
     bool loaded() const { return m_loaded; }
     QString mediaName() const { return m_mediaName; }
     QString location() const { return m_location; }
+    bool podcast() const { return m_podcast; }
+    QString podcastSource() const { return m_podcastSource; }
     bool streamEngine() const { return bool(m_tap); }
     QString errorText() const { return m_errorText; }
     int activeIndex() const { return m_activeIndex; }
@@ -312,6 +316,8 @@ private:
     QString m_mediaName;
     QString m_location;
     bool m_locationIsUrl = false;
+    bool m_podcast = false;
+    QString m_podcastSource;
     QString m_streamUri;
     QString m_errorText;
     std::shared_ptr<MkvTap> m_tap;

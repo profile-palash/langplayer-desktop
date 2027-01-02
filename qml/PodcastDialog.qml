@@ -118,7 +118,7 @@ Dialog {
                                 maximumLineCount: 2
                                 elide: Text.ElideRight
                                 text: modelData.name
-                                color: AddonHosts.podcastFeedId === modelData.id ? Theme.bg : Theme.text
+                                color: AddonHosts.podcastFeedId === modelData.id ? Theme.accentText : Theme.text
                                 font.bold: true
                                 font.pixelSize: 15
                                 leftPadding: 14
@@ -132,7 +132,7 @@ Dialog {
                                 maximumLineCount: 2
                                 elide: Text.ElideRight
                                 text: modelData.description || modelData.pluginName || ""
-                                color: AddonHosts.podcastFeedId === modelData.id ? Theme.bg : Theme.muted
+                                color: AddonHosts.podcastFeedId === modelData.id ? Theme.accentText : Theme.muted
                                 font.pixelSize: 12
                                 leftPadding: 14
                                 rightPadding: 14

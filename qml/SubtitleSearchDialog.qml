@@ -19,6 +19,7 @@ Dialog {
     Overlay.modal: ModalDim {}
     focus: true
     title: dialog.client && dialog.client.providerName.length > 0 ? dialog.client.providerName : qsTr("Find subtitles")
+    background: Rectangle { color: Theme.bg; radius: 12; border.color: Theme.border }
     standardButtons: Dialog.Cancel
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
@@ -88,9 +89,17 @@ Dialog {
             }
 
             Button {
+                id: searchButton
                 text: qsTr("Search")
-                Material.background: Theme.accent
-                Material.foreground: Theme.bg
+                Material.background: enabled ? Theme.accent : Theme.panel
+                Material.foreground: enabled ? Theme.accentText : Theme.disabledText
+                contentItem: Label {
+                    text: searchButton.text
+                    font: searchButton.font
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    color: searchButton.enabled ? Theme.accentText : Theme.disabledText
+                }
                 enabled: dialog.client && queryField.text.trim().length > 0
                          && !dialog.client.searching && !dialog.client.downloading
                 onClicked: dialog.runSearch()

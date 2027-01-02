@@ -24,8 +24,8 @@ Button {
         font: pill.font
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
-        color: !pill.enabled ? Theme.muted
-               : pill.strong ? Theme.bg : Theme.text
+        color: !pill.enabled ? Theme.disabledText
+               : pill.strong ? Theme.accentText : Theme.text
     }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 }

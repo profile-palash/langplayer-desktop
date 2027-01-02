@@ -84,7 +84,7 @@ Rectangle {
         contentItem: Label {
             text: bigButton.text
             font: bigButton.font
-            color: bigButton.enabled ? (bigButton.flat ? Theme.text : Theme.bg) : Theme.muted
+            color: bigButton.enabled ? (bigButton.flat ? Theme.text : Theme.accentText) : Theme.muted
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
@@ -403,7 +403,7 @@ Rectangle {
                                     id: badgeLabel
                                     anchors.centerIn: parent
                                     text: qsTr("4 months free")
-                                    color: Theme.bg
+                                    color: Theme.accentText
                                     font.pixelSize: 14
                                     font.bold: true
                                 }

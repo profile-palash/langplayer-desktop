@@ -89,8 +89,8 @@ Item {
                         }
                         contentItem: RowLayout {
                             spacing: 6
-                            Icon { name: "play"; size: 18; color: Theme.bg }
-                            Label { text: qsTr("Play"); color: Theme.bg; font.bold: true; font.pixelSize: 15 }
+                            Icon { name: "play"; size: 18; color: Theme.readableOn(Theme.text, Theme.bg) }
+                            Label { text: qsTr("Play"); color: Theme.readableOn(Theme.text, Theme.bg); font.bold: true; font.pixelSize: 15 }
                         }
                     }
                 }

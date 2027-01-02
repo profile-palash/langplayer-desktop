@@ -31,6 +31,9 @@ qt_add_library(langplayer_core STATIC)
 set(langplayer_qml
   qml/Main.qml
   qml/AppButton.qml
+  qml/PrimaryButton.qml
+  qml/AudioStage.qml
+  qml/SlimScrollBar.qml
   qml/AppSwitch.qml
   qml/AppTextField.qml
   qml/Theme.qml

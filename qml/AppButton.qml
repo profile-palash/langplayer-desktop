@@ -18,18 +18,18 @@ Button {
     rightPadding: Theme.spaceL
     font.pixelSize: Theme.fontBody
     focusPolicy: Qt.NoFocus
-    opacity: enabled ? 1 : 0.45
+    opacity: enabled || strong ? 1 : 0.45
 
     background: Rectangle {
         radius: height / 2
-        color: control.strong ? Theme.accent
+        color: control.strong ? (control.enabled ? Theme.accent : Theme.glass)
                : control.hovered || control.checked ? Theme.glassStrong : Theme.glass
         opacity: control.down ? 0.8 : 1
     }
     contentItem: Label {
         text: control.text
         font: control.font
-        color: control.strong ? Theme.bg : Theme.text
+        color: control.strong ? (control.enabled ? Theme.accentText : Theme.disabledText) : Theme.text
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight

@@ -98,7 +98,7 @@ SettingsPageColumn {
                               : Pro.expired ? qsTr("ENDED")
                               : Pro.signedIn ? qsTr("FREE ACCOUNT")
                               : qsTr("PRO")
-                        color: (proPage.owned || Pro.deviceLimitReached) ? Theme.bg : Theme.text
+                        color: (proPage.owned || Pro.deviceLimitReached) ? Theme.accentText : Theme.text
                         font.pixelSize: 11
                         font.bold: true
                     }
@@ -340,7 +340,7 @@ SettingsPageColumn {
                                 id: thisLabel
                                 anchors.centerIn: parent
                                 text: qsTr("THIS COMPUTER")
-                                color: Theme.bg
+                                color: Theme.accentText
                                 font.pixelSize: 10
                                 font.bold: true
                             }
@@ -566,7 +566,7 @@ SettingsPageColumn {
                             id: bestLabel
                             anchors.centerIn: parent
                             text: qsTr("BEST VALUE")
-                            color: Theme.bg
+                            color: Theme.accentText
                             font.pixelSize: 10
                             font.bold: true
                         }
