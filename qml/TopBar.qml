@@ -182,7 +182,21 @@ ToolBar {
     // background; the switcher itself is unchanged.
     Rectangle {
         objectName: "cinemaCentrePill"
-        anchors.centerIn: parent
+        anchors.verticalCenter: parent.verticalCenter
+        // Centred, unless a narrow window would push the right-hand
+        // controls (Translate, layout, …) over the Practice tab: then it
+        // slides left into the free space beside the logo.
+        x: {
+            // Read the laid-out positions so this moves again after the
+            // right-hand controls get their final width.
+            const ideal = Math.round((bar.width - width) / 2)
+            const leftEdge = leftPill.x + leftPill.width + 8
+            const rightEdge = rightPill.x - 8
+            const maxX = rightEdge - width
+            if (maxX < leftEdge)
+                return ideal
+            return Math.max(leftEdge, Math.min(ideal, maxX))
+        }
         width: tabRow.implicitWidth + 8
         height: 36
         radius: 18
@@ -200,7 +214,7 @@ ToolBar {
                     readonly property bool selected: bar.learningOpen === modelData.practice
                     focusPolicy: Qt.NoFocus
                     implicitWidth: 118
-                    implicitHeight: 28
+                    implicitHeight: 32
                     onClicked: bar.practiceRequested(modelData.practice)
                     background: Rectangle {
                         radius: 14

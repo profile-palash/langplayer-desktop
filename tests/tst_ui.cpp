@@ -2694,9 +2694,9 @@ else:
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QTest::qWait(300);
 
-        // Onboarding #241: languages first (Bangla in popular grid),
-        // then Google, then Pro-or-Free for a new/Free account, then
-        // the A/S/D/Space guide.
+        // Onboarding: two separate language screens, then "Start
+        // watching" (open a file, paste a link, or skip). No Google
+        // sign-in and no Pro/Free choice before watching.
         QQuickItem *onboarding = item(QStringLiteral("onboardingView"));
         QVERIFY(onboarding);
         pro->setOnboardingForTesting(QString(), false, false, false, false);
@@ -2706,51 +2706,38 @@ else:
         QVERIFY(onboarding->setProperty("step", QStringLiteral("native")));
         QTest::qWait(150);
         shot(QStringLiteral("16b-onboarding-native-language.png"));
-        QVERIFY(onboarding->setProperty("step", QStringLiteral("signin")));
+        pro->finishLanguages();
+        QVERIFY(onboarding->setProperty("step", QStringLiteral("start")));
         QTest::qWait(150);
-        shot(QStringLiteral("16c-onboarding-google.png"));
+        QCOMPARE(onboarding->property("step").toString(), QStringLiteral("start"));
+        shot(QStringLiteral("16c-onboarding-start-watching.png"));
+        // Signed in, no plan choice: still just the video step, no Pro choice.
         pro->setOnboardingForTesting(QString(), false, true, false);
-        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("choose"));
-        shot(QStringLiteral("16d-onboarding-choose-pro-free.png"));
-        pro->chooseAccount(QStringLiteral("free"));
-        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("guide"));
-        shot(QStringLiteral("16e-onboarding-key-guide.png"));
+        QVERIFY(pro->onboardingRequired());
+        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("start"));
         pro->finishGuide();
         QVERIFY(!pro->onboardingRequired());
-        // Already Pro before any choice: direct main, no guide.
+        QTRY_VERIFY(!onboarding->isVisible());
+        // Already Pro before any choice: direct main.
         pro->setOnboardingForTesting(QString(), false, true, true);
         QVERIFY(!pro->onboardingRequired() && !pro->guideRequired());
         QTRY_VERIFY(!onboarding->isVisible());
 
-        // Onboarding, existing Pro with device room, clicked Free:
-        // Pro is already on, only the guide remains.
+        // Existing Pro with device room, guide not done: nothing blocks
+        // the main screen any more.
         pro->setOnboardingForTesting(QStringLiteral("free"), false, true, true);
-        QVERIFY(pro->isActive() && pro->guideRequired());
-        QTRY_VERIFY(onboarding->isVisible());
-        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("guide"));
-        shot(QStringLiteral("16-onboarding-existing-pro-guide.png"));
+        QVERIFY(pro->isActive());
         pro->finishGuide();
         QVERIFY(!pro->onboardingRequired());
 
-        // Onboarding, existing Pro with no device room, clicked Pro:
-        // guide, then the free core — not locked in onboarding.
+        // Existing Pro with no device room: free core, not locked in onboarding.
         pro->setOnboardingForTesting(QStringLiteral("pro"), false, true, false);
         pro->setSubscriptionForTesting(activeSub);
         pro->setDeviceLimitForTesting(oldDevices);
-        QVERIFY(pro->guideRequired());
-        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("guide"));
-        shot(QStringLiteral("17-onboarding-no-room-guide.png"));
         pro->finishGuide();
         QVERIFY(!pro->onboardingRequired());
         QTRY_VERIFY(!onboarding->isVisible());
         shot(QStringLiteral("18-free-core-device-limit.png"));
-
-        // Onboarding, no live Pro (new Pro choice / existing Free
-        // clicked Pro): the Pro step with pricing/code.
-        pro->setOnboardingForTesting(QStringLiteral("pro"), false, true, false);
-        QVERIFY(!pro->subscriptionActive() && !pro->guideRequired());
-        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("pro"));
-        shot(QStringLiteral("19-onboarding-pro-pricing.png"));
 
         // Add-ons Install after paying: subscription active but the
         // licence has not landed here. Install refreshes entitlement
@@ -2798,10 +2785,9 @@ else:
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QTest::qWait(300);
 
-        // Sign out while a video is playing (#222): the account gate
-        // pauses playback, the welcome/guide after signing in again
-        // has nothing playing behind it, and finishing the guide does
-        // not auto-resume — the user presses play.
+        // Sign out while a video is playing: sign-in is not required, so
+        // signing out after onboarding keeps the main screen and does
+        // not pause the video.
         QObject *player = m_window->property("player").value<QObject *>();
         QVERIFY(player);
         pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
@@ -2809,20 +2795,11 @@ else:
         QVERIFY(player->setProperty("paused", false));
         QTRY_VERIFY(!player->property("paused").toBool());
         pro->setOnboardingForTesting(QStringLiteral("free"), true, false, false); // signed out
-        QVERIFY(pro->onboardingRequired());
-        QTRY_VERIFY(onboarding->isVisible());
-        QTRY_VERIFY(player->property("paused").toBool());
-        shot(QStringLiteral("23-signout-while-playing-paused.png"));
-        pro->setOnboardingForTesting(QStringLiteral("free"), false, true, false); // signed in, guide
-        QTRY_COMPARE(onboarding->property("step").toString(), QStringLiteral("guide"));
-        QTest::qWait(400); // hover timers must not resume behind it
-        QVERIFY(player->property("paused").toBool());
-        shot(QStringLiteral("24-welcome-video-still-paused.png"));
-        pro->finishGuide();
         QVERIFY(!pro->onboardingRequired());
         QTRY_VERIFY(!onboarding->isVisible());
         QTest::qWait(300);
-        QVERIFY(player->property("paused").toBool()); // no auto-resume
+        QVERIFY(!player->property("paused").toBool());
+        shot(QStringLiteral("23-signout-while-playing-keeps-video.png"));
 
         pro->setActiveForTesting(true);
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));

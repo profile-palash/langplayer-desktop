@@ -214,9 +214,10 @@ private slots:
         QVERIFY(pro->guideRequired());
         pro->finishGuide();
         QVERIFY(!pro->onboardingRequired());
-        // Sign-out after guide: account gate returns, guide does not.
+        // Sign-out after onboarding: sign-in is optional, so the main
+        // screen stays and onboarding does not come back.
         pro->setOnboardingForTesting(QStringLiteral("free"), true, false, false);
-        QVERIFY(pro->onboardingRequired());
+        QVERIFY(!pro->onboardingRequired());
         QVERIFY(!pro->guideRequired());
     }
 
@@ -851,7 +852,7 @@ private slots:
         QVERIFY(pro->email().isEmpty());
         QVERIFY(!pro->subscriptionKnown());
         QVERIFY(pro->status().contains(QStringLiteral("deleted")));
-        QVERIFY(pro->onboardingRequired());
+        QVERIFY(!pro->onboardingRequired()); // sign-in is optional: no account gate after delete
         const int afterDelete = fake.requests.size();
         pro->cancelSubscription();
         pro->manageBilling();

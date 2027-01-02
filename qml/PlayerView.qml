@@ -36,7 +36,8 @@ Item {
             Layout.margins: view.cinema ? 0 : 12
             Layout.topMargin: view.cinema ? 0 : 12
             Layout.bottomMargin: view.cinema ? 0 : 4
-            spacing: 0
+            // Study: a clear gap between the video side and the transcript.
+            spacing: view.layoutName === "study" ? 12 : 0
 
             ColumnLayout {
                 Layout.fillWidth: true

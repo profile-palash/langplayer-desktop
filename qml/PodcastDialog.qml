@@ -28,7 +28,8 @@ Dialog {
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(1080, parent ? parent.width - 40 : 1080)
-    height: Math.min(700, parent ? parent.height - 40 : 700)
+    height: Math.min(700, parent ? parent.height - 24 : 700)
+    clip: true
     modal: true
     title: qsTr("Podcasts")
     Overlay.modal: ModalDim {}
@@ -88,7 +89,8 @@ Dialog {
                 Flickable {
                     Layout.fillWidth: true
                     Layout.fillHeight: dialog.wide
-                    Layout.preferredHeight: dialog.wide ? -1 : 150
+                    Layout.preferredHeight: dialog.wide ? -1 : 120
+                    Layout.minimumHeight: 60
                     clip: true
                     contentHeight: channelCol.implicitHeight
                     Column {
@@ -260,10 +262,15 @@ Dialog {
                 }
             }
         }
+    }
+
+    // Footer: Close stays visible even in the smallest window.
+    footer: DialogButtonBox {
+        background: Item {}
         Button {
-            Layout.alignment: Qt.AlignRight
             text: qsTr("Close")
             focusPolicy: Qt.NoFocus
+            DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             onClicked: dialog.close()
         }
     }

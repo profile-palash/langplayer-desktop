@@ -7,6 +7,7 @@ import LangPlayer
 // for it (three or four lines, or a long translation) is scaled down to fit.
 Item {
     id: panel
+    objectName: "subtitlePanel"
 
     property Session session
     property bool subtitlesVisible: true
@@ -24,8 +25,9 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 4
-        anchors.rightMargin: 4
+        // Line up with the 12 px side margin of the footer below.
+        anchors.leftMargin: 0
+        anchors.rightMargin: 0
         spacing: 8
 
         IconButton { iconName: "previous"; tip: qsTr("Previous subtitle (A)"); onClicked: panel.session.stepSubtitle(-1) }
