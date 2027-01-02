@@ -458,6 +458,116 @@ private slots:
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 
+    void catalogFlagsSignatureAndFreeAddonGate()
+    {
+        // #255: flags grant only when server-signed. Throwaway key.
+        const QByteArray key = QByteArray::fromHex(
+            "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8");
+        const QString sha =
+            QStringLiteral("f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d");
+        const QString sig = QStringLiteral(
+            "_t2C4RwL2GmL6UDdYG6BmmUuYCyP9JOUQ5-EOmFP-dqDoCr-isJHaI4ByjTTUH2aYyjz8gC4S0vw5ymLiB53Dw");
+        QVERIFY(ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.0"),
+                                                        sha, true, true, true, sig, {key}));
+        // Flipping any flag, id or version breaks it: desktop cannot
+        // self-grant free from registry/manifest words.
+        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.0"),
+                                                         sha, false, true, true, sig, {key}));
+        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.pro"), QStringLiteral("1.0.0"),
+                                                         sha, true, true, true, sig, {key}));
+        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.1"),
+                                                         sha, true, true, true, sig, {key}));
+        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.0"),
+                                                         sha, true, true, true, QString(), {key}));
+        QVERIFY(Plugins::catalogFlagsAllow(false, true));
+        QVERIFY(!Plugins::catalogFlagsAllow(false, false));
+        QVERIFY(Plugins::catalogFlagsAllow(true, false));
+    }
+
+    void freeFlaggedAddonRunsWithoutProProAddonStaysLocked()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        const auto writeAddon = [&dir](const QString &id, bool freeFlags) {
+            const QString pluginDir = dir.filePath(id);
+            QVERIFY(QDir().mkpath(pluginDir));
+            QFile manifest(pluginDir + QStringLiteral("/plugin.json"));
+            QVERIFY(manifest.open(QIODevice::WriteOnly));
+            manifest.write(QStringLiteral("{\"id\":\"%1\",\"name\":\"%1\",\"version\":\"1.0.0\","
+                                          "\"apiVersion\":1,\"type\":\"dictionary\",\"languages\":[\"*\"],"
+                                          "\"entry\":{\"type\":\"python\",\"file\":\"main.py\"}}")
+                               .arg(id)
+                               .toUtf8());
+            manifest.close();
+            QFile entry(pluginDir + QStringLiteral("/main.py"));
+            QVERIFY(entry.open(QIODevice::WriteOnly));
+            entry.write("import json,sys\nsys.stdin.read()\nprint(json.dumps({'ok':True}))\n");
+            entry.close();
+            if (freeFlags) {
+                QFile marker(pluginDir + QStringLiteral("/.langplayer-signed.json"));
+                QVERIFY(marker.open(QIODevice::WriteOnly));
+                marker.write("{\"id\":\"" + id.toUtf8() +
+                             "\",\"version\":\"1.0.0\",\"flags\":{\"free\":true,\"hidden\":true,"
+                             "\"autoInstall\":true}}");
+                marker.close();
+            }
+        };
+        writeAddon(QStringLiteral("test.free"), true);
+        writeAddon(QStringLiteral("test.pro"), false);
+        ProService::instance()->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        QVERIFY(ProService::instance()->signedIn());
+        QVERIFY(!ProService::instance()->isActive());
+        Plugins plugins(nullptr);
+        QVERIFY(plugins.dictionaryAvailable());
+        const auto providers = plugins.providersFor(QStringLiteral("dictionary"));
+        QCOMPARE(providers.size(), 1);
+        QCOMPARE(providers.first().id, QStringLiteral("test.free"));
+        // Hidden/free flags surface for QML (Words on/off, no list row).
+        bool sawHidden = false;
+        for (const QVariant &v : plugins.plugins()) {
+            const QVariantMap row = v.toMap();
+            if (row.value(QStringLiteral("id")).toString() == QStringLiteral("test.free"))
+                sawHidden = row.value(QStringLiteral("hidden")).toBool() &&
+                            row.value(QStringLiteral("free")).toBool() &&
+                            row.value(QStringLiteral("allowed")).toBool();
+            if (row.value(QStringLiteral("id")).toString() == QStringLiteral("test.pro"))
+                QVERIFY(!row.value(QStringLiteral("allowed")).toBool());
+        }
+        QVERIFY(sawHidden);
+        // Free user cannot switch a Pro add-on on.
+        plugins.setEnabled(QStringLiteral("test.pro"), false);
+        plugins.setEnabled(QStringLiteral("test.pro"), true);
+        QVERIFY(plugins.status().contains(QStringLiteral("Pro")));
+        // Offline dictionary packs stay Pro in Free.
+        QVERIFY(!DictionaryPacks::instance()->lookup(QStringLiteral("hola"), QStringLiteral("es")).found());
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+    void freeUserCannotInstallProAddon()
+    {
+        // Server decides (#255): signed-in Free asks, server 403
+        // pro_required, nothing downloads. Registry free words alone
+        // never install a Pro add-on.
+        FakeAccountServer fake;
+        QVERIFY(fake.listen());
+        ProService *pro = ProService::instance();
+        pro->setOnboardingForTesting(QStringLiteral("free"), true, true, false);
+        pro->setServerUrlForTesting(fake.url());
+        fake.queue(403, {{QStringLiteral("error"), QStringLiteral("pro_required")},
+                         {QStringLiteral("message"), QStringLiteral("Plugins need Pro.")}});
+        bool done = false;
+        QString error;
+        pro->requestPluginDownload(QStringLiteral("test.pro"), QStringLiteral("plugin"),
+                                   [&](const ProService::Download &, const QString &e) {
+                                       error = e;
+                                       done = true;
+                                   });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 10000);
+        QVERIFY(error.contains(QStringLiteral("Pro")));
+        QVERIFY(fake.requests.last().startsWith(QStringLiteral("POST /api/plugins/download")));
+    }
+
     void registryListsOfficialOnly()
     {
         QTemporaryDir dir;
@@ -467,7 +577,8 @@ private slots:
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(
             "{\"plugins\": [{\"id\": \"official.one\", \"name\": \"Official One\", \"official\": true, \"kind\": "
-            "\"plugin\", \"type\": \"translate\", \"latestUrl\": \"https://example.com/latest.json\"}, {\"id\": "
+            "\"plugin\", \"type\": \"translate\", \"free\": true, \"hidden\": true, \"autoInstall\": true, "
+            "\"latestUrl\": \"https://example.com/latest.json\"}, {\"id\": "
             "\"org.langplayer.source.example\", \"name\": \"Example Source (for add-on makers)\", \"official\": false, "
             "\"kind\": \"plugin\", \"type\": \"source\", \"latestUrl\": \"https://example.com/latest.json\"}, {\"id\": "
             "\"community.one\", \"name\": \"Community One\", \"kind\": \"plugin\", \"latestUrl\": "
@@ -480,6 +591,9 @@ private slots:
         const QVariantList registry = plugins.registry();
         QCOMPARE(registry.size(), 1);
         QCOMPARE(registry.first().toMap().value(QStringLiteral("id")).toString(), QStringLiteral("official.one"));
+        QVERIFY(registry.first().toMap().value(QStringLiteral("free")).toBool());
+        QVERIFY(registry.first().toMap().value(QStringLiteral("hidden")).toBool());
+        QVERIFY(registry.first().toMap().value(QStringLiteral("autoInstall")).toBool());
         // No public download link is kept for installs any more.
         QVERIFY(registry.first().toMap().value(QStringLiteral("latestUrl")).toString().isEmpty());
         qunsetenv("LANGPLAYER_REGISTRY_URL");

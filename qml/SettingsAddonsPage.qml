@@ -97,7 +97,8 @@ SettingsPageColumn {
             || null
     }
     readonly property var otherPlugins: Plugins.plugins.filter(pl =>
-        !Plugins.registry.some(e => e.id === pl.id)
+        !pl.hidden
+        && !Plugins.registry.some(e => e.id === pl.id)
         && (typeFilter.length === 0 || groupOf(pl) === typeFilter)
         && matches({name: pl.name, help: "", author: pl.author, type: pl.type, languages: pl.languages}))
     // Group order, shared by the headings below and the filter
@@ -113,6 +114,7 @@ SettingsPageColumn {
         const out = []
         const present = []
         for (const e of Plugins.registry) {
+            if (e.hidden) continue
             const g = groupOf(e)
             if (!present.includes(g)) present.push(g)
         }
@@ -121,7 +123,7 @@ SettingsPageColumn {
         for (const g of order) {
             if (typeFilter.length > 0 && g !== typeFilter)
                 continue
-            const items = Plugins.registry.filter(e => groupOf(e) === g && matches(e))
+            const items = Plugins.registry.filter(e => !e.hidden && groupOf(e) === g && matches(e))
             if (items.length > 0) out.push({ title: g, items: items })
         }
         return out
@@ -129,10 +131,12 @@ SettingsPageColumn {
     readonly property var typeFilters: {
         const present = []
         for (const e of Plugins.registry) {
+            if (e.hidden) continue
             const g = groupOf(e)
             if (!present.includes(g)) present.push(g)
         }
         for (const pl of Plugins.plugins) {
+            if (pl.hidden) continue
             const g = groupOf(pl)
             if (!present.includes(g)) present.push(g)
         }

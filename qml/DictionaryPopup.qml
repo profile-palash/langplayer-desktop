@@ -273,7 +273,7 @@ Popup {
                     visible: popup.lookup && !popup.lookup.lookingUp && popup.lookup.entries.length === 0
                     text: Settings.offlineDictionary ? qsTr("No meaning found in the downloaded dictionaries.")
                           : Plugins.dictionaryAvailable ? qsTr("No dictionary entry found.")
-                          : qsTr("No dictionary entry found. Install an online dictionary add-on in Settings → Add-ons for online meanings.")
+                          : qsTr("No dictionary entry found.")
                     color: Theme.muted
                     wrapMode: Text.Wrap
                 }

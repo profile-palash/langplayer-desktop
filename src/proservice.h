@@ -165,6 +165,13 @@ public:
         QString url;
         QString sha256;
         QString version;
+        // Catalog flags (#255) from the server manifest answer.
+        bool freeAddon = false;
+        bool hidden = false;
+        bool autoInstall = false;
+        // True only when flags_signature verified against a pinned
+        // plugin key (#255). Unverified flags are forced false.
+        bool flagsVerified = false;
     };
 
     explicit ProService(QObject *parent);
@@ -289,6 +296,16 @@ public:
                                        const QString &kid = QString());
     static bool verifyPackageSignature(const QString &id, const QString &version, const QString &sha256,
                                        const QString &signatureBase64Url, const QByteArray &publicKey);
+    // Catalog flags signature (#255): Ed25519 over
+    // "flags\nid\nversion\nsha256\nfree=0|1\nhidden=0|1\nautoInstall=0|1"
+    // with the plugin key. Desktop trusts free/hidden/autoInstall
+    // only when this verifies; registry/manifest words alone never
+    // grant anything.
+    static bool verifyCatalogFlagsSignature(const QString &id, const QString &version, const QString &sha256,
+                                            bool freeAddon, bool hidden, bool autoInstall,
+                                            const QString &signatureBase64Url,
+                                            const QList<QByteArray> &publicKeys,
+                                            const QString &kid = QString());
     // Production policy is a parameter so tests can assert both modes
     // in either build; the app always passes productionBuild().
     static bool isAllowedServerUrl(const QString &url, bool production = productionBuild());

@@ -325,6 +325,30 @@ bool ProService::verifyPackageSignature(const QString &id, const QString &versio
     return false;
 }
 
+bool ProService::verifyCatalogFlagsSignature(const QString &id, const QString &version, const QString &sha256,
+                                             bool freeAddon, bool hidden, bool autoInstall,
+                                             const QString &signatureBase64Url,
+                                             const QList<QByteArray> &publicKeys, const QString &kid)
+{
+    static const QRegularExpression shaRe(QStringLiteral("^[0-9a-fA-F]{64}$"));
+    if (id.isEmpty() || version.isEmpty() || !shaRe.match(sha256.trimmed()).hasMatch())
+        return false;
+    const QByteArray signature = fromBase64Url(signatureBase64Url.trimmed());
+    if (signature.size() != 64)
+        return false;
+    const QByteArray message = (QStringLiteral("flags\n") + id + u'\n' + version + u'\n' +
+                                sha256.trimmed().toLower() + QStringLiteral("\nfree=") +
+                                (freeAddon ? QStringLiteral("1") : QStringLiteral("0")) +
+                                QStringLiteral("\nhidden=") + (hidden ? QStringLiteral("1") : QStringLiteral("0")) +
+                                QStringLiteral("\nautoInstall=") +
+                                (autoInstall ? QStringLiteral("1") : QStringLiteral("0")))
+                                   .toUtf8();
+    for (const QByteArray &key : candidateKeys(publicKeys, kid.trimmed()))
+        if (UpdateSignature::verifyEd25519(key, message, signature))
+            return true;
+    return false;
+}
+
 QString ProService::lockedMessage()
 {
     return tr("This add-on needs a Pro account.");
@@ -1463,10 +1487,9 @@ void ProService::exchangeGoogleCode(const QString &code)
 void ProService::requestPluginDownload(const QString &id, const QString &kind,
                                        std::function<void(const Download &, const QString &)> done)
 {
-    if (!isActive()) {
-        done({}, lockedMessage());
-        return;
-    }
+    // Free-flagged catalog entries (#255) are decided by the server:
+    // a signed-in Free user may ask, and the server answers only for
+    // free entries (403 pro_required otherwise). Signed out: no ask.
     if (!signedIn()) {
         done({}, tr("Sign in with Google on the Pro page, then try again."));
         return;
@@ -1503,6 +1526,9 @@ void ProService::requestPluginDownload(const QString &id, const QString &kind,
                 download.url = json.value(QStringLiteral("download_url")).toString();
                 download.sha256 = json.value(QStringLiteral("sha256")).toString().trimmed().toLower();
                 download.version = json.value(QStringLiteral("version")).toString().trimmed().left(40);
+                download.freeAddon = json.value(QStringLiteral("free")).toBool(false);
+                download.hidden = json.value(QStringLiteral("hidden")).toBool(false);
+                download.autoInstall = json.value(QStringLiteral("autoInstall")).toBool(false);
                 const QString signature = json.value(QStringLiteral("signature")).toString();
                 const QString kid = json.value(QStringLiteral("kid")).toString().trimmed().left(64);
                 const QUrl parsed(download.url);
@@ -1523,6 +1549,17 @@ void ProService::requestPluginDownload(const QString &id, const QString &kind,
                 if (!verifyPackageSignature(id, download.version, download.sha256, signature, keys, kid)) {
                     done({}, tr("That add-on download could not be verified, so nothing was installed."));
                     return;
+                }
+                // Flags grant only when server-signed (#255). An old
+                // server without flags_signature: all flags false,
+                // Pro behaviour exactly as before.
+                download.flagsVerified = verifyCatalogFlagsSignature(
+                    id, download.version, download.sha256, download.freeAddon, download.hidden,
+                    download.autoInstall, json.value(QStringLiteral("flags_signature")).toString(), keys, kid);
+                if (!download.flagsVerified) {
+                    download.freeAddon = false;
+                    download.hidden = false;
+                    download.autoInstall = false;
                 }
                 done(download, {});
             });
