@@ -692,7 +692,14 @@ private slots:
         QVERIFY(pro->canManageBilling());
         QVERIFY(!pro->cancelAtPeriodEnd());
         QVERIFY(pro->subscriptionBlocksDelete());
-        QVERIFY(pro->subscriptionPeriodEndText().contains(QStringLiteral("January 2027")));
+        // The app shows the period end in the local time zone. The saved
+        // answer ends at 2027-01-31T22:35:39Z, which is still 31 January
+        // in UTC and already 1 February in Dhaka (UTC+6).
+        const QString expectedPeriodEnd =
+            QDateTime::fromString(QStringLiteral("2027-01-31T22:35:39Z"), Qt::ISODate)
+                .toLocalTime()
+                .toString(QStringLiteral("d MMMM yyyy"));
+        QCOMPARE(pro->subscriptionPeriodEndText(), expectedPeriodEnd);
 
         // Cancel: bare summary back, Pro stays on, delete unblocked.
         QJsonObject cancelAnswer = cancelledSub;
