@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QFont>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -1294,10 +1295,15 @@ private slots:
             return ids;
         };
         QVERIFY(!translateRow->property("visible").toBool());
-        QVERIFY(!pageIds().contains(QStringLiteral("translation")));
-        QVERIFY(!pageIds().contains(QStringLiteral("context")));
-        QVERIFY(!pageIds().contains(QStringLiteral("asr")));
-        QVERIFY(!pageIds().contains(QStringLiteral("backup")));
+        QVERIFY(pageIds().contains(QStringLiteral("languages")));
+        QVERIFY(pageIds().contains(QStringLiteral("words")));
+        QVERIFY(pageIds().contains(QStringLiteral("subtitles")));
+        // Backup is always one of the eight sections; with no backup
+        // add-on it shows the "Add" or "See Pro" line instead.
+        QVERIFY(pageIds().contains(QStringLiteral("backup")));
+        for (const char *id : {"languages", "watching", "subtitles", "words", "practice", "look", "help"})
+            QVERIFY2(pageIds().contains(QLatin1String(id)), id);
+        QVERIFY(!pageIds().contains(QStringLiteral("installed")));
         QVERIFY(!subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
         // No subtitle-search add-on: no Find subtitles entry, but manual
         // Load subtitle file (core) always stays (#141).
@@ -1361,9 +1367,10 @@ private slots:
         plugins->setEnabled(QStringLiteral("test.backup"), true);
         plugins->setEnabled(QStringLiteral("test.subsearch"), true);
         QTRY_VERIFY(translateRow->property("visible").toBool());
-        QVERIFY(pageIds().contains(QStringLiteral("translation")));
-        QVERIFY(pageIds().contains(QStringLiteral("context")));
-        QVERIFY(pageIds().contains(QStringLiteral("asr")));
+        // Old pages are now parts of the job sections, which always show.
+        QVERIFY(pageIds().contains(QStringLiteral("languages")));
+        QVERIFY(pageIds().contains(QStringLiteral("words")));
+        QVERIFY(pageIds().contains(QStringLiteral("subtitles")));
         QVERIFY(pageIds().contains(QStringLiteral("backup")));
         QVERIFY(subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Generate")));
         QVERIFY(subtitleMenu->property("footerLabels")
@@ -1388,10 +1395,15 @@ private slots:
         plugins->setEnabled(QStringLiteral("test.backup"), false);
         plugins->setEnabled(QStringLiteral("test.subsearch"), false);
         QTRY_VERIFY(!translateRow->isVisible());
-        QVERIFY(!pageIds().contains(QStringLiteral("translation")));
-        QVERIFY(!pageIds().contains(QStringLiteral("context")));
-        QVERIFY(!pageIds().contains(QStringLiteral("asr")));
-        QVERIFY(!pageIds().contains(QStringLiteral("backup")));
+        QVERIFY(pageIds().contains(QStringLiteral("languages")));
+        QVERIFY(pageIds().contains(QStringLiteral("words")));
+        QVERIFY(pageIds().contains(QStringLiteral("subtitles")));
+        // Backup is always one of the eight sections; with no backup
+        // add-on it shows the "Add" or "See Pro" line instead.
+        QVERIFY(pageIds().contains(QStringLiteral("backup")));
+        for (const char *id : {"languages", "watching", "subtitles", "words", "practice", "look", "help"})
+            QVERIFY2(pageIds().contains(QLatin1String(id)), id);
+        QVERIFY(!pageIds().contains(QStringLiteral("installed")));
         QVERIFY(!contextSection->property("visible").toBool());
         QVERIFY(!subtitleMenu->property("footerLabels")
                      .toStringList()
@@ -1719,11 +1731,12 @@ private slots:
         QTRY_COMPARE(chooser->property("displayText").toString(), QStringLiteral("Piper Voices"));
         QObject *settingsDialog = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
         QVERIFY(settingsDialog);
-        // The voice add-on appears under Installed plugins for its rows.
+        // The voice add-on rows live in the Words section now.
         QStringList pageIds;
         for (const QVariant &page : settingsDialog->property("pages").toList())
             pageIds << page.toMap().value(QStringLiteral("id")).toString();
-        QVERIFY(pageIds.contains(QStringLiteral("installed")));
+        QVERIFY(pageIds.contains(QStringLiteral("words")));
+        QVERIFY(!pageIds.contains(QStringLiteral("installed")));
         QVERIFY(QMetaObject::invokeMethod(settingsDialog, "close"));
         QTest::qWait(300);
 
@@ -2074,6 +2087,72 @@ else:
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
+    // Stage 2: old page ids open the new sections, search finds old and
+    // new words, and saved settings survive opening every section.
+    void plainSettingsStage2()
+    {
+        QObject *dialog = nullptr;
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("languages"))));
+        dialog = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
+        QVERIFY(dialog);
+        const QList<QPair<QString, QString>> aliases = {
+            {QStringLiteral("translation"), QStringLiteral("languages")},
+            {QStringLiteral("playback"), QStringLiteral("watching")},
+            {QStringLiteral("asr"), QStringLiteral("subtitles")},
+            {QStringLiteral("dictionary"), QStringLiteral("words")},
+            {QStringLiteral("context"), QStringLiteral("words")},
+            {QStringLiteral("installed"), QStringLiteral("words")},
+            {QStringLiteral("appearance"), QStringLiteral("look")},
+            {QStringLiteral("about"), QStringLiteral("help")}};
+        for (const auto &[old, section] : aliases) {
+            QVERIFY(QMetaObject::invokeMethod(dialog, "openPage", Q_ARG(QVariant, old)));
+            QTRY_COMPARE(dialog->property("currentSection").toString(), section);
+            QCOMPARE(dialog->property("currentTab").toInt(), 0);
+        }
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openPage", Q_ARG(QVariant, QStringLiteral("plugins"))));
+        QCOMPARE(dialog->property("currentTab").toInt(), 1);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openPage", Q_ARG(QVariant, QStringLiteral("pro"))));
+        QCOMPARE(dialog->property("currentTab").toInt(), 2);
+
+        const auto sectionsFor = [&](const QString &query) {
+            dialog->setProperty("searchText", query);
+            QStringList out;
+            for (const QVariant &r : dialog->property("searchResults").toList())
+                out << r.toMap().value(QStringLiteral("section")).toString();
+            return out;
+        };
+        for (const char *old : {"plugin", "piper", "hardware", "cache", "mkv", "restore"})
+            QVERIFY2(!sectionsFor(QLatin1String(old)).isEmpty(), old);
+        QVERIFY(sectionsFor(QStringLiteral("hardware")).contains(QStringLiteral("watching")));
+        QVERIFY(sectionsFor(QStringLiteral("piper")).contains(QStringLiteral("words")));
+        QVERIFY(sectionsFor(QStringLiteral("restore")).contains(QStringLiteral("backup")));
+        QVERIFY(sectionsFor(QStringLiteral("billing")).contains(QStringLiteral("account")));
+        QVERIFY(sectionsFor(QStringLiteral("code")).contains(QStringLiteral("account")));
+        QVERIFY(sectionsFor(QStringLiteral("picture size")).contains(QStringLiteral("watching")));
+        QVERIFY(sectionsFor(QStringLiteral("text size")).contains(QStringLiteral("subtitles")));
+        dialog->setProperty("searchText", QString());
+
+        AppSettings *settings = AppSettings::instance();
+        settings->setStudyLang(QStringLiteral("ja"));
+        settings->setSubtitleScale(1.3);
+        settings->setVideoFit(QStringLiteral("fill"));
+        settings->setThemeMode(QStringLiteral("light"));
+        for (const char *id : {"languages", "watching", "subtitles", "words", "practice", "backup", "look", "help"})
+            QVERIFY(QMetaObject::invokeMethod(dialog, "openPage", Q_ARG(QVariant, QString::fromLatin1(id))));
+        QCOMPARE(settings->studyLang(), QStringLiteral("ja"));
+        QCOMPARE(settings->subtitleScale(), 1.3);
+        QCOMPARE(settings->videoFit(), QStringLiteral("fill"));
+        QCOMPARE(settings->themeMode(), QStringLiteral("light"));
+        settings->setStudyLang(QStringLiteral("en"));
+        settings->setSubtitleScale(1.0);
+        settings->setVideoFit(QStringLiteral("fit"));
+        settings->setThemeMode(QStringLiteral("dark"));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTest::qWait(300);
+        QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
+    }
+
+
     // Add-ons browsing groups merge related types under one plain
     // filter chip and heading; internal types stay separate. Subtitle:
     // speech (Make subtitles from speech), subtitle-search
@@ -2139,15 +2218,16 @@ else:
                 return QStringLiteral("<groupOf call failed>");
             return group.toString();
         };
+        // Stage 2 groups: same names as Settings jobs.
         QCOMPARE(groupOf({{QStringLiteral("kind"), QStringLiteral("speech")},
                           {QStringLiteral("name"), QStringLiteral("Make subtitles from speech")}}),
-                 QStringLiteral("Subtitle"));
-        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("speech")}}), QStringLiteral("Subtitle"));
+                 QStringLiteral("Subtitles"));
+        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("speech")}}), QStringLiteral("Subtitles"));
         QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("subtitle-search")},
                           {QStringLiteral("name"), QStringLiteral("OpenSubtitles")}}),
-                 QStringLiteral("Subtitle"));
-        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("subtitle-provider")}}), QStringLiteral("Subtitle"));
-        QCOMPARE(groupOf({{QStringLiteral("kind"), QStringLiteral("subtitle-source")}}), QStringLiteral("Subtitle"));
+                 QStringLiteral("Subtitles"));
+        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("subtitle-provider")}}), QStringLiteral("Subtitles"));
+        QCOMPARE(groupOf({{QStringLiteral("kind"), QStringLiteral("subtitle-source")}}), QStringLiteral("Subtitles"));
         // Other kinds keep their own group even when their words mention
         // subtitles; the merge is by subtitle-related type, not text.
         QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("translate")},
@@ -2156,47 +2236,55 @@ else:
                  QStringLiteral("Translation"));
         QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("voice")},
                           {QStringLiteral("name"), QStringLiteral("Piper Voices")}}),
-                 QStringLiteral("AI"));
+                 QStringLiteral("Words & voices"));
         QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("context")},
                           {QStringLiteral("name"), QStringLiteral("Context AI")}}),
-                 QStringLiteral("AI"));
+                 QStringLiteral("Words & voices"));
         QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("ai-tutor")},
                           {QStringLiteral("name"), QStringLiteral("AI Tutor")}}),
-                 QStringLiteral("AI"));
+                 QStringLiteral("Practice"));
         QCOMPARE(groupOf({{QStringLiteral("kind"), QStringLiteral("dictionary")},
                           {QStringLiteral("name"), QStringLiteral("English dictionary pack")}}),
-                 QStringLiteral("Dictionary"));
+                 QStringLiteral("Words & voices"));
         QCOMPARE(groupOf({{QStringLiteral("kind"), QStringLiteral("plugin")},
                           {QStringLiteral("type"), QStringLiteral("dictionary")},
                           {QStringLiteral("name"), QStringLiteral("Online Dictionary")}}),
-                 QStringLiteral("Dictionary"));
+                 QStringLiteral("Words & voices"));
         QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("podcast")},
                           {QStringLiteral("name"), QStringLiteral("Podcasts")}}),
-                 QStringLiteral("Video sources"));
+                 QStringLiteral("Videos & podcasts"));
+        // Type wins over category: a voice add-on filed under "ai".
+        QCOMPARE(groupOf({{QStringLiteral("type"), QStringLiteral("voice")},
+                          {QStringLiteral("category"), QStringLiteral("ai")}}),
+                 QStringLiteral("Words & voices"));
+        // An unknown type uses its category; unknown both is Other.
+        QCOMPARE(Plugins::instance()->settingsSectionFor(QStringLiteral("mystery"), QStringLiteral("games")),
+                 QStringLiteral("practice"));
+        QCOMPARE(Plugins::instance()->settingsSectionFor(QStringLiteral("mystery"), QStringLiteral("weird")),
+                 QStringLiteral("other"));
 
         // One chip per merged group, none of the old separate names,
         // in group order.
         const QStringList filters = addonsPage->property("typeFilters").toStringList();
-        QCOMPARE(filters.count(QStringLiteral("Subtitle")), 1);
-        QCOMPARE(filters.count(QStringLiteral("AI")), 1);
-        QCOMPARE(filters.count(QStringLiteral("Dictionary")), 1);
-        QCOMPARE(filters.count(QStringLiteral("Video sources")), 1);
+        QCOMPARE(filters.count(QStringLiteral("Subtitles")), 1);
+        QCOMPARE(filters.count(QStringLiteral("Words & voices")), 1);
+        QCOMPARE(filters.count(QStringLiteral("Videos & podcasts")), 1);
         for (const QString &old : {QStringLiteral("Speech"), QStringLiteral("Subtitle search"),
                                    QStringLiteral("Context AI"), QStringLiteral("AI Tutor"), QStringLiteral("Voices"),
-                                   QStringLiteral("Podcasts"), QStringLiteral("Dictionaries (offline)")})
+                                   QStringLiteral("Podcasts"), QStringLiteral("Dictionaries (offline)"),
+                                   QStringLiteral("AI"), QStringLiteral("Dictionary"), QStringLiteral("Video sources")})
             QVERIFY2(!filters.contains(old), qPrintable(old));
-        QVERIFY(filters.indexOf(QStringLiteral("Video sources")) < filters.indexOf(QStringLiteral("Subtitle")));
-        QVERIFY(filters.indexOf(QStringLiteral("Subtitle")) < filters.indexOf(QStringLiteral("Dictionary")));
-        QVERIFY(filters.indexOf(QStringLiteral("Dictionary")) < filters.indexOf(QStringLiteral("AI")));
+        QVERIFY(filters.indexOf(QStringLiteral("Videos & podcasts")) < filters.indexOf(QStringLiteral("Subtitles")));
+        QVERIFY(filters.indexOf(QStringLiteral("Subtitles")) < filters.indexOf(QStringLiteral("Words & voices")));
         QList<QQuickItem *> chips;
-        collectItems(m_window->contentItem(), QStringLiteral("addonTypeFilter_Subtitle"), chips);
+        collectItems(m_window->contentItem(), QStringLiteral("addonTypeFilter_Subtitles"), chips);
         QVERIFY(!chips.isEmpty());
         QList<QQuickItem *> speechChips;
         collectItems(m_window->contentItem(), QStringLiteral("addonTypeFilter_Speech"), speechChips);
         QVERIFY(speechChips.isEmpty());
 
         // The Subtitle filter keeps both installed add-ons together.
-        QVERIFY(addonsPage->setProperty("typeFilter", QStringLiteral("Subtitle")));
+        QVERIFY(addonsPage->setProperty("typeFilter", QStringLiteral("Subtitles")));
         QStringList otherIds;
         for (const QVariant &row : addonsPage->property("otherPlugins").toList())
             otherIds << row.toMap().value(QStringLiteral("id")).toString();
@@ -2209,12 +2297,13 @@ else:
                 ids << row.toMap().value(QStringLiteral("id")).toString();
             return ids;
         };
-        const QStringList aiIds = otherIdsFor(QStringLiteral("AI"));
+        const QStringList aiIds = otherIdsFor(QStringLiteral("Words & voices"));
         QVERIFY(aiIds.contains(QStringLiteral("test.context")));
-        QVERIFY(aiIds.contains(QStringLiteral("test.tutor")));
+        QVERIFY(!aiIds.contains(QStringLiteral("test.tutor")));
         QVERIFY(aiIds.contains(QStringLiteral("test.piper")));
-        QVERIFY(otherIdsFor(QStringLiteral("Dictionary")).contains(QStringLiteral("test.dictionary")));
-        QVERIFY(otherIdsFor(QStringLiteral("Video sources")).contains(QStringLiteral("test.podcast")));
+        QVERIFY(otherIdsFor(QStringLiteral("Practice")).contains(QStringLiteral("test.tutor")));
+        QVERIFY(aiIds.contains(QStringLiteral("test.dictionary")));
+        QVERIFY(otherIdsFor(QStringLiteral("Videos & podcasts")).contains(QStringLiteral("test.podcast")));
         // Registry groups, when loaded, use the same merged headings.
         for (const QVariant &group : addonsPage->property("groups").toList()) {
             const QString title = group.toMap().value(QStringLiteral("title")).toString();
@@ -2244,8 +2333,8 @@ else:
         };
         QVERIFY(matchesQuery(QStringLiteral("dictionary"), {{QStringLiteral("kind"), QStringLiteral("dictionary")},
                                                             {QStringLiteral("name"), QStringLiteral("English pack")}}));
-        QVERIFY(matchesQuery(QStringLiteral("ai"), {{QStringLiteral("type"), QStringLiteral("voice")},
-                                                    {QStringLiteral("name"), QStringLiteral("Piper Voices")}}));
+        QVERIFY(matchesQuery(QStringLiteral("voices"), {{QStringLiteral("type"), QStringLiteral("voice")},
+                                                        {QStringLiteral("name"), QStringLiteral("Piper Voices")}}));
         QVERIFY(matchesQuery(QStringLiteral("video"), {{QStringLiteral("type"), QStringLiteral("podcast")},
                                                        {QStringLiteral("name"), QStringLiteral("Podcasts")}}));
         QVERIFY(addonsPage->setProperty("query", QString()));

@@ -8,6 +8,7 @@ SettingsRow {
     signal toggled(bool on)
 
     MouseArea {
+        parent: row
         anchors.fill: parent
         onClicked: row.toggled(!row.checked)
     }

@@ -1091,8 +1091,11 @@ QString Plugins::categoryOf(const QString &type, const QString &kind, const QStr
 QString Plugins::settingsSectionFor(const QString &type, const QString &category) const
 {
     const QString t = type.trimmed().toLower();
-    if (!t.isEmpty())
-        return settingsSectionKey(t);
+    // A known type wins over the category (voice add-ons sit under
+    // "ai" today). An unknown type falls back to its category.
+    const QString byType = t.isEmpty() ? QStringLiteral("other") : settingsSectionKey(t);
+    if (byType != QLatin1String("other"))
+        return byType;
     const QString cat = category.trimmed().toLower();
     if (cat == QLatin1String("video"))
         return QStringLiteral("watching");
@@ -1960,6 +1963,14 @@ void Plugins::refresh()
             }
     }
     migrateGlassVariant();
+    // A removed voice add-on must not leave its language list and sizes
+    // behind for a later add-on with the same id.
+    for (auto it = m_voiceCatalogues.begin(); it != m_voiceCatalogues.end();) {
+        bool installed = false;
+        for (const Plugin &plugin : m_plugins)
+            installed = installed || plugin.id == it.key();
+        it = installed ? std::next(it) : m_voiceCatalogues.erase(it);
+    }
     if (!voiceAvailable() && !m_voiceBusy && !m_voiceLanguages.isEmpty()) {
         m_voiceLanguages.clear();
         m_voiceStatus.clear();

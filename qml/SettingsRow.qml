@@ -9,6 +9,7 @@ Item {
     property string hint: ""
     property bool last: false
     default property alias control: slot.data
+    readonly property int rowWidthHint: width
     Layout.fillWidth: true
     implicitHeight: Math.max(Theme.rowHeight, line.implicitHeight + 2 * Theme.spaceS)
 
