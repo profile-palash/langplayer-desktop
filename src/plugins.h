@@ -264,6 +264,14 @@ public:
         // copies are unsigned and do not run in production builds.
         bool signedInstall = false;
         bool policyBlocked = false;
+        // Catalog flags (#255), generic for any add-on: free = runs
+        // without Pro, hidden = no Add-ons/Settings list row,
+        // autoInstall = install/update after login. Written by core
+        // into the signed-install marker from the server answer;
+        // never read from the add-on's own manifest.
+        bool freeAddon = false;
+        bool hidden = false;
+        bool autoInstall = false;
     };
 
     // No default parent: QML must use create() below, so QML and C++ share one instance.
@@ -469,6 +477,13 @@ public:
     Q_INVOKABLE void checkUpdate(const QString &id);
     Q_INVOKABLE void refreshRegistry();
     Q_INVOKABLE void installFromRegistry(const QString &key);
+    // Catalog flags (#255): may this add-on run on this account?
+    // Pro runs everything; a free-flagged add-on also runs signed-in
+    // Free. Public for tests.
+    bool addonAllowed(const Plugin &plugin) const;
+    static bool catalogFlagsAllow(bool proActive, bool freeAddon) { return proActive || freeAddon; }
+    // Install/update every autoInstall registry entry (after login).
+    Q_INVOKABLE void ensureAutoInstallAddons();
     // Generic per-add-on settings: stored values with schema defaults
     // applied. Password values go to the OS keychain when available
     // (plain settings-file fallback otherwise, #188), are shown
@@ -575,7 +590,7 @@ private:
     // neither the zip nor its contents are held whole in memory
     // (#185). downloadedSha256 is the hash computed while downloading.
     bool installPackageFile(const QString &path, const QString &downloadedSha256, const QString &expectedSha256,
-                            QString *error, bool requireChecksum = false);
+                            QString *error, bool requireChecksum = false, const QJsonObject &catalogFlags = {});
     // Run one JSON request against a plugin. Callback gets the answer JSON,
     // or an error; the process is killed after timeoutMs.
     void runPlugin(const Plugin &plugin, const QJsonObject &request, int timeoutMs,
@@ -599,6 +614,12 @@ private:
     // leaves setup to the first resolve.
     void runSetupAfterInstall(const Plugin &plugin, const QString &version);
     QList<Plugin> m_plugins;
+    // Auto-install (#255): ids already tried this run, so login /
+    // registry refreshes never loop downloads. A failure retries on
+    // the next app start or sign-in.
+    QStringList m_autoInstallTried;
+    bool m_autoInstallBusy = false;
+    void installAutoEntry(const QVariantMap &entry);
     QVariantList m_registry;
     bool m_registryLoaded = false;
     LiveStatus m_live;

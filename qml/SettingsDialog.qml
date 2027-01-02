@@ -108,12 +108,13 @@ Dialog {
         return Object.keys(sources).map(key => Object.assign({ key: key }, sources[key]))
     }
     property string searchText: ""
-    // Presence is installed + switched on (with Pro), never "has
-    // settings fields": an add-on with no settings is still here, and
-    // its section must not invite the user to add it again. In Free
-    // every add-on is paused, so this list is empty.
-    readonly property var installedEnabledPlugins: !Pro.active ? []
-        : Plugins.plugins.filter(pl => pl.enabled)
+    // Presence is installed + switched on + allowed on this account
+    // (Pro, or a free-flagged add-on in Free), never "has settings
+    // fields": an add-on with no settings is still here, and its
+    // section must not invite the user to add it again. Hidden
+    // add-ons (#255) never appear in these lists.
+    readonly property var installedEnabledPlugins:
+        Plugins.plugins.filter(pl => pl.enabled && pl.allowed && !pl.hidden)
     // Add-ons with something to set or download in their section:
     // declared settings, downloaded language voices (#161), the
     // subtitle downloads-left counter/Test connection (#165), or a

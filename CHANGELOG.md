@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The online dictionary is now included free for everyone: it installs
+  and updates by itself after sign-in, with an on/off switch in
+  Settings → Words. Other add-ons, including downloaded dictionaries,
+  stay part of Pro.
+
 ### Fixed
 
 - Voice downloads are back in Settings: each language your voice add-on

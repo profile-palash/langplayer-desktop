@@ -10,6 +10,9 @@ SettingsPageColumn {
     readonly property var voicePlugins: host.installedEnabledPlugins.filter(pl => pl.type === "voice")
     readonly property var contextPlugins: host.installedEnabledPlugins.filter(pl => pl.type === "context")
     readonly property var dictionaryPlugins: host.installedEnabledPlugins.filter(pl => pl.type === "dictionary")
+    // Hidden included add-ons (#255): on/off only, here in Words.
+    readonly property var hiddenPlugins: Plugins.plugins.filter(pl =>
+        pl.hidden && Plugins.settingsSectionFor(pl.type, pl.category) === "words")
     readonly property var dictionaryGroup: Plugins.providerGroups.find(g => g.capability === "dictionary") || null
     readonly property var voiceGroup: Plugins.providerGroups.find(g => g.capability === "voice") || null
     readonly property var contextGroup: Plugins.providerGroups.find(g => g.capability === "context") || null
@@ -19,6 +22,20 @@ SettingsPageColumn {
         ProviderPicker {
             label: qsTr("Dictionary")
             group: page.dictionaryGroup
+        }
+        Repeater {
+            model: page.hiddenPlugins
+            delegate: SettingsRow {
+                required property var modelData
+                objectName: "hiddenAddonRow"
+                label: modelData.name
+                hint: qsTr("Included free. It updates by itself.")
+                AppSwitch {
+                    objectName: "hiddenAddonSwitch"
+                    checked: modelData.enabled
+                    onToggled: Plugins.setEnabled(modelData.id, checked)
+                }
+            }
         }
         SettingsSwitch {
             label: qsTr("Only use downloaded dictionaries")
