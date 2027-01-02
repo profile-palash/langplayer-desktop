@@ -155,6 +155,15 @@ SettingsPageColumn {
                 }
             }
         }
+        VoiceLanguages {
+            Layout.fillWidth: true
+            Layout.leftMargin: Theme.spaceL
+            Layout.rightMargin: Theme.spaceL
+            systemVoice: true
+            followSelection: true
+            active: page.host.opened
+            systemVoices: page.host.session ? page.host.session.lookup.systemVoices : []
+        }
         Repeater {
             model: page.voicePlugins
             delegate: ColumnLayout {
@@ -165,11 +174,18 @@ SettingsPageColumn {
                 VoiceLanguages {
                     Layout.fillWidth: true
                     plugin: modelData
+                    followSelection: true
                     active: page.host.opened
                 }
                 AddonSettings { Layout.fillWidth: true; plugin: modelData }
                 AddonCatalogue { Layout.fillWidth: true; host: page.host; plugin: modelData }
             }
+        }
+        // On a short window the next heading can sit on the bottom edge
+        // and show only the tops of its letters. Keep it below that edge.
+        Item {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 28
         }
         JobInvite {
             visible: page.voicePlugins.length === 0

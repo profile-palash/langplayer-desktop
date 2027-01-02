@@ -164,6 +164,13 @@ Dialog {
                 visible: dialog.tinySelected
                 speech: dialog.asr
             }
+            // Keep the next heading below the clipped bottom of a short window,
+            // so it is not left as a sliced line under the language list.
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: dialog.height < 620 ? 28 : 0
+                visible: dialog.tinySelected
+            }
 
             Label { text: qsTr("Audio track"); font.bold: true; color: Theme.cyan }
             PlainComboBox {
