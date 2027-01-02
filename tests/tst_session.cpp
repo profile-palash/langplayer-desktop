@@ -2752,12 +2752,12 @@ private slots:
         // choice from before hiding must be cleared to Automatic.
         settings->setStudyLang(QStringLiteral("bn"));
         settings->setTranslationChoice(
-            location, QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("kind"), QStringLiteral("plugin")},
-                                                                  {QStringLiteral("language"), QStringLiteral("bn")},
-                                                                  {QStringLiteral("auto"), true},
-                                                                  {QStringLiteral("label"),
-                                                                   QStringLiteral("Automatic (Bangla)")}})
-                                            .toJson(QJsonDocument::Compact)));
+            location, QString::fromUtf8(
+                          QJsonDocument(QJsonObject{{QStringLiteral("kind"), QStringLiteral("plugin")},
+                                                    {QStringLiteral("language"), QStringLiteral("bn")},
+                                                    {QStringLiteral("auto"), true},
+                                                    {QStringLiteral("label"), QStringLiteral("Automatic (Bangla)")}})
+                              .toJson(QJsonDocument::Compact)));
 
         Plugins::Plugin plugin;
         plugin.id = QStringLiteral("test.yt");

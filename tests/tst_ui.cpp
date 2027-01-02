@@ -1304,7 +1304,10 @@ private slots:
         for (const char *id : {"languages", "watching", "subtitles", "words", "practice", "look", "help"})
             QVERIFY2(pageIds().contains(QLatin1String(id)), id);
         QVERIFY(!pageIds().contains(QStringLiteral("installed")));
-        QVERIFY(!subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Make subtitles")));
+        QVERIFY(!subtitleMenu->property("footerLabels")
+                     .toStringList()
+                     .join(u' ')
+                     .contains(QStringLiteral("Make subtitles")));
         // No subtitle-search add-on: no Find subtitles entry, but manual
         // Load subtitle file (core) always stays (#141).
         QVERIFY(!subtitleMenu->property("footerLabels")
@@ -1372,7 +1375,10 @@ private slots:
         QVERIFY(pageIds().contains(QStringLiteral("words")));
         QVERIFY(pageIds().contains(QStringLiteral("subtitles")));
         QVERIFY(pageIds().contains(QStringLiteral("backup")));
-        QVERIFY(subtitleMenu->property("footerLabels").toStringList().join(u' ').contains(QStringLiteral("Make subtitles")));
+        QVERIFY(subtitleMenu->property("footerLabels")
+                    .toStringList()
+                    .join(u' ')
+                    .contains(QStringLiteral("Make subtitles")));
         QVERIFY(subtitleMenu->property("footerLabels")
                     .toStringList()
                     .join(u' ')
@@ -2095,15 +2101,14 @@ else:
         QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("languages"))));
         dialog = m_window->findChild<QObject *>(QStringLiteral("settingsDialog"));
         QVERIFY(dialog);
-        const QList<QPair<QString, QString>> aliases = {
-            {QStringLiteral("translation"), QStringLiteral("languages")},
-            {QStringLiteral("playback"), QStringLiteral("watching")},
-            {QStringLiteral("asr"), QStringLiteral("subtitles")},
-            {QStringLiteral("dictionary"), QStringLiteral("words")},
-            {QStringLiteral("context"), QStringLiteral("words")},
-            {QStringLiteral("installed"), QStringLiteral("words")},
-            {QStringLiteral("appearance"), QStringLiteral("look")},
-            {QStringLiteral("about"), QStringLiteral("help")}};
+        const QList<QPair<QString, QString>> aliases = {{QStringLiteral("translation"), QStringLiteral("languages")},
+                                                        {QStringLiteral("playback"), QStringLiteral("watching")},
+                                                        {QStringLiteral("asr"), QStringLiteral("subtitles")},
+                                                        {QStringLiteral("dictionary"), QStringLiteral("words")},
+                                                        {QStringLiteral("context"), QStringLiteral("words")},
+                                                        {QStringLiteral("installed"), QStringLiteral("words")},
+                                                        {QStringLiteral("appearance"), QStringLiteral("look")},
+                                                        {QStringLiteral("about"), QStringLiteral("help")}};
         for (const auto &[old, section] : aliases) {
             QVERIFY(QMetaObject::invokeMethod(dialog, "openPage", Q_ARG(QVariant, old)));
             QTRY_COMPARE(dialog->property("currentSection").toString(), section);
@@ -2152,8 +2157,6 @@ else:
         QVERIFY2(m_warnings.isEmpty(), qPrintable(m_warnings.value(0).toString()));
     }
 
-
-
     // Add-on settings/downloads render in the section for their job,
     // presence is installed+enabled (not "has settings"), search
     // matches only its own section, and Free hides Other and cannot
@@ -2177,32 +2180,31 @@ else:
         qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
         Plugins *plugins = Plugins::instance();
         const auto writePlugin = [&](const QString &id, const QString &name, const QString &type,
-                                     const QJsonArray &settings, bool catalogue,
-                                     const QJsonObject &extra = {}) {
+                                     const QJsonArray &settings, bool catalogue, const QJsonObject &extra = {}) {
             const QString pluginDir = dir.filePath(id);
             QVERIFY(QDir().mkpath(pluginDir));
-            QJsonObject manifest{{QStringLiteral("id"), id},
-                                 {QStringLiteral("name"), name},
-                                 {QStringLiteral("version"), QStringLiteral("1.0.0")},
-                                 {QStringLiteral("apiVersion"), 1},
-                                 {QStringLiteral("type"), type},
-                                 {QStringLiteral("hosts"), QJsonArray{}},
-                                 {QStringLiteral("capabilities"), QJsonArray{}},
-                                 {QStringLiteral("settings"), settings},
-                                 {QStringLiteral("entry"),
-                                  type == QStringLiteral("theme")
-                                      ? QJsonObject{}
-                                      : QJsonObject{{QStringLiteral("type"), QStringLiteral("python")},
-                                                    {QStringLiteral("file"), QStringLiteral("main.py")}}}};
+            QJsonObject manifest{
+                {QStringLiteral("id"), id},
+                {QStringLiteral("name"), name},
+                {QStringLiteral("version"), QStringLiteral("1.0.0")},
+                {QStringLiteral("apiVersion"), 1},
+                {QStringLiteral("type"), type},
+                {QStringLiteral("hosts"), QJsonArray{}},
+                {QStringLiteral("capabilities"), QJsonArray{}},
+                {QStringLiteral("settings"), settings},
+                {QStringLiteral("entry"), type == QStringLiteral("theme")
+                                              ? QJsonObject{}
+                                              : QJsonObject{{QStringLiteral("type"), QStringLiteral("python")},
+                                                            {QStringLiteral("file"), QStringLiteral("main.py")}}}};
             if (catalogue)
-                manifest.insert(QStringLiteral("modelCatalogue"),
-                                QJsonArray{QJsonObject{
-                                    {QStringLiteral("id"), QStringLiteral("model1")},
-                                    {QStringLiteral("label"), QStringLiteral("Model One")},
-                                    {QStringLiteral("file"), QStringLiteral("model.bin")},
-                                    {QStringLiteral("url"), QStringLiteral("https://example.com/model.bin")},
-                                    {QStringLiteral("sha256"), QString(64, QLatin1Char('a'))},
-                                    {QStringLiteral("sizeBytes"), 1048576}}});
+                manifest.insert(
+                    QStringLiteral("modelCatalogue"),
+                    QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("model1")},
+                                           {QStringLiteral("label"), QStringLiteral("Model One")},
+                                           {QStringLiteral("file"), QStringLiteral("model.bin")},
+                                           {QStringLiteral("url"), QStringLiteral("https://example.com/model.bin")},
+                                           {QStringLiteral("sha256"), QString(64, QLatin1Char('a'))},
+                                           {QStringLiteral("sizeBytes"), 1048576}}});
             for (auto it = extra.begin(); it != extra.end(); ++it)
                 manifest.insert(it.key(), it.value());
             QFile mf(pluginDir + QStringLiteral("/plugin.json"));
@@ -2219,10 +2221,10 @@ else:
                                {QStringLiteral("label"), label},
                                {QStringLiteral("type"), QStringLiteral("text")}};
         };
-        writePlugin(QStringLiteral("test.translate"), QStringLiteral("Test Translate"),
-                    QStringLiteral("translate"), {field(QStringLiteral("key1"), QStringLiteral("Translation key"))}, true);
-        writePlugin(QStringLiteral("test.dictionary"), QStringLiteral("Test Dictionary"),
-                    QStringLiteral("dictionary"), {field(QStringLiteral("key1"), QStringLiteral("Dictionary key"))}, true);
+        writePlugin(QStringLiteral("test.translate"), QStringLiteral("Test Translate"), QStringLiteral("translate"),
+                    {field(QStringLiteral("key1"), QStringLiteral("Translation key"))}, true);
+        writePlugin(QStringLiteral("test.dictionary"), QStringLiteral("Test Dictionary"), QStringLiteral("dictionary"),
+                    {field(QStringLiteral("key1"), QStringLiteral("Dictionary key"))}, true);
         writePlugin(QStringLiteral("test.speech"), QStringLiteral("Test Speech"), QStringLiteral("speech"),
                     {field(QStringLiteral("key1"), QStringLiteral("Speech key"))}, true);
         writePlugin(QStringLiteral("test.voice"), QStringLiteral("Test Voice"), QStringLiteral("voice"), {}, false);
@@ -2230,14 +2232,15 @@ else:
         writePlugin(QStringLiteral("test.mystery"), QStringLiteral("Test Mystery"), QStringLiteral("mystery"), {},
                     false, {{QStringLiteral("category"), QStringLiteral("weird")}});
         QJsonObject themeExtra;
-        themeExtra.insert(QStringLiteral("theme"),
-                          QJsonObject{{QStringLiteral("variants"),
-                                       QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("night")},
-                                                              {QStringLiteral("label"), QStringLiteral("Night")},
-                                                              {QStringLiteral("mode"), QStringLiteral("dark")},
-                                                              {QStringLiteral("colors"),
-                                                               QJsonObject{{QStringLiteral("bg"), QStringLiteral("#1a1b26")},
-                                                                           {QStringLiteral("text"), QStringLiteral("#c0caf5")}}}}}}});
+        themeExtra.insert(
+            QStringLiteral("theme"),
+            QJsonObject{{QStringLiteral("variants"),
+                         QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("night")},
+                                                {QStringLiteral("label"), QStringLiteral("Night")},
+                                                {QStringLiteral("mode"), QStringLiteral("dark")},
+                                                {QStringLiteral("colors"),
+                                                 QJsonObject{{QStringLiteral("bg"), QStringLiteral("#1a1b26")},
+                                                             {QStringLiteral("text"), QStringLiteral("#c0caf5")}}}}}}});
         writePlugin(QStringLiteral("test.theme"), QStringLiteral("Test Theme"), QStringLiteral("theme"),
                     {QJsonObject{{QStringLiteral("key"), QStringLiteral("variant")},
                                  {QStringLiteral("label"), QStringLiteral("Variant")},
@@ -2249,10 +2252,10 @@ else:
                      field(QStringLiteral("extra"), QStringLiteral("Theme extra"))},
                     true, themeExtra);
         plugins->refresh();
-        for (const QString &id : {QStringLiteral("test.translate"), QStringLiteral("test.dictionary"),
-                                  QStringLiteral("test.speech"), QStringLiteral("test.voice"),
-                                  QStringLiteral("test.game"), QStringLiteral("test.mystery"),
-                                  QStringLiteral("test.theme")})
+        for (const QString &id :
+             {QStringLiteral("test.translate"), QStringLiteral("test.dictionary"), QStringLiteral("test.speech"),
+              QStringLiteral("test.voice"), QStringLiteral("test.game"), QStringLiteral("test.mystery"),
+              QStringLiteral("test.theme")})
             plugins->setEnabled(id, true);
 
         QVERIFY(QMetaObject::invokeMethod(m_window, "openSettingsPage", Q_ARG(QVariant, QStringLiteral("languages"))));
@@ -2299,9 +2302,8 @@ else:
         const auto matches = [&](const QString &query, const QString &id, const QString &title) {
             dialog->setProperty("searchText", query);
             QVariant result;
-            const QVariantMap section{{QStringLiteral("id"), id},
-                                      {QStringLiteral("title"), title},
-                                      {QStringLiteral("info"), QString()}};
+            const QVariantMap section{
+                {QStringLiteral("id"), id}, {QStringLiteral("title"), title}, {QStringLiteral("info"), QString()}};
             if (!QMetaObject::invokeMethod(dialog, "sectionMatches", Q_RETURN_ARG(QVariant, result),
                                            Q_ARG(QVariant, QVariant(section))))
                 return false;

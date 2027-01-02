@@ -598,54 +598,55 @@ void BackupService::mergeGoogleBackups(const QString &pluginId)
     setBusy(true);
     setError({});
     setStatus(tr("Checking Google backup…"));
-    runBackup(pluginId, QJsonObject{{QStringLiteral("action"), QStringLiteral("list")}},
-              [this, pluginId](const QJsonObject &json, const QString &error) {
-                  if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
-                      finishWithError(plainError(json, error, tr("Couldn't check Google backup.")));
-                      return;
-                  }
-                  QStringList ids;
-                  for (const QJsonValue &value : json.value(QStringLiteral("backups")).toArray()) {
-                      if (ids.size() >= kMaxListedBackups)
-                          break;
-                      const QString id = value.toObject().value(QStringLiteral("id")).toString().left(300);
-                      if (!id.isEmpty())
-                          ids << id;
-                  }
-                  if (ids.isEmpty()) {
-                      setBusy(false);
-                      setStatus(tr("No Google backups found for %1 yet.").arg(GoogleAuth::instance()->email()));
-                      return;
-                  }
-                  setStatus(tr("Merging words from Google backups…"));
-                  auto remaining = std::make_shared<int>(ids.size());
-                  auto failures = std::make_shared<int>(0);
-                  for (const QString &id : ids) {
-                      const QString path =
-                          tempArchivePath(QStringLiteral("merge-%1.tar").arg(QString::number(qHash(id), 16)));
-                      const QJsonObject request{{QStringLiteral("action"), QStringLiteral("download")},
-                                                {QStringLiteral("id"), id},
-                                                {QStringLiteral("archivePath"), path}};
-                      runBackup(
-                          pluginId, request,
-                          [this, path, remaining, failures](const QJsonObject &dl, const QString &dlError) {
-                              bool ok = dlError.isEmpty() && dl.value(QStringLiteral("ok")).toBool();
-                              if (ok) {
-                                  QString applyError;
-                                  ok = applyArchive(path, &applyError);
-                              }
-                              QFile::remove(path);
-                              if (!ok)
-                                  ++*failures;
-                              if (--*remaining == 0) {
-                                  setBusy(false);
-                                  setStatus(tr("Google backups merged. Words already on this computer were kept."));
-                                  if (*failures > 0)
-                                      setError(
-                                          tr("Google backups that could not be downloaded or merged: %1.").arg(*failures));
-                                  emit changed();
-                              }
-                          });
-                  }
-              });
+    runBackup(
+        pluginId, QJsonObject{{QStringLiteral("action"), QStringLiteral("list")}},
+        [this, pluginId](const QJsonObject &json, const QString &error) {
+            if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
+                finishWithError(plainError(json, error, tr("Couldn't check Google backup.")));
+                return;
+            }
+            QStringList ids;
+            for (const QJsonValue &value : json.value(QStringLiteral("backups")).toArray()) {
+                if (ids.size() >= kMaxListedBackups)
+                    break;
+                const QString id = value.toObject().value(QStringLiteral("id")).toString().left(300);
+                if (!id.isEmpty())
+                    ids << id;
+            }
+            if (ids.isEmpty()) {
+                setBusy(false);
+                setStatus(tr("No Google backups found for %1 yet.").arg(GoogleAuth::instance()->email()));
+                return;
+            }
+            setStatus(tr("Merging words from Google backups…"));
+            auto remaining = std::make_shared<int>(ids.size());
+            auto failures = std::make_shared<int>(0);
+            for (const QString &id : ids) {
+                const QString path =
+                    tempArchivePath(QStringLiteral("merge-%1.tar").arg(QString::number(qHash(id), 16)));
+                const QJsonObject request{{QStringLiteral("action"), QStringLiteral("download")},
+                                          {QStringLiteral("id"), id},
+                                          {QStringLiteral("archivePath"), path}};
+                runBackup(
+                    pluginId, request,
+                    [this, path, remaining, failures](const QJsonObject &dl, const QString &dlError) {
+                        bool ok = dlError.isEmpty() && dl.value(QStringLiteral("ok")).toBool();
+                        if (ok) {
+                            QString applyError;
+                            ok = applyArchive(path, &applyError);
+                        }
+                        QFile::remove(path);
+                        if (!ok)
+                            ++*failures;
+                        if (--*remaining == 0) {
+                            setBusy(false);
+                            setStatus(tr("Google backups merged. Words already on this computer were kept."));
+                            if (*failures > 0)
+                                setError(
+                                    tr("Google backups that could not be downloaded or merged: %1.").arg(*failures));
+                            emit changed();
+                        }
+                    });
+            }
+        });
 }

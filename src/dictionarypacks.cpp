@@ -281,8 +281,7 @@ bool DictionaryPacks::installPackageFile(const QString &path, const QString &dow
     if (j["apiVersion"].toInt() != 1 || !idRe.match(id).hasMatch() || name.isEmpty() ||
         j["language"].toString().isEmpty() || j["license"].toString().isEmpty() ||
         j["attribution"].toString().isEmpty()) {
-        *error =
-            tr("This dictionary is not for this version of LangPlayer, or is missing its licence or credit.");
+        *error = tr("This dictionary is not for this version of LangPlayer, or is missing its licence or credit.");
         return false;
     }
     // Data only: reject code/executables and unknown payloads.
