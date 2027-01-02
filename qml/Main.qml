@@ -58,6 +58,53 @@ ApplicationWindow {
     function openSettings() { ensure(settingsLoader).open() }
     function openHistory() { ensure(historyLoader).open() }
     function openPodcasts() { ensure(podcastLoader).open() }
+    // Add-on shortcuts come from each enabled add-on's manifest.
+    // A key that matches a built-in shortcut is ignored.
+    readonly property var builtInShortcutKeys: [
+        "Space", "K", "Left", "Right", "Up", "Down", ",", ".",
+        "A", "S", "D", "Q", "J", "#", "Shift+J", "V", "T", "Z", "X",
+        "[", "]", "Backspace", "M", "9", "0", "F", "L", "Escape",
+        "Ctrl+O", "Ctrl+W", "Ctrl+,", "H", "?", "F1", "Ctrl+Q"
+    ]
+    function normalizedShortcut(key) {
+        return String(key || "").trim().toLowerCase()
+    }
+    readonly property var pluginShortcuts: {
+        const builtIn = {}
+        for (const key of window.builtInShortcutKeys)
+            builtIn[window.normalizedShortcut(key)] = true
+        const seen = {}
+        const out = []
+        for (const plugin of Plugins.plugins) {
+            if (!plugin.enabled)
+                continue
+            for (const item of (plugin.shortcuts || [])) {
+                const key = String(item.key || "").trim()
+                const action = String(item.action || "").trim()
+                const norm = window.normalizedShortcut(key)
+                if (!key || !action || builtIn[norm] || seen[norm])
+                    continue
+                seen[norm] = true
+                out.push({
+                    key: key,
+                    action: action,
+                    label: String(item.label || plugin.name || ""),
+                    pluginId: plugin.id
+                })
+            }
+        }
+        return out
+    }
+    function runPluginShortcut(action) {
+        if (action === "openPodcasts") {
+            if (!Plugins.podcastAvailable)
+                return
+            if (podcastLoader.item && podcastLoader.item.opened)
+                podcastLoader.item.close()
+            else
+                window.openPodcasts()
+        }
+    }
     function openShortcuts() { ensure(shortcutsLoader).open() }
     property bool subtitlesVisible: true
     property bool learningOpen: false
@@ -601,5 +648,16 @@ ApplicationWindow {
     }
     Shortcut { sequences: ["?", "F1"]; enabled: !window.onboarding && !window.typing; onActivated: window.openShortcuts() }
     Shortcut { sequence: "Ctrl+Q"; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
+
+    Instantiator {
+        model: window.pluginShortcuts
+        delegate: Shortcut {
+            required property var modelData
+            sequence: modelData.key
+            context: Qt.ApplicationShortcut
+            enabled: !window.onboarding && !window.typing
+            onActivated: window.runPluginShortcut(modelData.action)
+        }
+    }
 }
 

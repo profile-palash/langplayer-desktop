@@ -50,7 +50,36 @@ Popup {
             ["? / F1", qsTr("This list")],
             ["Ctrl+Q", qsTr("Quit")]
         ] }
-    ]
+    ].concat(windowPluginShortcuts.length ? [{
+        title: qsTr("Add-ons"),
+        keys: windowPluginShortcuts.map(item => [item.key, item.label])
+    }] : [])
+    readonly property var windowPluginShortcuts: {
+        const builtIn = {
+            "space": true, "k": true, "left": true, "right": true, "up": true, "down": true,
+            ",": true, ".": true, "a": true, "s": true, "d": true, "q": true, "j": true,
+            "#": true, "shift+j": true, "v": true, "t": true, "z": true, "x": true,
+            "[": true, "]": true, "backspace": true, "m": true, "9": true, "0": true,
+            "f": true, "l": true, "escape": true, "ctrl+o": true, "ctrl+w": true,
+            "ctrl+,": true, "h": true, "?": true, "f1": true, "ctrl+q": true
+        }
+        const seen = {}
+        const out = []
+        for (const plugin of Plugins.plugins) {
+            if (!plugin.enabled)
+                continue
+            for (const item of (plugin.shortcuts || [])) {
+                const key = String(item.key || "").trim()
+                const action = String(item.action || "").trim()
+                const norm = key.toLowerCase()
+                if (!key || !action || builtIn[norm] || seen[norm])
+                    continue
+                seen[norm] = true
+                out.push({ key: key, label: String(item.label || plugin.name || "") })
+            }
+        }
+        return out
+    }
 
     parent: Overlay.overlay
     anchors.centerIn: parent

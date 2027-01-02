@@ -225,6 +225,9 @@ public:
         QJsonObject theme;
         // Validated manifest "settings" schema (generic, see above).
         QJsonArray settingsSchema;
+        // Optional keyboard shortcuts declared by the add-on.
+        // [{key, action, label}]
+        QJsonArray shortcuts;
         // Pluggable-core manifest extensions (#227-#235). All optional;
         // old manifests get defaults from their type for one release.
         // category: plain group for the Add-ons list ("subtitle", "ai",

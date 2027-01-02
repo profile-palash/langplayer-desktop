@@ -1826,6 +1826,22 @@ void Plugins::refresh()
         plugin.dir = dir.filePath();
         plugin.enabled = !disabled.contains(plugin.id);
         plugin.settingsSchema = validatedSettingsSchema(json.value(QStringLiteral("settings")));
+        plugin.shortcuts = QJsonArray();
+        for (const QJsonValue &item : json.value(QStringLiteral("shortcuts")).toArray()) {
+            if (plugin.shortcuts.size() >= 8)
+                break;
+            const QJsonObject o = item.toObject();
+            const QString key = o.value(QStringLiteral("key")).toString().trimmed().left(40);
+            const QString action = o.value(QStringLiteral("action")).toString().trimmed().left(60);
+            QString label = o.value(QStringLiteral("label")).toString().trimmed().left(80);
+            if (key.isEmpty() || action.isEmpty())
+                continue;
+            if (label.isEmpty())
+                label = plugin.name;
+            plugin.shortcuts << QJsonObject{{QStringLiteral("key"), key},
+                                            {QStringLiteral("action"), action},
+                                            {QStringLiteral("label"), label}};
+        }
         // Generic auth capability (#232): "auth" names the provider
         // core can hand a short-lived token for (google today); a
         // manifest may also declare capabilities.authProvider.
@@ -2022,6 +2038,7 @@ QVariantList Plugins::plugins() const
             {QStringLiteral("languages"), p.languages.join(QStringLiteral(", "))},
             {QStringLiteral("permissions"), p.permissions.join(QStringLiteral(", "))},
             {QStringLiteral("enabled"), p.enabled && !p.policyBlocked},
+            {QStringLiteral("shortcuts"), p.shortcuts.toVariantList()},
             {QStringLiteral("policyBlocked"), p.policyBlocked},
             {QStringLiteral("signedInstall"), p.signedInstall},
             {QStringLiteral("settings"), schema.toVariantList()},

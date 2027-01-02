@@ -274,6 +274,7 @@ my-plugin/
   codes are compared, so `"en"` also covers `en-US`. Omit it (or use
   `["*"]`) to claim every language; an add-on naming the language(s) is
   preferred over a claim-everything one.
+- `shortcuts`: optional list of keyboard shortcuts this add-on adds while it is installed and switched on. Each item is `{"key": "P", "action": "openPodcasts", "label": "Podcasts"}`. LangPlayer registers the key, shows it in the keyboard shortcut list, and runs the named action. The shortcut is removed when the add-on is removed or switched off. It does not fire while typing, and it is ignored when the key is already a built-in app shortcut or another add-on already claimed it. `openPodcasts` opens the Podcasts dialog, and closes it if that dialog is already open. An action the app does not know is ignored.
 - `entry.type`: `python` (Python 3), `node` (system Node), or
   `executable` (a program file in the package, run directly). `entry.file`
   must be a path inside the package. LangPlayer bundles no interpreter, so
