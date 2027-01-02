@@ -378,6 +378,7 @@ ProService::ProService(QObject *parent)
         settings.setValue(QStringLiteral("pro/deviceId"), m_deviceId);
     }
     m_lastSeen = settings.value(QStringLiteral("pro/lastSeen")).toLongLong();
+    m_lastAccountCheck = settings.value(QStringLiteral("pro/lastAccountCheck")).toLongLong();
     loadStored();
     m_wasActive = isActive();
 
@@ -397,12 +398,16 @@ ProService::ProService(QObject *parent)
             }
             emit changed();
         }
+        // Monthly silent check while the app stays open for days.
+        if (signedIn() && !m_busy && monthlyCheckDue(m_lastAccountCheck, QDateTime::currentSecsSinceEpoch()))
+            startRefresh(true);
     });
     m_expiryTimer->start();
 
-    // A stored session re-checks quietly; no session means no network
-    // call at startup, and the signed token alone decides offline.
-    if (signedIn())
+    // A stored session re-checks quietly once a month; no session means
+    // no network call at startup, and the signed token alone decides
+    // offline (30-day cap, no sudden punishment for being offline).
+    if (signedIn() && monthlyCheckDue(m_lastAccountCheck, QDateTime::currentSecsSinceEpoch()))
         QTimer::singleShot(0, this, [this] { startRefresh(true); });
 }
 
@@ -923,9 +928,10 @@ void ProService::handleAccountReply(int status, const QJsonObject &json, const Q
     setBusy(false);
     if (!error.isEmpty()) {
         // Offline: the signed token still decides; nothing is cleared.
-        // Nobody asked for an automatic check, so it must not leave a
-        // problem for the user to deal with.
-        setStatus(error, m_automaticRefresh ? LiveStatus::Kind::Done : LiveStatus::Kind::Problem);
+        // The monthly check is silent: no message, no punishment, and
+        // it stays due so the next online minute retries.
+        if (!m_automaticRefresh)
+            setStatus(error, LiveStatus::Kind::Problem);
         emit changed();
         return;
     }
@@ -961,8 +967,12 @@ void ProService::handleAccountReply(int status, const QJsonObject &json, const Q
     }
     const bool wasActive = isActive();
     m_deviceLimitReached = false;
+    m_lastAccountCheck = QDateTime::currentSecsSinceEpoch();
+    QSettings().setValue(QStringLiteral("pro/lastAccountCheck"), m_lastAccountCheck);
     storeAccount(json);
-    if (!okText.isEmpty())
+    if (m_automaticRefresh && okText.isEmpty() && wasActive == isActive())
+        ; // Monthly check passed quietly: nothing changed, say nothing.
+    else if (!okText.isEmpty())
         setStatus(okText);
     else if (isActive())
         setStatus(tr("Pro is active until %1.").arg(expiresText()));
@@ -976,6 +986,11 @@ void ProService::handleAccountReply(int status, const QJsonObject &json, const Q
         setStatus(m_name.isEmpty() ? tr("Signed in as %1.").arg(m_email)
                                    : tr("Signed in as %1 (%2).").arg(m_name, m_email));
     emit changed();
+}
+
+bool ProService::monthlyCheckDue(qint64 lastCheck, qint64 now)
+{
+    return lastCheck <= 0 || now - lastCheck >= kOfflineCapSeconds;
 }
 
 void ProService::refresh()

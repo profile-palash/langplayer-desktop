@@ -458,6 +458,15 @@ private slots:
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
     }
 
+    void monthlyAccountCheckDueOnceAMonth()
+    {
+        const qint64 now = 1800000000;
+        QVERIFY(ProService::monthlyCheckDue(0, now));                // never checked
+        QVERIFY(!ProService::monthlyCheckDue(now - 24 * 3600, now)); // yesterday
+        QVERIFY(!ProService::monthlyCheckDue(now - 29 * 24 * 3600, now));
+        QVERIFY(ProService::monthlyCheckDue(now - 30 * 24 * 3600, now));
+    }
+
     void catalogFlagsSignatureAndFreeAddonGate()
     {
         // #255: flags grant only when server-signed. Throwaway key.

@@ -243,6 +243,10 @@ public:
     // checkout page was opened), throttled so focus/open events can
     // never loop refreshes.
     Q_INVOKABLE void refreshIfNeeded();
+    // Monthly silent account check: due once a month, never per use.
+    // Offline failure keeps the signed token (30-day cap) and says
+    // nothing; only a real server answer can pause Pro.
+    static bool monthlyCheckDue(qint64 lastCheck, qint64 now);
     // plan: "monthly" ($3/month) or "yearly" ($24/year). Opens the
     // Paddle checkout page the server returns, in the browser.
     Q_INVOKABLE void checkout(const QString &plan);
@@ -451,6 +455,7 @@ private:
     int m_duplicateSubscriptions = 0;
     bool m_checkoutPending = false;
     qint64 m_lastRefreshIfNeeded = 0;
+    qint64 m_lastAccountCheck = 0;
     int m_refreshFixtureOutcome = 0;
     bool m_guideDone = false;
     bool m_onboardingStarted = false;
