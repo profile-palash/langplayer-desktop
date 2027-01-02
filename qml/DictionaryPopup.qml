@@ -41,14 +41,39 @@ Popup {
         const natural = fixed + body.implicitHeight + 8 + topPadding + bottomPadding
         height = Math.max(160, Math.min(natural, p.height - margin * 2))
         x = Math.max(margin, Math.min(p.width - width - margin, anchorPos.x - width / 2))
+        // Outside Cinema the subtitle sits in its own panel under the
+        // video. Keep the card above that panel so the subtitle stays
+        // readable; shrink the card (its body scrolls) if it needs to.
+        let limitBottom = p.height - margin
+        const win = p.Window ? p.Window.window : null
+        const panels = []
+        if (win && win.contentItem)
+            findNamed(win.contentItem, "subtitlePanel", panels)
+        for (const panel of panels) {
+            if (!panel.visible || panel.height <= 0)
+                continue
+            const top = panel.mapToItem(null, 0, 0).y
+            if (top > margin + 120)
+                limitBottom = Math.min(limitBottom, top - margin)
+        }
+        height = Math.max(120, Math.min(height, limitBottom - margin))
         const below = anchorPos.y + 14
         const above = anchorPos.y - 14 - height
-        if (below + height <= p.height - margin)
+        if (below + height <= limitBottom)
             y = below
         else if (above >= margin)
             y = above
         else
-            y = Math.max(margin, p.height - margin - height)
+            y = Math.max(margin, limitBottom - height)
+        if (y + height > limitBottom)
+            y = Math.max(margin, limitBottom - height)
+    }
+
+    function findNamed(it, name, out) {
+        if (it.objectName === name)
+            out.push(it)
+        for (const c of it.children)
+            findNamed(c, name, out)
     }
 
     function playAudio() {
@@ -246,7 +271,7 @@ Popup {
                 Label {
                     Layout.fillWidth: true
                     visible: popup.lookup && !popup.lookup.lookingUp && popup.lookup.entries.length === 0
-                    text: Settings.offlineDictionary ? qsTr("No offline dictionary entry found.")
+                    text: Settings.offlineDictionary ? qsTr("No meaning found in the downloaded dictionaries.")
                           : Plugins.dictionaryAvailable ? qsTr("No dictionary entry found.")
                           : qsTr("No dictionary entry found. Install an online dictionary add-on in Settings → Add-ons for online meanings.")
                     color: Theme.muted

@@ -30,6 +30,9 @@ qt_add_library(langplayer_core STATIC)
 
 set(langplayer_qml
   qml/Main.qml
+  qml/AppButton.qml
+  qml/AppSwitch.qml
+  qml/AppTextField.qml
   qml/Theme.qml
   qml/Icon.qml
   qml/IconButton.qml
@@ -55,6 +58,38 @@ set(langplayer_qml
   qml/PodcastDialog.qml
   qml/AsrDialog.qml
   qml/SpeechLanguageList.qml
+  qml/StatusLine.qml
+  qml/SettingsGroup.qml
+  qml/SettingsRow.qml
+  qml/SettingsHint.qml
+  qml/SettingsSwitch.qml
+  qml/JobInvite.qml
+  qml/ProviderPicker.qml
+  qml/SettingsPageColumn.qml
+  qml/SettingsSectionTitle.qml
+  qml/SettingsInfo.qml
+  qml/SettingsLanguagesPage.qml
+  qml/SettingsWatchingPage.qml
+  qml/SettingsSubtitlesPage.qml
+  qml/SettingsBackupPage.qml
+  qml/SettingsLookPage.qml
+  qml/SettingsHelpPage.qml
+  qml/SettingsAddonList.qml
+  qml/SettingsAddonsPage.qml
+  qml/SettingsAccountPage.qml
+  qml/AddonSettings.qml
+  qml/AddonCatalogue.qml
+  qml/VoiceLanguages.qml
+  qml/ProPillButton.qml
+  qml/ProStat.qml
+  qml/ProBenefit.qml
+  qml/AboutLink.qml
+  qml/SettingsCombo.qml
+  qml/SettingsDisclosure.qml
+  qml/SettingsLinkRow.qml
+  qml/SettingsWordsPage.qml
+  qml/SettingsPracticePage.qml
+  qml/SettingsOtherPage.qml
   qml/SettingsDialog.qml
   qml/HistoryDialog.qml
   qml/ShortcutsOverlay.qml)
@@ -86,6 +121,7 @@ qt_add_qml_module(langplayer_core
     src/learning.cpp src/learning.h
     src/wordstore.cpp src/wordstore.h
     src/plugins.cpp src/plugins.h
+    src/supportlog.cpp src/supportlog.h
     src/proservice.cpp src/proservice.h
     src/dictionarypacks.cpp src/dictionarypacks.h
     src/bytesource.cpp src/bytesource.h
@@ -94,6 +130,7 @@ qt_add_qml_module(langplayer_core
     src/secretstore.cpp src/secretstore.h
     src/updatesignature.cpp src/updatesignature.h
     src/languages.cpp src/languages.h
+    src/livestatus.h
     src/mkvtap.cpp src/mkvtap.h
     src/mpvitem.cpp src/mpvitem.h
     src/mpvnode.cpp src/mpvnode.h
@@ -325,7 +362,15 @@ if(LANGPLAYER_BUILD_TESTS)
     add_test(NAME ${name} COMMAND tst_${name})
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
   endforeach()
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME ui_text COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_ui_text.py)
+  endif()
   target_sources(tst_httpsource PRIVATE tests/rangeserver.h)
+  foreach(name ui pluggable session)
+    target_compile_definitions(tst_${name} PRIVATE
+      LANGPLAYER_ADDON_MANIFESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/addon-manifests")
+  endforeach()
   target_compile_definitions(tst_pro PRIVATE
     LANGPLAYER_ACCOUNT_ANSWERS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/account-answers")
 endif()

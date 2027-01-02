@@ -54,12 +54,13 @@ Popup {
 
     parent: Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(820, parent.width - 40)
-    height: Math.min(implicitHeight, parent.height - 40)
+    width: Math.min(parent.width >= 1100 ? 1080 : parent.width - 24, parent.width - 24)
+    height: Math.min(topPadding + bottomPadding + shortcutTitle.implicitHeight + (compact ? 8 : 16) + shortcutGrid.implicitHeight, parent.height - 16)
     modal: true
     focus: true
     Overlay.modal: ModalDim {}
-    padding: 24
+    readonly property bool compact: parent && parent.height < 640
+    padding: compact ? 12 : 24
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     background: Rectangle {
@@ -69,17 +70,35 @@ Popup {
     }
 
     contentItem: ColumnLayout {
-        spacing: 16
+        spacing: overlay.parent && overlay.parent.height < 640 ? 8 : 16
         Label {
+            id: shortcutTitle
             text: qsTr("Keyboard shortcuts")
             font.pixelSize: 20
             font.bold: true
         }
-        GridLayout {
+        // Scrolls when the list is taller than a small window, so the
+        // bottom rows are never cut off.
+        Flickable {
+            id: shortcutScroll
             Layout.fillWidth: true
-            columns: overlay.width > 640 ? 3 : 1
-            columnSpacing: 28
-            rowSpacing: 16
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            Layout.preferredHeight: shortcutGrid.implicitHeight
+            implicitHeight: shortcutGrid.implicitHeight
+            clip: true
+            contentWidth: width
+            contentHeight: shortcutGrid.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            interactive: contentHeight > height
+            ScrollBar.vertical: ScrollBar { policy: shortcutScroll.contentHeight > shortcutScroll.height + 2 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+        GridLayout {
+            id: shortcutGrid
+            width: shortcutScroll.width
+            columns: overlay.width >= 1000 ? 3 : overlay.width >= 480 ? 2 : 1
+            columnSpacing: overlay.width >= 1000 ? 24 : 16
+            rowSpacing: overlay.parent && overlay.parent.height < 640 ? 8 : 16
             Repeater {
                 model: overlay.groups
                 delegate: ColumnLayout {
@@ -87,7 +106,7 @@ Popup {
                     required property var modelData
                     Layout.alignment: Qt.AlignTop
                     Layout.fillWidth: true
-                    spacing: 6
+                    spacing: overlay.compact ? 2 : 6
                     Label {
                         text: group.modelData.title
                         color: Theme.cyan
@@ -101,7 +120,7 @@ Popup {
                             spacing: 10
                             Rectangle {
                                 implicitWidth: Math.max(88, keyLabel.implicitWidth + 12)
-                                implicitHeight: keyLabel.implicitHeight + 6
+                                implicitHeight: keyLabel.implicitHeight + (overlay.compact ? 2 : 6)
                                 radius: 4
                                 color: Theme.raised
                                 border.color: Theme.border
@@ -115,15 +134,17 @@ Popup {
                             }
                             Label {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 text: row.modelData[1]
                                 color: Theme.text
                                 font.pixelSize: 13
-                                elide: Text.ElideRight
+                                wrapMode: Text.Wrap
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 }

@@ -161,6 +161,7 @@ public:
     // Source plugin id recorded with the entry (#230), empty for
     // local/web/legacy entries that only stored a display name.
     Q_INVOKABLE QString recentSourcePluginId(const QString &location) const;
+    bool recentHasStoredSource(const QString &location) const;
     // The subtitle track/language the user chose as the translation for one
     // video (keyed by its source link/path, like watch history), as an opaque
     // descriptor string Session builds. Empty means automatic translation.

@@ -307,7 +307,7 @@ private slots:
         qputenv("LANGPLAYER_PYTHON_DOWNLOAD_URL", QUrl::fromLocalFile(fakePythonPath).toString().toUtf8());
         qputenv("LANGPLAYER_PYTHON_DOWNLOAD_SHA256", fakeSha.toUtf8());
         QVERIFY(plugins.installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
-        QVERIFY(plugins.status().contains(QStringLiteral("Downloading Python")));
+        QVERIFY(plugins.status().contains(QStringLiteral("Getting add-ons ready")));
         QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
 #ifndef Q_OS_WIN
         QCOMPARE(plugins.status(), QStringLiteral("Installed TestSite 1.0.0."));
@@ -317,7 +317,7 @@ private slots:
         // Already downloaded: reused, no second download.
         qputenv("LANGPLAYER_PYTHON_DOWNLOAD_URL", "file:///does-not-exist.zip");
         QVERIFY(plugins.installFromFileForTesting(QUrl::fromLocalFile(zipPath)));
-        QVERIFY(!plugins.status().contains(QStringLiteral("Downloading Python")));
+        QVERIFY(!plugins.status().contains(QStringLiteral("Getting add-ons ready")));
         QTRY_VERIFY_WITH_TIMEOUT(!plugins.busy(), 10000);
 #ifndef Q_OS_WIN
         QCOMPARE(plugins.status(), QStringLiteral("Installed TestSite 1.0.0."));
@@ -551,6 +551,40 @@ private slots:
         QVERIFY(!plugins.voiceAvailable());
         QVERIFY(!plugins.speechAvailable());
         qunsetenv("LANGPLAYER_PLUGIN_DIR");
+    }
+
+    // Issue #253: Whisper's own model list is read now, so it has to
+    // stay the same files the built-in list downloads and checks.
+    void publishedWhisperModelsMatchBuiltIn()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile published(QStringLiteral(LANGPLAYER_ADDON_MANIFESTS_DIR "/whisper-1.0.2.json"));
+        QVERIFY(published.open(QIODevice::ReadOnly));
+        const QString pluginDir = dir.filePath(QStringLiteral("whisper"));
+        QVERIFY(QDir().mkpath(pluginDir));
+        ProService::instance()->setActiveForTesting(true);
+        AppSettings::instance()->setAsrPluginId({});
+        AppSettings::instance()->setPreferredProvider(QStringLiteral("speech"), {});
+        qputenv("LANGPLAYER_PLUGIN_DIR", dir.path().toUtf8());
+        Plugins::instance()->refresh();
+        AsrEngine asr;
+        const QVariantList builtIn = asr.models();
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/plugin.json"), published.readAll()));
+        QVERIFY(writeFile(pluginDir + QStringLiteral("/langplayer-whisper-plugin"), "# fixture\n"));
+        Plugins::instance()->refresh();
+        QCOMPARE(asr.currentEngine(), QStringLiteral("whisper"));
+        const QVariantList own = asr.models();
+        QCOMPARE(own.size(), builtIn.size());
+        for (qsizetype i = 0; i < own.size(); ++i) {
+            QCOMPARE(own.at(i).toMap().value(QStringLiteral("id")), builtIn.at(i).toMap().value(QStringLiteral("id")));
+            QCOMPARE(own.at(i).toMap().value(QStringLiteral("bytes")),
+                     builtIn.at(i).toMap().value(QStringLiteral("bytes")));
+        }
+        QCOMPARE(own.at(3).toMap().value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Medium (best accuracy here) · 514 MB"));
+        qunsetenv("LANGPLAYER_PLUGIN_DIR");
+        Plugins::instance()->refresh();
     }
 
     // Issue #226: Whisper + TinyASR both installed, user picks one,
@@ -2507,7 +2541,7 @@ private slots:
         };
         const QString arabicKey = keyFor(QStringLiteral("Arabic"));
         const QString englishKey = keyFor(QStringLiteral("English"));
-        const QString autoKey = keyFor(QStringLiteral("Auto-generated (English)"));
+        const QString autoKey = keyFor(QStringLiteral("Automatic (English)"));
         QVERIFY(arabicKey.startsWith(QStringLiteral("plugin:")));
         QVERIFY(englishKey.startsWith(QStringLiteral("plugin:")));
         QVERIFY(autoKey.startsWith(QStringLiteral("plugin:")));
@@ -2635,8 +2669,8 @@ private slots:
             return QString();
         };
         const QString englishKey = keyFor(QStringLiteral("English"));
-        const QString autoKey = keyFor(QStringLiteral("Auto-generated (English)"));
-        const QString nowhereKey = keyFor(QStringLiteral("Auto-generated (Nowhere)"));
+        const QString autoKey = keyFor(QStringLiteral("Automatic (English)"));
+        const QString nowhereKey = keyFor(QStringLiteral("Automatic (Nowhere)"));
         QVERIFY(!englishKey.isEmpty() && !autoKey.isEmpty() && !nowhereKey.isEmpty());
 
         QSignalSpy osd(&s, &Session::osd);
@@ -2646,15 +2680,15 @@ private slots:
         QCOMPARE(s.activeText(), QStringLiteral("en manual one"));
         QVERIFY(s.subtitleLoadingLabel().isEmpty());
 
-        // Click Auto-generated (slow add-on download): loading stays
+        // Click Automatic (slow add-on download): loading stays
         // visible the whole time, and clicking it again does not
         // start a second download.
         s.selectSubtitle(autoKey);
-        QVERIFY(s.subtitleLoadingLabel().contains(QStringLiteral("Auto-generated")));
+        QVERIFY(s.subtitleLoadingLabel().contains(QStringLiteral("Automatic")));
         QVERIFY(s.subtitleStatus().contains(QStringLiteral("Loading subtitles")));
         s.selectSubtitle(autoKey);
         QTest::qWait(500);
-        QVERIFY(s.subtitleLoadingLabel().contains(QStringLiteral("Auto-generated")));
+        QVERIFY(s.subtitleLoadingLabel().contains(QStringLiteral("Automatic")));
         // Pick the cached manual track meanwhile: the slow auto track
         // must not override this choice when it arrives.
         s.selectSubtitle(englishKey);
@@ -2663,7 +2697,7 @@ private slots:
         // Re-picking Auto-generated while it is still downloading
         // reuses that download (no second call) and shows loading.
         s.selectSubtitle(autoKey);
-        QVERIFY(s.subtitleLoadingLabel().contains(QStringLiteral("Auto-generated")));
+        QVERIFY(s.subtitleLoadingLabel().contains(QStringLiteral("Automatic")));
         QTRY_COMPARE_WITH_TIMEOUT(s.activeText(), QStringLiteral("en auto one"), 15000);
         QVERIFY(s.subtitleLoadingLabel().isEmpty());
         QFile calls(countFile);
@@ -2718,12 +2752,12 @@ private slots:
         // choice from before hiding must be cleared to Automatic.
         settings->setStudyLang(QStringLiteral("bn"));
         settings->setTranslationChoice(
-            location, QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("kind"), QStringLiteral("plugin")},
-                                                                  {QStringLiteral("language"), QStringLiteral("bn")},
-                                                                  {QStringLiteral("auto"), true},
-                                                                  {QStringLiteral("label"),
-                                                                   QStringLiteral("Auto-generated (Bangla)")}})
-                                            .toJson(QJsonDocument::Compact)));
+            location, QString::fromUtf8(
+                          QJsonDocument(QJsonObject{{QStringLiteral("kind"), QStringLiteral("plugin")},
+                                                    {QStringLiteral("language"), QStringLiteral("bn")},
+                                                    {QStringLiteral("auto"), true},
+                                                    {QStringLiteral("label"), QStringLiteral("Automatic (Bangla)")}})
+                              .toJson(QJsonDocument::Compact)));
 
         Plugins::Plugin plugin;
         plugin.id = QStringLiteral("test.yt");
@@ -2784,12 +2818,12 @@ private slots:
         QVERIFY(labels.contains(QStringLiteral("English")));
         QVERIFY(labels.contains(QStringLiteral("Arabic")));
         QVERIFY(labels.contains(QStringLiteral("Hindi"))); // manual
-        QVERIFY(labels.contains(QStringLiteral("Auto-generated (English)")));
-        QVERIFY(labels.contains(QStringLiteral("Auto-generated (Spanish)")));
-        QVERIFY(labels.contains(QStringLiteral("Auto-generated (Arabic)")));
-        QVERIFY(labels.contains(QStringLiteral("Auto-generated (Portuguese)")));
-        QVERIFY(!labels.contains(QStringLiteral("Auto-generated (Bangla)")));
-        QVERIFY(!labels.contains(QStringLiteral("Auto-generated (Hindi)")));
+        QVERIFY(labels.contains(QStringLiteral("Automatic (English)")));
+        QVERIFY(labels.contains(QStringLiteral("Automatic (Spanish)")));
+        QVERIFY(labels.contains(QStringLiteral("Automatic (Arabic)")));
+        QVERIFY(labels.contains(QStringLiteral("Automatic (Portuguese)")));
+        QVERIFY(!labels.contains(QStringLiteral("Automatic (Bangla)")));
+        QVERIFY(!labels.contains(QStringLiteral("Automatic (Hindi)")));
         // Off + 3 manual + original auto + 3 HLS auto.
         QCOMPARE(labels.size(), 8);
         QVERIFY(s.subtitleLoadingLabel().isEmpty()); // dead study track not auto-loaded
@@ -2799,15 +2833,17 @@ private slots:
         settings->setStudyLang(study);
     }
 
-    // Finished add-on status messages clear themselves; video fit choice
-    // round-trips through Settings (Fit is the default in the menus).
-    void statusAutoClearAndVideoFit()
+    // A failed install says so, as a problem (the status line in Settings
+    // decides when it goes); video fit choice round-trips through
+    // Settings (Fit is the default in the menus).
+    void statusKindAndVideoFit()
     {
         Plugins *plugins = Plugins::instance();
         QVERIFY(!plugins->installFromFileForTesting(QUrl::fromLocalFile(QStringLiteral("/nonexistent.zip"))));
         QVERIFY(!plugins->status().isEmpty());
         QVERIFY(!plugins->busy());
-        QTRY_VERIFY_WITH_TIMEOUT(plugins->status().isEmpty(), 8000);
+        QVERIFY(plugins->liveStatus().value(QStringLiteral("problem")).toBool());
+        QCOMPARE(plugins->liveStatus().value(QStringLiteral("text")).toString(), plugins->status());
 
         AppSettings *settings = AppSettings::instance();
         const QString before = settings->videoFit();

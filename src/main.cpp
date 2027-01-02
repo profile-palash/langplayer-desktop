@@ -2,6 +2,7 @@
 // a transcript, instant previous / repeat / next subtitle, word lookup and translation.
 
 #include "session.h"
+#include "supportlog.h"
 
 #include <QCommandLineParser>
 #include <QDateTime>
@@ -110,6 +111,15 @@ void scheduleScreenshot(QGuiApplication &app, QQmlApplicationEngine &engine, con
 
 int main(int argc, char *argv[])
 {
+    // Warnings and errors go to the in-memory support log, with private
+    // data removed when copied.
+    static QtMessageHandler previousHandler =
+        qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &context, const QString &message) {
+            if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
+                SupportLog::instance()->add(message);
+            if (previousHandler)
+                previousHandler(type, context, message);
+        });
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
     // EGL on X11 too: mpv's VAAPI interop needs an EGL context, GLX can't share frames with it.
     if (qEnvironmentVariableIsEmpty("QT_XCB_GL_INTEGRATION"))

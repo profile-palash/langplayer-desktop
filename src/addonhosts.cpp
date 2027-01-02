@@ -81,7 +81,7 @@ void AddonHosts::askTutorWith(int providerIndex, const QString &mode, const QStr
     if (providerIndex >= addons.size()) {
         m_tutorBusy = false;
         m_tutorError = tr("The AI tutor add-on could not answer. Check its settings "
-                          "under All settings → Installed plugins.");
+                          "in Settings → Practice.");
         emit changed();
         return;
     }
@@ -311,7 +311,7 @@ void AddonHosts::searchPodcasts(const QString &query)
             if (!error.isEmpty() || !json.value(QStringLiteral("ok")).toBool()) {
                 m_episodes.clear();
                 m_podcastError = error.isEmpty() ? tr("The podcast add-on could not load episodes. Check its "
-                                                      "settings under All settings → Installed plugins.")
+                                                      "settings in Settings → Watching.")
                                                  : error;
             } else {
                 m_episodes = validatedEpisodes(json.value(QStringLiteral("episodes")));

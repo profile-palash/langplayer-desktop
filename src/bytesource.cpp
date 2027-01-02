@@ -147,7 +147,8 @@ private:
             }
         } else if (status == 200) {
             if (m_requestPos > 0) {
-                m_src->m_error = QStringLiteral("The server ignored a Range request, so it can't seek.");
+                m_src->m_error =
+                    QCoreApplication::translate("ByteSource", "This online video cannot jump to another time.");
             } else if (!m_src->m_headers) {
                 m_src->m_rangeOk = false;
                 const QVariant len = m_reply->header(QNetworkRequest::ContentLengthHeader);
@@ -284,7 +285,8 @@ bool HttpByteSource::open(QString *error)
     QDeadlineTimer deadline(30000);
     while (!m_headers && m_error.isEmpty() && !m_cancelled) {
         if (!m_cond.wait(&m_mutex, deadline)) {
-            m_error = QStringLiteral("Timed out connecting to the server.");
+            m_error = QCoreApplication::translate(
+                "ByteSource", "The video server took too long to answer. Check your internet and try again.");
             break;
         }
     }
@@ -303,7 +305,8 @@ qint64 HttpByteSource::read(char *buf, qint64 maxLen)
     QMutexLocker lock(&m_mutex);
     while (availableLocked() == 0 && !m_eof && m_error.isEmpty() && !m_cancelled) {
         if (!m_cond.wait(&m_mutex, QDeadlineTimer(60000))) {
-            m_error = QStringLiteral("The server stopped sending data.");
+            m_error = QCoreApplication::translate("ByteSource",
+                                                  "The video stopped loading. Check your internet and try again.");
             break;
         }
     }

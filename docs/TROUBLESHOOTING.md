@@ -108,7 +108,7 @@ choice is remembered per video.
 
 ## Word lookups find nothing offline
 
-With **Use offline dictionary only** on (Settings → Dictionary), only downloaded
+With **Only use downloaded dictionaries** on (Settings → Words), only downloaded
 dictionary packs are asked. Install a pack for your study language in Settings →
 **Add-ons**, or turn the switch off to use the online dictionary again.
 
@@ -130,7 +130,7 @@ stays paused on purpose.
 The subtitle and translation menus are separate icon buttons on the player
 controls, and each has a search box at the top. Type part of the language name
 to filter the list. The same goes for Settings: use **Search settings** at the
-top of **All settings**.
+top of **Settings**.
 
 ## Touchpad gestures do something I did not expect
 
@@ -138,7 +138,7 @@ Touchpad gestures on the video are on by default: tap pauses or resumes,
 two-finger tap repeats the subtitle, swipe left goes to the next
 subtitle and swipe right to the previous, two-finger scroll changes volume and moves
 5 seconds, and pinch or double tap enters or leaves fullscreen. Turn them
-off in Settings → Video → **Touchpad gestures on the video**. With the
+off in Settings → Watching → **Touchpad gestures on the video**. With the
 mouse, drag left for the next subtitle or right for the previous; click pauses
 or resumes and double click toggles fullscreen.
 

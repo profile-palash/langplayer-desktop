@@ -695,7 +695,7 @@ void WordLookup::speak()
     const int serial = ++m_speechSerial;
     setSpeechError({});
 
-    // Who speaks is the user's choice in Settings → Dictionary →
+    // Who speaks is the user's choice in Settings → Words →
     // Pronunciation (#161). Computer voice means Qt text-to-speech
     // only: the voice add-on is never called, even when installed.
     // Voice means the voice add-on speaks; if it was removed or
@@ -721,10 +721,10 @@ void WordLookup::speak()
                 if (message.startsWith(QStringLiteral("voice-not-downloaded")) ||
                     message.contains(QStringLiteral("download"), Qt::CaseInsensitive))
                     setSpeechError(tr("This downloaded voice is not downloaded yet. Download it in "
-                                      "Settings → Installed plugins, then try again."));
+                                      "Settings → Words, then try again."));
                 else
                     setSpeechError(tr("The downloaded voice could not speak this word. Check the "
-                                      "downloaded voices in Settings → Installed plugins."));
+                                      "downloaded voices in Settings → Words."));
             });
             return;
         }

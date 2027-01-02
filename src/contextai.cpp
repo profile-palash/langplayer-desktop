@@ -47,7 +47,7 @@ void ContextAi::explain(const QString &word, const QStringList &lines, const QSt
     if (settings->offlineDictionary()) {
         // Offline dictionary only: word help is an outside service, so it is
         // not asked. The offline dictionary content is what gets saved.
-        finish(serial, {}, tr("Offline dictionary is on, so word help is not asked online."));
+        finish(serial, {}, tr("Only downloaded dictionaries is on, so word help is not asked online."));
         return;
     }
 

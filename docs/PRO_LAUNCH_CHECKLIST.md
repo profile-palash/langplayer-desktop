@@ -147,7 +147,7 @@ production, light and dark, no real email/payment details visible:
 4. Computers list (3 used), 4th-computer paused state, removal cap.
 5. Add-on installed and actually working (video playing, word
    lookup, translation line) — not only the Install button.
-6. Settings All settings / Installed plugins; About; Cinema mode.
+6. Settings sections / Add-ons / Account; Help & about; Cinema mode.
 7. Store set: reuse 1-6 at Store sizes, 9 images, first image is
    the player with subtitles, no sandbox/test wording anywhere.
 
@@ -156,7 +156,7 @@ production, light and dark, no real email/payment details visible:
 - Paid but Pro not active: Refresh on Pro page, check the Google
   email matches the checkout email, check computers list, then
   admin panel subscription/audit before asking for a second payment.
-- Device limit: remove an old computer in Settings → Pro; cap
+- Device limit: remove an old computer in Settings → Account; cap
   reached means support reset after checking the account.
 - Offline expiry: connect once and Refresh; data is never deleted.
 - Refund within 7 days: refund in Paddle, Pro ends, Free stays.

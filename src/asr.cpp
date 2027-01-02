@@ -83,19 +83,19 @@ const QList<AsrEngine::ModelInfo> &AsrEngine::legacyCatalog()
 {
     // Quantized ggml models from the official whisper.cpp Hugging Face repo.
     static const QList<ModelInfo> list = {
-        {QStringLiteral("tiny"), QStringLiteral("Tiny (fast, ~31 MiB q5)"), QStringLiteral("ggml-tiny-q5_1.bin"),
+        {QStringLiteral("tiny"), tr("Fast, 32 MB. Quickest, less accurate."), QStringLiteral("ggml-tiny-q5_1.bin"),
          QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"
                         "ggml-tiny-q5_1.bin"),
          32152673, QStringLiteral("818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7")},
-        {QStringLiteral("base"), QStringLiteral("Base (default, ~57 MiB q5)"), QStringLiteral("ggml-base-q5_1.bin"),
+        {QStringLiteral("base"), tr("Good, 60 MB. The usual choice."), QStringLiteral("ggml-base-q5_1.bin"),
          QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"
                         "ggml-base-q5_1.bin"),
          59707625, QStringLiteral("422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898")},
-        {QStringLiteral("small"), QStringLiteral("Small (~181 MiB q5)"), QStringLiteral("ggml-small-q5_1.bin"),
+        {QStringLiteral("small"), tr("Better, 190 MB. Slower, more accurate."), QStringLiteral("ggml-small-q5_1.bin"),
          QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"
                         "ggml-small-q5_1.bin"),
          190085487, QStringLiteral("ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb")},
-        {QStringLiteral("medium"), QStringLiteral("Medium (~514 MiB q5)"), QStringLiteral("ggml-medium-q5_0.bin"),
+        {QStringLiteral("medium"), tr("Best, 539 MB. Slowest, most accurate."), QStringLiteral("ggml-medium-q5_0.bin"),
          QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"
                         "ggml-medium-q5_0.bin"),
          539212467, QStringLiteral("19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f")},
@@ -112,12 +112,15 @@ QList<AsrEngine::ModelInfo> AsrEngine::catalog() const
         QList<ModelInfo> out;
         for (const QJsonValue &item : info.modelCatalogue) {
             const QJsonObject row = item.toObject();
-            out << ModelInfo{row.value(QStringLiteral("id")).toString(),
-                             row.value(QStringLiteral("label")).toString(),
-                             row.value(QStringLiteral("file")).toString(),
-                             row.value(QStringLiteral("url")).toString(),
-                             row.value(QStringLiteral("sizeBytes")).toVariant().toLongLong(),
-                             row.value(QStringLiteral("sha256")).toString()};
+            const qint64 bytes = row.value(QStringLiteral("sizeBytes")).toVariant().toLongLong();
+            QString label = row.value(QStringLiteral("label")).toString();
+            // The picker shows only the label, and a model can be
+            // hundreds of MB: say so before the user downloads it.
+            if (bytes > 0)
+                label = tr("%1 · %2 MB").arg(label, QString::number(double(bytes) / 1048576, 'f', 0));
+            out << ModelInfo{
+                row.value(QStringLiteral("id")).toString(),  label, row.value(QStringLiteral("file")).toString(),
+                row.value(QStringLiteral("url")).toString(), bytes, row.value(QStringLiteral("sha256")).toString()};
         }
         if (!out.isEmpty())
             return out;
@@ -204,6 +207,20 @@ void AsrEngine::setError(const QString &text)
     emit errorTextChanged();
 }
 
+void AsrEngine::setDownloadStatus(const QString &text, LiveStatus::Kind kind)
+{
+    m_downloadLive.set(text, kind);
+    emit downloadStatusChanged();
+}
+
+QString AsrEngine::languageName(const QString &code) const
+{
+    for (const QVariant &v : m_languages)
+        if (v.toMap().value(QStringLiteral("code")).toString() == code)
+            return v.toMap().value(QStringLiteral("name")).toString();
+    return code;
+}
+
 void AsrEngine::setProgress(double p)
 {
     p = qBound(0.0, p, 1.0);
@@ -256,6 +273,8 @@ void AsrEngine::cancel()
     setDownloading(false);
     setTranscribing(false);
     setProgress(0);
+    if (m_downloadLive.kind == LiveStatus::Kind::Working)
+        setDownloadStatus({}, LiveStatus::Kind::Done);
     if (wasBusy)
         setStatus(tr("Subtitle making stopped."));
 }
@@ -268,7 +287,7 @@ void AsrEngine::downloadModel(const QString &id)
     }
     ModelInfo found;
     if (!findModel(id, &found)) {
-        setError(tr("Unknown model."));
+        setError(tr("Unknown quality."));
         return;
     }
     const ModelInfo *info = &found;
@@ -278,7 +297,7 @@ void AsrEngine::downloadModel(const QString &id)
     }
     if (modelInstalled(id)) {
         setCurrentModel(id);
-        setStatus(tr("Model already downloaded."));
+        setStatus(tr("Already downloaded."));
         emit modelsChanged();
         return;
     }
@@ -297,7 +316,7 @@ void AsrEngine::deleteModel(const QString &id)
         QFile::remove(legacy + QStringLiteral(".part"));
     }
     emit modelsChanged();
-    setStatus(tr("Model removed."));
+    setStatus(tr("Removed."));
 }
 
 void AsrEngine::startDownload(const ModelInfo &info)
@@ -309,6 +328,7 @@ void AsrEngine::startDownload(const ModelInfo &info)
     setDownloading(true);
     setProgress(0);
     setStatus(tr("Downloading %1…").arg(info.label));
+    setDownloadStatus(m_statusText, LiveStatus::Kind::Working);
     QDir().mkpath(modelsDir());
 
     // Stream the model to a partial file beside its destination,
@@ -330,28 +350,33 @@ void AsrEngine::startDownload(const ModelInfo &info)
             setDownloading(false);
             if (cancel->load() || result.cancelled) {
                 setStatus(tr("Download cancelled."));
+                setDownloadStatus(m_statusText, LiveStatus::Kind::Done);
                 setProgress(0);
                 return;
             }
             if (result.tooLarge || (result.ok && (result.bytes != info.bytes || result.sha256 != info.sha256))) {
                 QFile::remove(partial);
-                setError(tr("Model download did not match its checksum. Try again."));
+                setError(tr("The download was damaged. Please try again."));
+                setDownloadStatus(m_errorText, LiveStatus::Kind::Problem);
                 emit failed(m_errorText);
                 return;
             }
             if (!result.ok) {
                 setError(result.errorString);
+                setDownloadStatus(m_errorText, LiveStatus::Kind::Problem);
                 emit failed(result.errorString);
                 return;
             }
             QString saveError;
             if (!StreamDownload::replaceFile(partial, path, &saveError)) {
-                setError(tr("Couldn't save model to %1").arg(path));
+                setError(tr("Could not save the download on this computer.").arg(path));
+                setDownloadStatus(m_errorText, LiveStatus::Kind::Problem);
                 emit failed(m_errorText);
                 return;
             }
             setProgress(1);
             setStatus(tr("Downloaded %1.").arg(info.label));
+            setDownloadStatus(m_statusText, LiveStatus::Kind::Done);
             setCurrentModel(info.id);
             emit modelsChanged();
             if (m_generateAfterDownload) {
@@ -363,6 +388,8 @@ void AsrEngine::startDownload(const ModelInfo &info)
         [this](qint64 received, qint64 total) {
             if (total > 0)
                 setProgress(double(received) / double(total));
+            if (m_downloadLive.setProgress(received, total))
+                emit downloadStatusChanged();
         });
 }
 
@@ -402,7 +429,7 @@ void AsrEngine::generate(const QString &mediaPath, double startSeconds, double d
     const QString id = currentModel();
     ModelInfo found;
     if (!findModel(id, &found)) {
-        setError(tr("Pick an ASR model in Settings."));
+        setError(tr("Choose a subtitle quality first."));
         emit failed(m_errorText);
         return;
     }
@@ -451,7 +478,7 @@ void AsrEngine::startTranscription(const QString &mediaPath, double startSeconds
     setProgress(0);
     if (sessionSelected())
         startTinySession();
-    setStatus(streaming ? tr("Waiting for stream buffer…") : tr("Extracting audio…"));
+    setStatus(streaming ? tr("Waiting for the video to load…") : tr("Reading the sound…"));
     followPlayhead();
     transcribeNextChunk();
 }
@@ -530,7 +557,7 @@ void AsrEngine::onPlayerSeekSettled()
     if (!followPlayhead())
         return;
     ++m_chunkEpoch; // in-flight chunk may still emit cues, but must not pin the cursor
-    setStatus(tr("Following playhead to %1 s…").arg(int(m_cursor)));
+    setStatus(tr("Following the video to %1 s…").arg(int(m_cursor)));
     if (m_extractInFlight)
         return; // completion handler will retarget
     m_bufferWaitTimer.stop();
@@ -581,9 +608,9 @@ void AsrEngine::waitForBufferThenRun()
         m_bufferWaitTicks = 0;
         const double pos = m_player ? m_player->position() : m_cursor;
         if (isCovered(0, m_end) || (m_cuesEmitted > 0 && isCovered(qMax(0.0, pos - 1.0), qMin(m_end, pos + 30.0)))) {
-            setStatus(tr("Caught up at playhead (%1 lines). Seek to continue unfinished parts.").arg(m_cuesEmitted));
+            setStatus(tr("Subtitles are ready up to here. Keep watching to get more.").arg(m_cuesEmitted));
         } else {
-            setStatus(tr("Caught up at playhead. Seek to an unfinished part to continue."));
+            setStatus(tr("Subtitles are ready up to here. Keep watching to get more."));
         }
         return;
     }
@@ -607,12 +634,12 @@ void AsrEngine::waitForBufferThenRun()
     }
     ++m_bufferWaitTicks;
     const double pos = m_player ? m_player->position() : 0;
-    setStatus(tr("Waiting for played/cached audio at %1 s… (now at %2 s)").arg(int(m_cursor)).arg(int(pos)));
+    setStatus(tr("Waiting for the video to load at %1 s (now at %2 s)…").arg(int(m_cursor)).arg(int(pos)));
     if (m_bufferWaitTicks > 450) {
         // Don't die on a seek gap — keep following the playhead instead.
         m_bufferWaitTicks = 0;
         followPlayhead();
-        setStatus(tr("Still waiting at %1 s — keep playing, or seek elsewhere.").arg(int(m_cursor)));
+        setStatus(tr("Still waiting at %1 s. Keep playing, or jump to another part.").arg(int(m_cursor)));
     }
 }
 
@@ -636,7 +663,7 @@ void AsrEngine::transcribeNextChunk()
         if (m_cuesEmitted == 0 && isCovered(m_origin, m_end)) {
             m_bufferWaitTimer.stop();
             setTranscribing(false);
-            const QString msg = tr("No speech found. Try another audio track, or let the stream buffer further.");
+            const QString msg = tr("No speech found. Try another audio track, or wait for more of the video to load.");
             setError(msg);
             setStatus(msg);
             emit failed(msg);
@@ -654,8 +681,8 @@ void AsrEngine::transcribeNextChunk()
         }
         // Stay alive so a later seek into an unfinished hole can resume.
         setStatus(m_cuesEmitted > 0
-                      ? tr("Caught up at playhead (%1 lines). Seek to continue unfinished parts.").arg(m_cuesEmitted)
-                      : tr("Caught up at playhead. Seek to an unfinished part to continue."));
+                      ? tr("Subtitles are ready up to here. Keep watching to get more.").arg(m_cuesEmitted)
+                      : tr("Subtitles are ready up to here. Keep watching to get more."));
         if (!m_bufferWaitTimer.isActive())
             m_bufferWaitTimer.start();
         return;
@@ -678,7 +705,7 @@ void AsrEngine::transcribeNextChunk()
         if (have < qMin(5.0, want)) {
             m_bufferWaitTicks = 0;
             const double pos = m_player ? m_player->position() : 0;
-            setStatus(tr("Waiting for played/cached audio at %1 s… (now at %2 s)").arg(int(m_cursor)).arg(int(pos)));
+            setStatus(tr("Waiting for the video to load at %1 s (now at %2 s)…").arg(int(m_cursor)).arg(int(pos)));
             if (!m_bufferWaitTimer.isActive())
                 m_bufferWaitTimer.start();
             return;
@@ -712,7 +739,7 @@ void AsrEngine::runChunk(double chunkStart, double span)
     const int generation = m_generation;
 
     m_extractInFlight = true;
-    setStatus(tr("Transcribing %1–%2 s…").arg(int(chunkStart)).arg(int(chunkStart + span)));
+    setStatus(tr("Making subtitles…").arg(int(chunkStart)).arg(int(chunkStart + span)));
 
     m_chunkFuture = QtConcurrent::run([this, media, model, lang, aid, headers, chunkStart, span, cancel, epoch,
                                        generation] {
@@ -753,7 +780,7 @@ void AsrEngine::runChunk(double chunkStart, double span)
                         // If the playhead already moved past this chunk, skip it instead of stalling.
                         const double pos = m_player ? m_player->position() : 0;
                         if (pos > chunkStart + span + 2.0 && m_extractFailures >= 2) {
-                            setStatus(tr("Skipped unreadable chunk at %1 s").arg(int(chunkStart)));
+                            setStatus(tr("Skipped a part at %1 s that could not be read.").arg(int(chunkStart)));
                             m_extractFailures = 0;
                             // Don't mark covered — user can seek back later to retry.
                             if (epoch == m_chunkEpoch)
@@ -763,7 +790,7 @@ void AsrEngine::runChunk(double chunkStart, double span)
                             transcribeNextChunk();
                             return;
                         }
-                        setStatus(tr("Chunk not ready at %1 s — waiting for playhead…").arg(int(chunkStart)));
+                        setStatus(tr("The video at %1 s is not loaded yet. Waiting…").arg(int(chunkStart)));
                         m_bufferWaitTicks = 0;
                         if (!m_bufferWaitTimer.isActive())
                             m_bufferWaitTimer.start();
@@ -771,7 +798,7 @@ void AsrEngine::runChunk(double chunkStart, double span)
                     }
                     if (m_extractFailures >= 2 && m_cuesEmitted == 0) {
                         setTranscribing(false);
-                        const QString msg = tr("Couldn't decode audio with libmpv. Try another track or a local file.");
+                        const QString msg = tr("LangPlayer could not read the sound in this video. Try another audio.");
                         setError(msg);
                         setStatus(msg);
                         emit failed(msg);
@@ -1116,6 +1143,7 @@ void AsrEngine::downloadLanguage(const QString &code)
 {
     if (!ProService::instance()->isActive()) {
         setError(ProService::lockedMessage());
+        setDownloadStatus(m_errorText, LiveStatus::Kind::Problem);
         return;
     }
     runLanguageAction(QStringLiteral("download"), code, false);
@@ -1134,10 +1162,17 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
     const int generation = m_generation;
     m_languageBusy = true;
     emit languagesChanged();
+    const QString name = languageName(code);
     if (action == QStringLiteral("download")) {
         setDownloading(true);
-        setStatus(tr("Downloading language pack…"));
+        setStatus(tr("Downloading the language…"));
     }
+    // Making subtitles asks for the pack every time, mostly to find it
+    // is already here: only the buttons in the list report it.
+    if (!thenGenerate && action == QStringLiteral("download"))
+        setDownloadStatus(tr("Downloading %1 for subtitles…").arg(name), LiveStatus::Kind::Working);
+    else if (!thenGenerate && action == QStringLiteral("remove"))
+        setDownloadStatus(tr("Removing %1…").arg(name), LiveStatus::Kind::Working);
     auto *proc = new QProcess(this);
     m_languageProc = proc;
     AddonProcess::prepare(proc);
@@ -1145,7 +1180,7 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
     if (!code.isEmpty())
         args << QStringLiteral("--lang") << code;
     connect(proc, &QProcess::finished, this,
-            [this, proc, action, code, thenGenerate, generation](int exitCode, QProcess::ExitStatus) {
+            [this, proc, action, code, name, thenGenerate, generation](int exitCode, QProcess::ExitStatus) {
                 if (generation != m_generation) {
                     proc->deleteLater();
                     return; // cancelled by a video switch (#247)
@@ -1180,8 +1215,9 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
                 }
                 emit languagesChanged();
                 if (exitCode != 0) {
-                    const QString msg = err.isEmpty() ? tr("Language pack download failed. Try again.") : err;
+                    const QString msg = err.isEmpty() ? tr("The language download failed. Try again.") : err;
                     setError(msg);
+                    setDownloadStatus(msg, LiveStatus::Kind::Problem);
                     if (thenGenerate) {
                         m_generateAfterDownload = false;
                         emit failed(msg);
@@ -1189,8 +1225,13 @@ void AsrEngine::runLanguageAction(const QString &action, const QString &code, bo
                     return;
                 }
                 if (action != QStringLiteral("status")) {
-                    setStatus(action == QStringLiteral("download") ? tr("Language pack ready.")
-                                                                   : tr("Language pack removed."));
+                    setStatus(action == QStringLiteral("download") ? tr("The language is ready.")
+                                                                   : tr("The language was removed."));
+                    if (!thenGenerate)
+                        setDownloadStatus(action == QStringLiteral("download")
+                                              ? tr("%1 is ready for making subtitles.").arg(name)
+                                              : tr("%1 was removed.").arg(name),
+                                          LiveStatus::Kind::Done);
                     if (action == QStringLiteral("download") && !code.isEmpty())
                         AppSettings::instance()->setAsrLanguage(langCode(code));
                     if (action == QStringLiteral("remove") && AppSettings::instance()->asrLanguage() == langCode(code))
@@ -1267,7 +1308,7 @@ void AsrEngine::sendTinyChunk(const QVector<float> &pcm, double chunkStart, doub
     if (!m_tinyProc || m_tinyProc->state() == QProcess::NotRunning) {
         m_extractInFlight = false;
         setTranscribing(false);
-        const QString msg = tr("The speech add-on is not running. Download the language pack first.");
+        const QString msg = tr("The speech add-on is not running. Download the language first.");
         setError(msg);
         emit failed(msg);
         return;
@@ -1368,7 +1409,7 @@ void AsrEngine::finishTinyChunk(const CueList &cues, bool ok)
     if (!ok && m_cuesEmitted == 0 && epoch == m_chunkEpoch) {
         // One failed chunk with nothing yet: keep going like Whisper
         // does for unreadable chunks; the next chunk may work.
-        setStatus(tr("Chunk at %1 s gave no subtitles, continuing…").arg(int(chunkStart)));
+        setStatus(tr("No subtitles found at %1 s. Continuing…").arg(int(chunkStart)));
     }
     transcribeNextChunk();
 }

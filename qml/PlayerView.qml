@@ -36,7 +36,8 @@ Item {
             Layout.margins: view.cinema ? 0 : 12
             Layout.topMargin: view.cinema ? 0 : 12
             Layout.bottomMargin: view.cinema ? 0 : 4
-            spacing: 0
+            // Study: a clear gap between the video side and the transcript.
+            spacing: view.layoutName === "study" ? 12 : 0
 
             ColumnLayout {
                 Layout.fillWidth: true
@@ -133,29 +134,6 @@ Item {
                 text: qsTr("© %1 LangPlayer. Md Palash Hossain.").arg(new Date().getFullYear())
                 color: Theme.muted
                 font.pixelSize: 12
-            }
-            Row {
-                anchors.right: parent.right
-                anchors.rightMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 12
-                Label {
-                    text: stage.player.hwdecCurrent.length > 0 && stage.player.hwdecCurrent !== "no" ? qsTr("hw: %1").arg(stage.player.hwdecCurrent) : qsTr("hw: off")
-                    color: Theme.muted
-                    font.pixelSize: 12
-                    font.family: Theme.mono
-                }
-                Label {
-                    text: qsTr("cache: %1 s").arg(Math.round(stage.player.cacheDuration))
-                    color: Theme.muted
-                    font.pixelSize: 12
-                    font.family: Theme.mono
-                    ToolTip.visible: cacheHover.hovered
-                    ToolTip.text: qsTr("How far ahead the video is buffered in memory")
-                    HoverHandler {
-                        id: cacheHover
-                    }
-                }
             }
         }
     }

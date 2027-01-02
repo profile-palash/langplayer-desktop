@@ -30,7 +30,7 @@ subtitle search, video source (per host), podcast, backup, Practice games
 (per game kind), and themes. Core never special-cases a plugin id or name:
 labels come from your manifest `name`, and selection is generic.
 
-- **Preferred add-on picker.** Settings → Installed plugins lists a
+- **Preferred add-on picker.** the matching Settings section lists a
   Preferred add-on choice for every capability with an installed provider
   (for example `translate`, `source:example.com`, `word-game:match`).
   Automatic keeps today's choice: manifest `priority` (lower first), then
@@ -50,6 +50,8 @@ labels come from your manifest `name`, and selection is generic.
   and `directPlaylist`. A manifest that declares capabilities is taken at
   its word; old manifests without them get type defaults for one release.
   Setup after install runs only for add-ons declaring `setup`.
+  `voice-catalogue` means the same as `downloadableVoices`, and
+  `model-catalogue` the same as `downloadableModels`.
 - **Category.** `"category": "video|subtitle|translation|dictionary|ai|
   games|themes|backup|other"` (or your own word) decides the Add-ons
   filter/group. Unknown types land in Other or their own group, never
@@ -66,9 +68,13 @@ labels come from your manifest `name`, and selection is generic.
   refresh — use it when an update stops asking for a key.
 - **Model catalogue.** Any add-on may declare
   `"modelCatalogue": [{"id","label","file","url","sha256","sizeBytes",
-  "languages","maxVersion"}]`. URLs must be HTTPS with a SHA-256; core's
-  generic installer streams, verifies, and stores files under
-  `plugin-data/<id>/models/`, with Download/Remove in Installed plugins.
+  "languages","maxVersion"}]`, or the same list as
+  `{"models": [...]}`; `size` works as well as `sizeBytes`. URLs must be
+  HTTPS with a SHA-256; core's generic installer streams, verifies, and
+  stores files under `plugin-data/<id>/models/`, with Download/Remove in
+  the matching Settings section (speech models are under Make subtitles instead). An
+  item without its own `url` and `file` is left to the add-on and gets no
+  row.
 - **Install policy.** Add-ons installed through LangPlayer (signed Pro
   download) carry a signed marker and run. A folder copied in by hand is
   unsigned and **does not run in production builds**; it is listed with a
@@ -418,7 +424,7 @@ users to only install plugins from people they trust. As an author:
 
 A voice add-on speaks a word when the user taps a word's speaker button (or
 auto-play speaks a clicked word). Who speaks is the user's choice in
-**Settings → Dictionary → Pronunciation**: **Computer voice** (the built-in
+**Settings → Words → Say the word aloud**: **Computer voice** (the built-in
 voices on the computer, always offered) or **Piper voice** (offered only
 while a voice add-on is installed and switched on). No voice engine or
 voice model is ever bundled in LangPlayer.
@@ -428,7 +434,7 @@ voice model is ever bundled in LangPlayer.
 - Piper voice chosen and your add-on is installed and switched on:
   LangPlayer asks it to speak (20-second limit). If it fails, crashes,
   answers without `ok`, or takes too long, the user sees one plain error
-  pointing at **Settings → Installed plugins** — the computer voice does
+  pointing at **the matching Settings section** — the computer voice does
   not silently cover for it, so the user learns the downloaded voice needs
   attention. Keep diagnostics on stderr; your message is only used to tell
   "not downloaded yet" apart from other failures (include the word
@@ -479,13 +485,13 @@ On failure, print the usual error object instead (still exit normally):
 
 A voice add-on whose voices are per-language downloads (Piper) also
 answers three more actions. LangPlayer shows one row per language under
-**Settings → Installed plugins** for the enabled voice add-on, with the
+**the matching Settings section** for the enabled voice add-on, with the
 size in MB, whether it is downloaded, and a Download or Remove button.
 Nothing is downloaded until the user taps Download there: `speak` must
 **never** download a voice on its own. If the language voice is not
 downloaded, `speak` answers an error whose message contains the word
 "download" (for example `"The Spanish voice is not downloaded yet."`), and
-LangPlayer tells the user to download it in Settings → Installed plugins.
+LangPlayer tells the user to download it in the matching Settings section.
 
 `{ "action": "status" }` — list every language voice you offer. This runs
 when Settings opens and after each download/remove, so keep it a quick
@@ -525,8 +531,8 @@ and exit; setup failure is not fatal. A voice with nothing to prepare may
 answer setup with the error object.
 
 Test the contract directly, then package and install it like a source
-plugin (above), choose Piper voice in Settings → Dictionary →
-Pronunciation, download a language in Settings → Installed plugins, and
+plugin (above), choose the Piper voice in Settings → Words, download a
+language voice there, and
 tap a word's speaker button:
 
 ```sh
@@ -658,8 +664,7 @@ subtitle lines, using an outside AI service of its own choosing. Manifest
 `"type": "context"`, `"hosts": []`, permissions `["network"]`. Word help
 is add-on only — there is no built-in Context provider and no AI settings
 in LangPlayer itself. Declare your service/key/model/prompt fields as
-add-on settings (below); LangPlayer shows them under All settings →
-Installed plugins, stores them on the user's computer, and passes
+add-on settings (below); LangPlayer shows them under the matching Settings section, stores them on the user's computer, and passes
 them as request `settings`. Word help UI shows only while a context
 add-on is installed and enabled. Request:
 `{"action":"explain","word":...,"lines":[...],"studyLang":...,"nativeLang":...,"settings":{...}}`
@@ -672,7 +677,7 @@ translation is a separate translate add-on
 ## Add-on settings
 
 Any add-on may declare settings in its manifest. LangPlayer renders them
-under All settings → Installed plugins, stores values per add-on on
+in the matching Settings section, stores values per add-on on
 the user's computer (kept across update/remove/reinstall), and passes
 them on every request as `"settings": {key: value, ...}` with your
 defaults applied. Core does not know what the fields mean, so choices and
@@ -805,7 +810,7 @@ key is the problem. Search is killed after 45 s, download after
 90 s. A download answer (or a quota refusal) may also carry
 `"quota": { "remaining": 17, "used": 3, "resetTimeUtc": "..." }`;
 core keeps the last known counter and shows "Downloads left today"
-beside **Test connection** in All settings → Installed plugins, so a
+beside **Test connection** in the matching Settings section, so a
 daily-limit refusal is plain and never looks like broken search. The
 `test` action checks the service without using a download
 and answers `{ "ok": true, "message": "Connected..." }`; it cannot
@@ -1044,7 +1049,7 @@ restarting.
 
 Dictionary packs are separate downloads, never bundled in the app binary, and
 contain no code. Install one in Settings → Add-ons, or from a file in
-Settings → Dictionary. Word lookups use an installed pack for the study
+Settings → Words. Word lookups use an installed pack for the study
 language first and ask an installed online dictionary add-on when the word is not
 in the pack — unless the user turns on **Use offline dictionary only**, in
 which case no online service is asked for a clicked word at all.
@@ -1076,7 +1081,7 @@ Local subtitle generation runs in a separate speech add-on, not in the app
 binary. Manifest: `"type": "speech"`, `"hosts": []`, an `entry`, plus
 `"speechEngine": "<word>"` and `"sessionMode": "chunk"|"session"`. The
 manifest entry is the contract; core has no fixed list of engines. With
-two speech add-ons installed the user picks in Settings → Make subtitles
+two speech add-ons installed the user picks in Settings → Subtitles
 or in the Generate subtitles dialog; the choice persists.
 
 - **Chunk mode** (Whisper): core runs the entry per audio chunk:
@@ -1169,3 +1174,21 @@ answers `{"ok":true,"episodes":[{"id":"...","title":"...",
 http/https audio/subtitle URLs reach the player, and the Podcasts
 button/dialog appear only while a podcast add-on is installed and
 enabled. Template: `langplayer-plugin-podcast-rss` (built-in common podcasts + your own RSS feed).
+
+## Settings locations and plain labels
+
+Settings is split into job sections: Languages, Watching, Subtitles,
+Words, Practice, Backup, Look and Help & about. An add-on's own settings
+appear in the section for its job, chosen by its type, or by its category
+when the type is unknown. An unknown type with an unknown category goes
+to **Other add-ons**. The Add-ons tab uses the same groups: Videos &
+podcasts, Subtitles, Translation, Words & voices, Practice, Look, Backup
+and Other.
+
+Write labels and messages for people who are learning a language:
+
+- Use short sentences and common words. Say what happened, then what to do.
+- Say **add-on**, or name the job. Do not say plugin, provider, pack or package.
+- Do not show technical reasons. LangPlayer keeps them for **Copy details for support**.
+- Do not write "word(s)". Write "Saved words: 12".
+

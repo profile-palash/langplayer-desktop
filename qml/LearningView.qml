@@ -47,15 +47,21 @@ Item {
     property string wordFileError: ""
     property url pendingWordsFile
 
-    readonly property int colWord: 148
-    readonly property int colStatus: 108
-    readonly property int colMatches: 88
-    readonly property int colStreak: 64
-    readonly property int colSaved: 128
+    readonly property int colWord: narrowList ? 124 : 148
+    readonly property int colStatus: narrowList ? 92 : 108
+    readonly property int colMatches: narrowList ? 84 : 88
+    readonly property int colStreak: narrowList ? 52 : 64
+    // Saved At is hidden in a small window so the other columns fit.
+    readonly property int colSaved: narrowList ? 0 : 128
     readonly property int colGo: 24
     readonly property var currentGame: tab.startsWith("game:")
                                        ? (game.games.find(g => g.id === tab.slice(5)) || null) : null
     readonly property bool matchPage: page === "main" && currentGame && currentGame.kind === "match"
+    // Small windows: the Saved-time and language dropdowns move to the
+    // second header row so the game tabs keep the full width.
+    readonly property bool narrowHeader: width < 1000
+    readonly property bool narrowList: width < 1000
+    readonly property bool shortWindow: height < 640
     readonly property bool recallPage: page === "main" && currentGame && currentGame.kind === "recall"
     readonly property bool listPage: page === "main" && (tab === "list")
     readonly property bool statsPage: page === "main" && tab === "stats"
@@ -222,7 +228,7 @@ Item {
         view.cueWordId = -1
         view.refreshRows()
         view.syncDetail()
-        view.deleteMessage = qsTr("Deleted %n word(s).", "", deleted)
+        view.deleteMessage = qsTr("Deleted saved words: %n.", "", deleted)
         deleteMessageTimer.restart()
     }
 
@@ -362,7 +368,7 @@ Item {
         opacity: enabled ? 1 : 0.4
         HoverHandler { cursorShape: pill.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         contentItem: Row {
-            spacing: 6
+            spacing: 8
             Icon {
                 visible: pill.iconName.length > 0
                 name: pill.iconName
@@ -399,7 +405,7 @@ Item {
         property int savedCount: 0
         property var games: []
         signal picked(string name)
-        spacing: 6
+        spacing: 8
 
         function styleFill(name) { return tabs.current === name ? Theme.glassStrong : Theme.glass }
         function styleLine(name) { return "transparent" }
@@ -577,7 +583,7 @@ Item {
             }
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 3
+                spacing: 4
                 Label {
                     text: choice.title
                     color: Theme.text
@@ -654,18 +660,31 @@ Item {
         // the saved count, game text size and the score.
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 10
+            spacing: 8
 
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
 
-                LearningTabs {
+                Flickable {
+                    id: tabsFlick
                     visible: view.page === "main"
-                    current: view.tab
-                    games: game.games
-                    savedCount: game.totalSaved
-                    onPicked: name => view.tab = name
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 36
+                    Layout.minimumWidth: 0
+                    contentWidth: headerTabs.implicitWidth
+                    contentHeight: 36
+                    clip: true
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    interactive: contentWidth > width
+                    LearningTabs {
+                        id: headerTabs
+                        current: view.tab
+                        games: game.games
+                        savedCount: game.totalSaved
+                        onPicked: name => view.tab = name
+                    }
                 }
                 Label {
                     visible: view.page !== "main"
@@ -674,9 +693,8 @@ Item {
                     font.pixelSize: 16
                     font.bold: true
                 }
-                Item { Layout.fillWidth: true }
                 Label {
-                    visible: view.width >= 900
+                    visible: view.width >= 900 && !view.narrowHeader
                     text: qsTr("Saved")
                     color: Theme.muted
                     font.pixelSize: 13
@@ -685,6 +703,7 @@ Item {
                 PlainComboBox {
                     id: rangeBox
                     objectName: "savedRangeBox"
+                    visible: !view.narrowHeader
                     focusPolicy: Qt.NoFocus
                     implicitWidth: view.width < 900 ? 112 : 128
                     implicitHeight: 36
@@ -707,6 +726,7 @@ Item {
                 }
                 PlainComboBox {
                     id: languageBox
+                    visible: !view.narrowHeader
                     focusPolicy: Qt.NoFocus
                     implicitWidth: view.width < 900 ? 128 : 156
                     implicitHeight: 36
@@ -743,10 +763,35 @@ Item {
                     font.pixelSize: 13
                 }
                 Item { Layout.fillWidth: true }
+                PlainComboBox {
+                    objectName: "savedRangeBoxNarrow"
+                    visible: view.narrowHeader
+                    focusPolicy: Qt.NoFocus
+                    implicitWidth: 104
+                    implicitHeight: 36
+                    model: rangeBox.model
+                    textRole: "label"
+                    currentIndex: rangeBox.currentIndex
+                    onActivated: index => game.range = rangeBox.model[index].key
+                }
+                PlainComboBox {
+                    visible: view.narrowHeader
+                    focusPolicy: Qt.NoFocus
+                    implicitWidth: 116
+                    implicitHeight: 36
+                    model: game.languageChoices
+                    textRole: "name"
+                    currentIndex: languageBox.currentIndex
+                    onActivated: index => {
+                        const choices = game.languageChoices || []
+                        if (index >= 0 && index < choices.length)
+                            game.languageFilter = choices[index].code
+                    }
+                }
                 Row {
                     // Game interface only: Match Game and Context Recall.
                     visible: view.matchPage || view.recallPage || view.genericPage
-                    spacing: 6
+                    spacing: 8
                     Label {
                         text: qsTr("Text")
                         color: Theme.muted
@@ -1017,7 +1062,7 @@ Item {
 
                                 ColumnLayout {
                                     anchors.fill: parent
-                                    anchors.margins: 14
+                                    anchors.margins: 16
                                     spacing: 12
 
                                     RowLayout {
@@ -1033,7 +1078,7 @@ Item {
                                             }
                                             Row {
                                                 anchors.centerIn: parent
-                                                spacing: 6
+                                                spacing: 8
                                                 Icon {
                                                     name: "download"
                                                     size: 14
@@ -1255,14 +1300,14 @@ Item {
 
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.margins: 18
-                            spacing: 14
+                            anchors.margins: 16
+                            spacing: 16
 
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 Label {
-                                    text: qsTr("Cues")
+                                    text: qsTr("Lines")
                                     color: Theme.muted
                                     font.pixelSize: 12
                                     font.bold: true
@@ -1354,7 +1399,7 @@ Item {
                       : game.allSavedCount === 0
                       ? qsTr("No saved words yet. Click a word in a subtitle and choose Save word.")
                       : game.poolCount < 4
-                        ? qsTr("Only %1 saved word(s) in %2. Choose a wider Saved filter above — All shows %3.")
+                        ? qsTr("Saved words in %2: only %1. Choose a wider Saved filter above. All shows %3.")
                               .arg(game.poolCount).arg(view.rangeLabel()).arg(game.allSavedCount)
                         : qsTr("Not enough different meanings in %1 for this meaning source. Choose a wider Saved filter, or save a few more words.").arg(view.rangeLabel())
             }
@@ -1371,7 +1416,7 @@ Item {
                       : game.allSavedCount === 0
                       ? qsTr("No saved words yet. Click a word in a subtitle and choose Save word.")
                       : game.poolCount < 4
-                        ? qsTr("Only %1 saved word(s) in %2. Choose a wider Saved filter above — All shows %3.")
+                        ? qsTr("Saved words in %2: only %1. Choose a wider Saved filter above. All shows %3.")
                               .arg(game.poolCount).arg(view.rangeLabel()).arg(game.allSavedCount)
                         : qsTr("Not enough different meanings in %1 to build choices. Choose a wider Saved filter, or save a few more words.").arg(view.rangeLabel())
             }
@@ -1379,19 +1424,20 @@ Item {
             RowLayout {
                 anchors.fill: parent
                 visible: view.recallPage && (game.recallActive || game.recallComplete)
-                spacing: 18
+                spacing: view.width < 1000 ? 12 : 16
 
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredWidth: 3
+                    Layout.minimumWidth: 0
                     radius: Theme.radius
                     color: Theme.glass
 
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: 18
-                        spacing: 12
+                        anchors.margins: view.shortWindow ? 12 : 16
+                        spacing: view.shortWindow ? 8 : 12
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -1403,7 +1449,7 @@ Item {
                             }
                             Item { Layout.fillWidth: true }
                             PillButton {
-                                text: qsTr("Replay Cue")
+                                text: qsTr("Play line again")
                                 iconName: "play"
                                 iconSize: 14
                                 fill: Theme.glass
@@ -1430,8 +1476,9 @@ Item {
                                 minimumPixelSize: 14
                                 verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 54
+                                // Only as wide as the word, so Speak sits right beside it.
+                                Layout.maximumWidth: Math.max(40, parent.width - 44)
+                                Layout.preferredHeight: view.shortWindow ? 44 : 54
                             }
                             SpeakButton { iconSize: 22; word: game.recallCard.word || "" }
                             Item { Layout.fillWidth: true }
@@ -1457,7 +1504,7 @@ Item {
                                     required property int index
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
-                                    Layout.minimumHeight: 52
+                                    Layout.minimumHeight: view.shortWindow ? 40 : 52
                                     focusPolicy: Qt.NoFocus
                                     hoverEnabled: true
                                     readonly property bool picked: index === game.recallPick
@@ -1513,19 +1560,22 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredWidth: 2
+                    Layout.minimumWidth: 0
                     spacing: 12
 
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        Layout.minimumWidth: 0
+                        clip: true
                         radius: Theme.radius
                         color: Theme.glass
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.margins: 14
+                            anchors.margins: view.shortWindow ? 12 : 16
                             spacing: 8
                             Label {
-                                text: qsTr("Scene Cues (5 Lines)")
+                                text: qsTr("Lines from the scene")
                                 color: Theme.text
                                 font.pixelSize: 16
                                 font.bold: true
@@ -1536,7 +1586,7 @@ Item {
                                     id: cueRow
                                     required property int index
                                     Layout.fillWidth: true
-                                    implicitHeight: Math.max(36, cueLine.implicitHeight + 16)
+                                    implicitHeight: Math.max(view.shortWindow ? 28 : 36, cueLine.implicitHeight + (view.shortWindow ? 8 : 16))
                                     radius: 8
                                     color: index === 2 ? Theme.glassStrong : Theme.glass
                                     Label {
@@ -1561,13 +1611,14 @@ Item {
                         Layout.fillWidth: true
                         radius: Theme.radius
                         color: Theme.glass
+                        Layout.minimumWidth: 0
                         implicitHeight: progressCol.implicitHeight + 28
                         ColumnLayout {
                             id: progressCol
                             width: parent.width - 28
                             x: 14
                             y: 14
-                            spacing: 10
+                            spacing: 8
                             RowLayout {
                                 Layout.fillWidth: true
                                 Label {
@@ -1586,7 +1637,7 @@ Item {
                             }
                             RowLayout {
                                 Layout.fillWidth: true
-                                spacing: 10
+                                spacing: 8
                                 StatBox {
                                     Layout.fillWidth: true
                                     caption: qsTr("Right")
@@ -1619,11 +1670,11 @@ Item {
                 RowLayout {
                     visible: game.games.length === 0
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: 8
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: qsTr("Games are add-ons. Install a game in Settings → Add-ons → Games.")
+                        text: qsTr("Games are add-ons. Add a game in Settings → Add-ons → Practice.")
                         color: Theme.muted
                         font.pixelSize: 14
                     }
@@ -1654,7 +1705,7 @@ Item {
                             TextField {
                                 id: searchField
                                 Layout.fillWidth: true
-                                placeholderText: qsTr("Search word, cues, or definition…")
+                                placeholderText: qsTr("Search word, subtitle line, or meaning…")
                                 placeholderTextColor: Theme.muted
                                 color: Theme.text
                                 font.pixelSize: 14
@@ -1799,11 +1850,11 @@ Item {
                     spacing: 12
                     visible: view.shownRows.length > 0
                     Label { text: qsTr("Word"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colWord }
-                    Label { text: qsTr("Subtitle Cue & Context"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true }
+                    Label { text: qsTr("Subtitle line and context"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
                     Label { text: qsTr("Status"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colStatus }
-                    Label { text: qsTr("Matches (R / W)"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colMatches }
+                    Label { text: qsTr("Right / Wrong"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colMatches }
                     Label { text: qsTr("Streak"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colStreak }
-                    Label { text: qsTr("Saved At"); color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colSaved }
+                    Label { text: qsTr("Saved At"); visible: !view.narrowList; color: Theme.muted; font.pixelSize: 12; font.bold: true; Layout.preferredWidth: view.colSaved }
                     Item { Layout.preferredWidth: view.colGo }
                 }
 
@@ -1828,7 +1879,7 @@ Item {
                     Layout.fillHeight: true
                     visible: view.shownRows.length > 0
                     clip: true
-                    spacing: 6
+                    spacing: 8
                     model: view.shownRows
                     boundsBehavior: Flickable.StopAtBounds
                     // Next page loads as the end approaches (#177).
@@ -1878,6 +1929,7 @@ Item {
                             }
                             Column {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 spacing: 2
                                 Label {
                                     width: parent.width
@@ -1919,6 +1971,7 @@ Item {
                                 font.bold: true
                             }
                             Label {
+                                visible: !view.narrowList
                                 Layout.preferredWidth: view.colSaved
                                 text: row.modelData.savedLabel || ""
                                 color: Theme.muted
@@ -1943,7 +1996,7 @@ Item {
                 objectName: "genericGamePage"
                 anchors.fill: parent
                 visible: view.genericPage
-                spacing: 14
+                spacing: 16
 
                 Label {
                     visible: game.gameBusy
@@ -1968,8 +2021,8 @@ Item {
                     color: Theme.glass
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: 22
-                        spacing: 14
+                        anchors.margins: 24
+                        spacing: 16
                         Label {
                             text: game.genericTitle
                             color: Theme.muted
@@ -2031,7 +2084,7 @@ Item {
                         RowLayout {
                             visible: game.genericKind === "input"
                             Layout.fillWidth: true
-                            spacing: 10
+                            spacing: 8
                             TextField {
                                 id: genericInput
                                 Layout.fillWidth: true
@@ -2161,7 +2214,7 @@ Item {
 
                         ColumnLayout {
                             anchors.fill: parent
-                            anchors.margins: 18
+                            anchors.margins: 16
                             spacing: 12
                             RowLayout {
                                 Layout.fillWidth: true
@@ -2180,7 +2233,7 @@ Item {
                                 }
                             }
                             RowLayout {
-                                spacing: 18
+                                spacing: 16
                                 Label { text: "—  " + qsTr("Saved words"); color: Theme.text; font.pixelSize: 12; font.bold: true }
                                 Label { text: "- -  " + qsTr("Match answers"); color: Theme.muted; font.pixelSize: 12 }
                                 Label { text: "···  " + qsTr("Correct answers"); color: Theme.text; font.pixelSize: 12 }
@@ -2342,7 +2395,7 @@ Item {
                     width: Math.min(detailFlick.width, 880)
                     // Center the details block horizontally; text inside stays left-aligned.
                     x: Math.max(0, (detailFlick.width - width) / 2)
-                    spacing: 14
+                    spacing: 16
 
                     PillButton {
                         text: qsTr("← Back")
@@ -2401,7 +2454,7 @@ Item {
                         }
                     }
                     Label {
-                        text: qsTr("Scene cues")
+                        text: qsTr("Lines from the scene")
                         color: Theme.muted
                         font.pixelSize: 12
                     }
@@ -2417,7 +2470,7 @@ Item {
                             color: index === 2 ? Theme.glassStrong : Theme.glass
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.margins: 10
+                                anchors.margins: 8
                                 Label {
                                     text: index === 2 ? qsTr("Line 3") : String(index + 1)
                                     color: index === 2 ? Theme.text : Theme.muted
@@ -2450,7 +2503,7 @@ Item {
                             width: parent.width - 28
                             x: 14
                             y: 14
-                            spacing: 6
+                            spacing: 8
                             Label {
                                 text: view.detailRow && (view.detailRow.source || "").length > 0
                                       ? qsTr("Dictionary · %1").arg(view.detailRow.source)
@@ -2482,7 +2535,7 @@ Item {
                             width: parent.width - 28
                             x: 14
                             y: 14
-                            spacing: 6
+                            spacing: 8
                             Label { text: qsTr("Word help"); color: Theme.muted; font.pixelSize: 12 }
                             Label {
                                 Layout.fillWidth: true
@@ -2497,7 +2550,7 @@ Item {
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 10
+                        spacing: 8
                         StatBox {
                             Layout.fillWidth: true
                             caption: qsTr("Right")
@@ -2535,7 +2588,7 @@ Item {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.muted
-                text: qsTr("Chat, grammar help, or sentence correction from the %1 add-on. Its provider and key settings are under All settings → Installed plugins.").arg(AddonHosts.tutorName)
+                text: qsTr("Chat, grammar help, or sentence correction from the %1 add-on. Its settings are in Practice.").arg(AddonHosts.tutorName)
             }
             RowLayout {
                 spacing: 8
@@ -2622,11 +2675,11 @@ Item {
             ColumnLayout {
                 id: matchControlsCol
                 anchors.fill: parent
-                anchors.margins: 14
-                spacing: 10
+                anchors.margins: 16
+                spacing: 8
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: 8
                     Item { Layout.fillWidth: true }
                     PillButton {
                         text: qsTr("Mixed")
@@ -2742,7 +2795,7 @@ Item {
         }
 
         contentItem: ColumnLayout {
-            spacing: 14
+            spacing: 16
 
             Label {
                 text: qsTr("Delete saved words?")
@@ -2838,7 +2891,7 @@ Item {
                 PillButton {
                     id: deleteConfirmButton
                     objectName: "deleteConfirmButton"
-                    text: qsTr("Delete %1 word(s)").arg(view.deleteCount())
+                    text: qsTr("Delete saved words: %1").arg(view.deleteCount())
                     implicitHeight: 42
                     fill: Theme.text
                     bold: true
@@ -2900,7 +2953,7 @@ Item {
             border.width: 1
         }
         contentItem: ColumnLayout {
-            spacing: 14
+            spacing: 16
             Label {
                 text: qsTr("Load words from a file?")
                 color: Theme.text
@@ -2915,7 +2968,7 @@ Item {
             }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: 8
                 Item { Layout.fillWidth: true }
                 PillButton {
                     objectName: "loadWordsCancelButton"
@@ -2942,7 +2995,7 @@ Item {
                             return
                         }
                         view.refreshRows()
-                        view.wordFileMessage = qsTr("Loaded %n word(s) from the file.", "", added)
+                        view.wordFileMessage = qsTr("Loaded saved words from the file: %n.", "", added)
                         wordFileMessageTimer.restart()
                     }
                 }

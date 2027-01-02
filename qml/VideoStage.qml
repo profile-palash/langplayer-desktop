@@ -59,7 +59,7 @@ Item {
         fillMode: Image.PreserveAspectFit
     }
 
-    // Touchpad gestures on the video (Settings → Video, on by default):
+    // Touchpad gestures on the video (Settings → Watching, on by default):
     // tap pauses/resumes, two-finger tap (right button from the touchpad)
     // repeats the subtitle, double tap toggles fullscreen, and swipe
     // left/right goes to the next/previous subtitle. Two-finger scroll

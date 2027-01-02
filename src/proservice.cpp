@@ -380,7 +380,7 @@ ProService::ProService(QObject *parent)
     // A stored session re-checks quietly; no session means no network
     // call at startup, and the signed token alone decides offline.
     if (signedIn())
-        QTimer::singleShot(0, this, [this] { refresh(); });
+        QTimer::singleShot(0, this, [this] { startRefresh(true); });
 }
 
 ProService *ProService::instance()
@@ -435,15 +435,32 @@ void ProService::setBusy(bool on)
     if (m_busy == on)
         return;
     m_busy = on;
+    if (on) {
+        m_serialBeforeBusy = m_live.serial;
+        m_automaticRefresh = false;
+    }
     emit changed();
 }
 
-void ProService::setStatus(const QString &text)
+void ProService::setStatus(const QString &text, LiveStatus::Kind kind)
 {
-    if (m_status == text)
-        return;
-    m_status = text;
-    emit changed();
+    const bool same = m_live.text == text;
+    m_live.set(text, kind);
+    if (!same)
+        emit changed();
+}
+
+QVariantMap ProService::liveStatus() const
+{
+    LiveStatus live = m_live;
+    if (m_busy) {
+        live.kind = LiveStatus::Kind::Working;
+        // Refresh, a code or removing a computer says nothing of its
+        // own; an old message must not look like the running job.
+        if (live.serial == m_serialBeforeBusy)
+            live.text = tr("Checking your account…");
+    }
+    return live.toMap();
 }
 
 void ProService::loadStored()
@@ -521,6 +538,10 @@ bool ProService::guideRequired() const
 
 bool ProService::onboardingRequired() const
 {
+    // Google sign-in is required for every user (#241): signed out
+    // always shows onboarding (languages first on first run, then
+    // Google), even after the guide was done once. Existing
+    // signed-in and already-Pro users go straight to main below.
     if (!signedIn() && !isActive())
         return true;
     if (guideRequired())
@@ -574,7 +595,7 @@ void ProService::applyEntitlementToken(const QString &token, bool store)
         m_hasClaims = false;
         m_claims = {};
         if (store)
-            setStatus(error);
+            setStatus(error, LiveStatus::Kind::Problem);
         return;
     }
     m_claims = claims;
@@ -879,7 +900,9 @@ void ProService::handleAccountReply(int status, const QJsonObject &json, const Q
     setBusy(false);
     if (!error.isEmpty()) {
         // Offline: the signed token still decides; nothing is cleared.
-        setStatus(error);
+        // Nobody asked for an automatic check, so it must not leave a
+        // problem for the user to deal with.
+        setStatus(error, m_automaticRefresh ? LiveStatus::Kind::Done : LiveStatus::Kind::Problem);
         emit changed();
         return;
     }
@@ -888,7 +911,8 @@ void ProService::handleAccountReply(int status, const QJsonObject &json, const Q
         storeAccount(json);
         m_deviceLimitReached = true;
         m_deviceLimitApplies = true;
-        setStatus(tr("Pro is already used on %1 computers. Remove one computer, then try again.").arg(kDeviceLimit));
+        setStatus(tr("Pro is already used on %1 computers. Remove one computer, then try again.").arg(kDeviceLimit),
+                  LiveStatus::Kind::Problem);
         emit changed();
         return;
     }
@@ -900,7 +924,7 @@ void ProService::handleAccountReply(int status, const QJsonObject &json, const Q
         // only the session is dropped.
         m_sessionToken.clear();
         SecretStore::instance()->remove(QStringLiteral("pro/sessionToken"), QStringLiteral("pro/sessionTokenPlain"));
-        setStatus(tr("Please sign in with Google again."));
+        setStatus(tr("Please sign in with Google again."), LiveStatus::Kind::Problem);
         emit changed();
         return;
     }
@@ -908,7 +932,7 @@ void ProService::handleAccountReply(int status, const QJsonObject &json, const Q
         QString message = json.value(QStringLiteral("message")).toString().trimmed().left(300);
         if (message.isEmpty())
             message = tr("That did not work. Try again in a moment.");
-        setStatus(message);
+        setStatus(message, LiveStatus::Kind::Problem);
         emit changed();
         return;
     }
@@ -932,6 +956,11 @@ void ProService::handleAccountReply(int status, const QJsonObject &json, const Q
 }
 
 void ProService::refresh()
+{
+    startRefresh(false);
+}
+
+void ProService::startRefresh(bool automatic)
 {
     if (m_busy || !signedIn())
         return;
@@ -963,7 +992,8 @@ void ProService::refresh()
                 m_deviceLimitReached = true;
                 m_deviceLimitApplies = true;
                 setStatus(
-                    tr("Pro is already used on %1 computers. Remove one computer, then try again.").arg(kDeviceLimit));
+                    tr("Pro is already used on %1 computers. Remove one computer, then try again.").arg(kDeviceLimit),
+                    LiveStatus::Kind::Problem);
             } else {
                 m_accountPlan = QStringLiteral("free");
                 m_entitlementPaused = false;
@@ -976,6 +1006,7 @@ void ProService::refresh()
         return;
     }
     setBusy(true);
+    m_automaticRefresh = automatic;
     request(QStringLiteral("GET"), QStringLiteral("/api/me"), {}, true,
             [this](int status, const QJsonObject &json, const QString &error) {
                 handleAccountReply(status, json, error, {});
@@ -995,7 +1026,7 @@ void ProService::refreshIfNeeded()
     if (now - m_lastRefreshIfNeeded < 10)
         return;
     m_lastRefreshIfNeeded = now;
-    refresh();
+    startRefresh(true);
 }
 
 void ProService::checkout(const QString &plan)
@@ -1012,7 +1043,7 @@ void ProService::checkout(const QString &plan)
         return;
     }
     if (!signedIn()) {
-        setStatus(tr("Sign in with Google first, then choose Pro."));
+        setStatus(tr("Sign in with Google first, then choose Pro."), LiveStatus::Kind::Problem);
         emit changed();
         return;
     }
@@ -1052,12 +1083,12 @@ void ProService::checkout(const QString &plan)
                         message = json.value(QStringLiteral("message")).toString().trimmed().left(300);
                     if (message.isEmpty())
                         message = tr("Checkout could not be opened. Try again in a moment.");
-                    setStatus(message);
+                    setStatus(message, LiveStatus::Kind::Problem);
                     emit changed();
                     return;
                 }
                 if (!QDesktopServices::openUrl(QUrl(url))) {
-                    setStatus(tr("Checkout could not be opened. Try again in a moment."));
+                    setStatus(tr("Checkout could not be opened. Try again in a moment."), LiveStatus::Kind::Problem);
                 } else {
                     // Returning to the app / opening Settings now
                     // re-checks entitlement by itself (refreshIfNeeded).
@@ -1082,7 +1113,7 @@ void ProService::redeemCode(const QString &code)
         return;
     }
     if (!signedIn()) {
-        setStatus(tr("Sign in with Google first. The code must match your Google email."));
+        setStatus(tr("Sign in with Google first. The code must match your Google email."), LiveStatus::Kind::Problem);
         emit changed();
         return;
     }
@@ -1116,7 +1147,7 @@ bool ProService::handlePlainRefusal(int status, const QJsonObject &json, const Q
     if (!error.isEmpty()) {
         // Offline: nothing changed on the server, nothing is
         // cleared here, and the signed token still decides Pro.
-        setStatus(error);
+        setStatus(error, LiveStatus::Kind::Problem);
         emit changed();
         return true;
     }
@@ -1126,7 +1157,7 @@ bool ProService::handlePlainRefusal(int status, const QJsonObject &json, const Q
         storeAccount(json);
         m_deviceLimitReached = true;
         m_deviceLimitApplies = true;
-        setStatus(tr("Remove one old computer first, then try again."));
+        setStatus(tr("Remove one old computer first, then try again."), LiveStatus::Kind::Problem);
         emit changed();
         return true;
     }
@@ -1135,7 +1166,7 @@ bool ProService::handlePlainRefusal(int status, const QJsonObject &json, const Q
         // refusal shown below and never signs the user out.
         m_sessionToken.clear();
         SecretStore::instance()->remove(QStringLiteral("pro/sessionToken"), QStringLiteral("pro/sessionTokenPlain"));
-        setStatus(tr("Please sign in with Google again."));
+        setStatus(tr("Please sign in with Google again."), LiveStatus::Kind::Problem);
         emit changed();
         return true;
     }
@@ -1143,7 +1174,7 @@ bool ProService::handlePlainRefusal(int status, const QJsonObject &json, const Q
         QString message = json.value(QStringLiteral("message")).toString().trimmed().left(300);
         if (message.isEmpty())
             message = tr("That did not work. Try again in a moment.");
-        setStatus(message);
+        setStatus(message, LiveStatus::Kind::Problem);
         emit changed();
         return true;
     }
@@ -1209,7 +1240,7 @@ void ProService::manageBilling()
                 // One-time Paddle link, opened now and never stored.
                 const QString url = json.value(QStringLiteral("manage_url")).toString();
                 if (!isAllowedManageUrl(url) || !QDesktopServices::openUrl(QUrl(url)))
-                    setStatus(tr("Billing could not be opened. Try again in a moment."));
+                    setStatus(tr("Billing could not be opened. Try again in a moment."), LiveStatus::Kind::Problem);
                 else
                     setStatus(tr("Billing opened in your browser. That link works once; "
                                  "tap Manage billing again for a fresh one."));
@@ -1234,14 +1265,16 @@ void ProService::exportAccountData(const QUrl &file)
             if (handlePlainRefusal(status, json, error))
                 return;
             if (!json.value(QStringLiteral("account")).isObject()) {
-                setStatus(tr("Your account data could not be downloaded. Try again in a moment."));
+                setStatus(tr("Your account data could not be downloaded. Try again in a moment."),
+                          LiveStatus::Kind::Problem);
                 emit changed();
                 return;
             }
             QSaveFile out(target);
             const QByteArray bytes = QJsonDocument(json).toJson(QJsonDocument::Indented);
             if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
-                setStatus(tr("Your account data could not be saved to that file. Choose another place."));
+                setStatus(tr("Your account data could not be saved to that file. Choose another place."),
+                          LiveStatus::Kind::Problem);
                 emit changed();
                 return;
             }
@@ -1319,10 +1352,10 @@ void ProService::signOut()
     clearLocalAccount(tr("Signed out. Add-ons are paused; your saved words and history are safe."), false);
 }
 
-void ProService::fail(const QString &text)
+void ProService::fail(const QString &text, LiveStatus::Kind kind)
 {
     setBusy(false);
-    setStatus(text);
+    setStatus(text, kind);
     if (m_googleServer && m_googleServer->listening()) {
         m_googleServer->markAnswered();
         m_googleServer->setDonePage(text);
@@ -1334,7 +1367,7 @@ void ProService::fail(const QString &text)
 void ProService::cancelSignIn()
 {
     if (m_googleServer && m_googleServer->listening() && !m_googleServer->answered())
-        fail(tr("Sign-in cancelled."));
+        fail(tr("Sign-in cancelled."), LiveStatus::Kind::Done);
 }
 
 void ProService::signInWithGoogle()
@@ -1351,7 +1384,7 @@ void ProService::signInWithGoogle()
         if (query.queryItemValue(QStringLiteral("state")) != m_state)
             return QStringLiteral("This sign-in link is old. Return to LangPlayer and try again.");
         if (!query.queryItemValue(QStringLiteral("error")).isEmpty()) {
-            fail(tr("Google sign-in was cancelled."));
+            fail(tr("Google sign-in was cancelled."), LiveStatus::Kind::Done);
             return QStringLiteral("Sign-in was cancelled. You can close this window.");
         }
         const QString code = query.queryItemValue(QStringLiteral("code"));
@@ -1365,7 +1398,7 @@ void ProService::signInWithGoogle()
         return tr("LangPlayer is finishing sign-in. Return to the app.");
     });
     if (!started) {
-        fail(tr("Could not open a local port for Google sign-in."));
+        fail(tr("Google sign-in could not start on this computer. Please try again."));
         return;
     }
     m_redirect = m_googleServer->redirectUri();
@@ -1421,7 +1454,7 @@ void ProService::exchangeGoogleCode(const QString &code)
                 handleAccountReply(status, json, error, {});
                 if (m_googleServer) {
                     m_googleServer->setDonePage(signedIn() ? tr("LangPlayer is signed in. You can close this window.")
-                                                           : m_status);
+                                                           : m_live.text);
                     m_googleServer->closeAfter(120000);
                 }
             });
@@ -1611,7 +1644,7 @@ void ProService::clearForTesting()
     m_lastRefreshIfNeeded = 0;
     m_refreshFixtureOutcome = 0;
     clearSubscription();
-    m_status.clear();
+    m_live.text.clear();
     m_accountChoice.clear();
     m_planChosen = false;
     m_languagesChosen = false;

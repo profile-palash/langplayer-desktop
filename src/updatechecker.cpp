@@ -65,9 +65,9 @@ bool UpdateChecker::isNewer(const QString &latest, const QString &current)
     return latestVersion > currentVersion;
 }
 
-void UpdateChecker::setStatus(const QString &status)
+void UpdateChecker::setStatus(const QString &status, LiveStatus::Kind kind)
 {
-    m_status = status;
+    m_live.set(status, kind);
     emit changed();
 }
 
@@ -76,7 +76,7 @@ void UpdateChecker::check()
     if (m_checking)
         return;
     m_checking = true;
-    setStatus(tr("Checking for updates…"));
+    setStatus(tr("Checking for updates…"), LiveStatus::Kind::Working);
     checkSource(0);
 }
 
@@ -90,7 +90,7 @@ void UpdateChecker::checkSource(int index)
         m_checking = false;
         m_updateAvailable = false;
         m_latestVersion.clear();
-        setStatus(tr("Could not check for updates. Please try again later."));
+        setStatus(tr("Could not check for updates. Please try again later."), LiveStatus::Kind::Problem);
     };
     QNetworkRequest request(kSources[index].metadata);
     request.setTransferTimeout(15000);

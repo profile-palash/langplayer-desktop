@@ -41,7 +41,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.margins: 12
             Label {
-                text: qsTr("TRANSCRIPT")
+                text: qsTr("All subtitles")
                 color: Theme.muted
                 font.pixelSize: 12
                 font.letterSpacing: 1.2
@@ -49,7 +49,7 @@ Rectangle {
             }
             Item { Layout.fillWidth: true }
             Label {
-                text: qsTr("%n cue(s)", "", panel.session.cues.count)
+                text: qsTr("Lines: %n", "", panel.session.cues.count)
                 color: Theme.cyan
                 font.pixelSize: 12
             }

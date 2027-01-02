@@ -1,5 +1,7 @@
 #pragma once
 
+#include "livestatus.h"
+
 #include <QByteArray>
 #include <QObject>
 #include <QString>
@@ -44,6 +46,7 @@ class GoogleAuth : public QObject
     Q_PROPERTY(QString email READ email NOTIFY emailChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(QVariantMap liveStatus READ liveStatus NOTIFY errorChanged)
 
 public:
     // No default parent: QML must use create() below, so QML and C++ share one instance.
@@ -56,7 +59,8 @@ public:
     bool configured() const;
     QString email() const { return m_email; }
     bool busy() const { return m_busy; }
-    QString error() const { return m_error; }
+    QString error() const { return m_error.text; }
+    QVariantMap liveStatus() const { return m_error.toMap(); }
     QString clientId() const;
     QString clientSecret() const;
 
@@ -95,7 +99,7 @@ private:
     QString m_verifier;
     QString m_redirect;
     QString m_state;
-    QString m_error;
+    LiveStatus m_error;
     qint64 m_accessExpiryMs = 0;
     bool m_busy = false;
 };

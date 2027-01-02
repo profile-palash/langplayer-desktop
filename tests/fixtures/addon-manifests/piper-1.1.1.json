@@ -1,0 +1,194 @@
+{
+  "aliases": [
+    "voice",
+    "read-aloud"
+  ],
+  "apiVersion": 1,
+  "authCapability": {
+    "type": "none",
+    "userKey": false
+  },
+  "author": "Palash",
+  "capabilities": [
+    "voice-speak",
+    "voice-catalogue",
+    "model-catalogue",
+    "offline"
+  ],
+  "category": "AI",
+  "entry": {
+    "file": "main.py",
+    "type": "python"
+  },
+  "help": "Hear words and sentences in a natural voice, on this computer.",
+  "hosts": [],
+  "id": "piper",
+  "languages": [
+    "en",
+    "es",
+    "de",
+    "fr",
+    "bn",
+    "ur"
+  ],
+  "manifestVersion": 2,
+  "modelCatalogue": {
+    "file": "voices.json",
+    "formatVersion": 1,
+    "kind": "voices",
+    "models": [
+      {
+        "configSha256": "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860",
+        "configSize": 4972,
+        "id": "en",
+        "label": "English (US)",
+        "language": "en",
+        "licence": "Public domain (LJ Speech dataset)",
+        "name": "en_US-ljspeech-medium",
+        "sha256": "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22",
+        "size": 63531379
+      },
+      {
+        "configSha256": "0e0dda87c732f6f38771ff274a6380d9252f327dca77aa2963d5fbdf9ec54842",
+        "configSize": 4817,
+        "id": "es",
+        "label": "Spanish (Spain)",
+        "language": "es",
+        "licence": "CC0 (OHF-Voice voice-datasets); fine-tuned from the en_US lessac voice, see THIRD-PARTY-NOTICES.md",
+        "name": "es_ES-davefx-medium",
+        "sha256": "6658b03b1a6c316ee4c265a9896abc1393353c2d9e1bca7d66c2c442e222a917",
+        "size": 63201294
+      },
+      {
+        "configSha256": "974adee790533adb273a1ac88f49027d2a1b8f0f2cf4905954a4791e79264e85",
+        "configSize": 4819,
+        "id": "de",
+        "label": "German",
+        "language": "de",
+        "licence": "CC0 (Thorsten-Voice); fine-tuned from the en_US lessac voice, see THIRD-PARTY-NOTICES.md",
+        "name": "de_DE-thorsten-medium",
+        "sha256": "7e64762d8e5118bb578f2eea6207e1a35a8e0c30595010b666f983fc87bb7819",
+        "size": 63201294
+      },
+      {
+        "configSha256": "39479916c2db192b5ac9764daddd0c744d83e023ad890c6976c0633ae4df8959",
+        "configSize": 4875,
+        "id": "fr",
+        "label": "French",
+        "language": "fr",
+        "licence": "CC BY 4.0 (SIWIS French Speech Synthesis Database, University of Edinburgh); fine-tuned from the en_US lessac voice, see THIRD-PARTY-NOTICES.md",
+        "name": "fr_FR-siwis-medium",
+        "sha256": "641d1ab097da2b81128c076810edb052b385decc8be3381814802a64a73baf99",
+        "size": 63201294
+      },
+      {
+        "configSha256": "bc7e5e39e2a874bdad186620576ce18089b5a06c5645e258bcea3d56fdb11c0a",
+        "configSize": 5494,
+        "id": "bn",
+        "label": "Bangla",
+        "language": "bn",
+        "licence": "CC BY-SA 4.0 (OpenSLR 37) and CMU licence (festvox cmu_indic)",
+        "name": "bn_BD-google-medium",
+        "sha256": "f2e7518ed5534a755024a48c71b80bf617efaf12570bbdf3ce255a9526a8afd3",
+        "size": 76782515
+      },
+      {
+        "configSha256": "cfcf484a50b4036cb55675b6bbcdb9ddb9061ac10a51cfb2b3ce8391213205ec",
+        "configSize": 3146,
+        "id": "ur",
+        "label": "Urdu",
+        "language": "ur",
+        "licence": "MIT (IhorShevchuk/piper-voice-ur-fasih)",
+        "name": "ur_PK-fasih-medium",
+        "sha256": "46d590b90fbb41e4d4f2c54ded44874917f8b11b6e0500de2a89e5d3731b5917",
+        "size": 63532015
+      }
+    ]
+  },
+  "name": "Read aloud voice (Piper)",
+  "permissions": [
+    "network",
+    "run-external-tool"
+  ],
+  "replaces": [],
+  "settings": [],
+  "settingsSchemaVersion": 2,
+  "setup": true,
+  "type": "voice",
+  "updateUrl": "https://raw.githubusercontent.com/profile-palash/langplayer-plugin-piper/main/latest.json",
+  "version": "1.1.1",
+  "voiceCatalogue": {
+    "defaultLanguage": "en",
+    "file": "voices.json",
+    "formatVersion": 1,
+    "kind": "voices",
+    "voices": [
+      {
+        "configSha256": "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860",
+        "configSize": 4972,
+        "id": "en",
+        "label": "English (US)",
+        "language": "en",
+        "licence": "Public domain (LJ Speech dataset)",
+        "name": "en_US-ljspeech-medium",
+        "sha256": "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22",
+        "size": 63531379
+      },
+      {
+        "configSha256": "0e0dda87c732f6f38771ff274a6380d9252f327dca77aa2963d5fbdf9ec54842",
+        "configSize": 4817,
+        "id": "es",
+        "label": "Spanish (Spain)",
+        "language": "es",
+        "licence": "CC0 (OHF-Voice voice-datasets); fine-tuned from the en_US lessac voice, see THIRD-PARTY-NOTICES.md",
+        "name": "es_ES-davefx-medium",
+        "sha256": "6658b03b1a6c316ee4c265a9896abc1393353c2d9e1bca7d66c2c442e222a917",
+        "size": 63201294
+      },
+      {
+        "configSha256": "974adee790533adb273a1ac88f49027d2a1b8f0f2cf4905954a4791e79264e85",
+        "configSize": 4819,
+        "id": "de",
+        "label": "German",
+        "language": "de",
+        "licence": "CC0 (Thorsten-Voice); fine-tuned from the en_US lessac voice, see THIRD-PARTY-NOTICES.md",
+        "name": "de_DE-thorsten-medium",
+        "sha256": "7e64762d8e5118bb578f2eea6207e1a35a8e0c30595010b666f983fc87bb7819",
+        "size": 63201294
+      },
+      {
+        "configSha256": "39479916c2db192b5ac9764daddd0c744d83e023ad890c6976c0633ae4df8959",
+        "configSize": 4875,
+        "id": "fr",
+        "label": "French",
+        "language": "fr",
+        "licence": "CC BY 4.0 (SIWIS French Speech Synthesis Database, University of Edinburgh); fine-tuned from the en_US lessac voice, see THIRD-PARTY-NOTICES.md",
+        "name": "fr_FR-siwis-medium",
+        "sha256": "641d1ab097da2b81128c076810edb052b385decc8be3381814802a64a73baf99",
+        "size": 63201294
+      },
+      {
+        "configSha256": "bc7e5e39e2a874bdad186620576ce18089b5a06c5645e258bcea3d56fdb11c0a",
+        "configSize": 5494,
+        "id": "bn",
+        "label": "Bangla",
+        "language": "bn",
+        "licence": "CC BY-SA 4.0 (OpenSLR 37) and CMU licence (festvox cmu_indic)",
+        "name": "bn_BD-google-medium",
+        "sha256": "f2e7518ed5534a755024a48c71b80bf617efaf12570bbdf3ce255a9526a8afd3",
+        "size": 76782515
+      },
+      {
+        "configSha256": "cfcf484a50b4036cb55675b6bbcdb9ddb9061ac10a51cfb2b3ce8391213205ec",
+        "configSize": 3146,
+        "id": "ur",
+        "label": "Urdu",
+        "language": "ur",
+        "licence": "MIT (IhorShevchuk/piper-voice-ur-fasih)",
+        "name": "ur_PK-fasih-medium",
+        "sha256": "46d590b90fbb41e4d4f2c54ded44874917f8b11b6e0500de2a89e5d3731b5917",
+        "size": 63532015
+      }
+    ]
+  }
+}

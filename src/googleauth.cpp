@@ -155,9 +155,9 @@ void GoogleAuth::reload()
 
 void GoogleAuth::setError(const QString &text)
 {
-    if (m_error == text)
+    if (text.isEmpty() && m_error.text.isEmpty())
         return;
-    m_error = text;
+    m_error.set(text, LiveStatus::Kind::Problem);
     emit errorChanged();
 }
 
@@ -227,7 +227,7 @@ void GoogleAuth::signIn()
         m_server = new OAuthLoopback(this);
     const bool started = m_server->start([this](const QUrlQuery &query) -> QString {
         if (query.queryItemValue(QStringLiteral("state")) != m_state) {
-            fail(tr("Google sign-in was rejected (state mismatch)."));
+            fail(tr("Google sign-in did not finish. Please try again."));
             return QStringLiteral("Sign-in could not be confirmed. You can close this window.");
         }
         if (!query.queryItemValue(QStringLiteral("error")).isEmpty()) {
@@ -244,7 +244,7 @@ void GoogleAuth::signIn()
         return QStringLiteral("LangPlayer is signed in. You can close this window.");
     });
     if (!started) {
-        fail(tr("Couldn't open a local port for Google sign-in."));
+        fail(tr("Google sign-in could not start on this computer. Please try again."));
         return;
     }
     m_redirect = m_server->redirectUri();
@@ -292,7 +292,7 @@ void GoogleAuth::exchangeCode(const QString &code)
         const QString access = obj.value(QStringLiteral("access_token")).toString();
         const QString refresh = obj.value(QStringLiteral("refresh_token")).toString();
         if (access.isEmpty()) {
-            fail(tr("Google did not return an access token."));
+            fail(tr("Google sign-in did not finish. Please try again."));
             return;
         }
         if (!refresh.isEmpty())
@@ -300,7 +300,7 @@ void GoogleAuth::exchangeCode(const QString &code)
         else if (AppSettings::instance()->googleRefreshToken().isEmpty()) {
             // Without a refresh token the sign-in would look successful but every backup
             // call would quietly do nothing, so fail loudly instead.
-            fail(tr("Google did not return a refresh token, so backups cannot stay signed in. "
+            fail(tr("Google sign-in did not finish. Please try again. "
                     "Please sign in again."));
             return;
         }

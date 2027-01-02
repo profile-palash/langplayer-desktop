@@ -6,8 +6,8 @@ import LangPlayer
 ComboBox {
     id: control
     focusPolicy: Qt.NoFocus
-    implicitHeight: 32
-    font.pixelSize: 13
+    implicitHeight: Theme.controlHeight
+    font.pixelSize: Theme.fontBody
 
     background: Rectangle {
         radius: 8
@@ -56,7 +56,7 @@ ComboBox {
         required property var modelData
         required property int index
         width: control.width - 8
-        height: 32
+        height: Theme.controlHeight
         highlighted: control.highlightedIndex === index
         readonly property bool selected: control.currentIndex === index
         background: Rectangle {
@@ -73,7 +73,7 @@ ComboBox {
         contentItem: Label {
             text: control.textRole ? model[control.textRole] : modelData
             color: Theme.text
-            font.pixelSize: 13
+            font.pixelSize: Theme.fontBody
             font.bold: parent.selected || parent.highlighted
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight

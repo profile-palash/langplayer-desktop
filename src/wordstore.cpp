@@ -1169,7 +1169,7 @@ bool WordStore::replaceDatabase(const QString &snapshotPath, QString *error)
 {
     if (!QFileInfo::exists(snapshotPath)) {
         if (error)
-            *error = QStringLiteral("Backup database is missing");
+            *error = QCoreApplication::translate("WordStore", "That backup has no saved words.");
         return false;
     }
     const QString path = AppPaths::wordsDatabasePath();
@@ -1203,7 +1203,7 @@ bool WordStore::mergeDatabase(const QString &otherPath, int *added, QString *err
     }
     if (!QFileInfo::exists(otherPath)) {
         if (error)
-            *error = QStringLiteral("Backup database is missing");
+            *error = QCoreApplication::translate("WordStore", "That backup has no saved words.");
         return false;
     }
     QSqlQuery q(m_db);
@@ -1225,7 +1225,7 @@ bool WordStore::mergeDatabase(const QString &otherPath, int *added, QString *err
     if (!otherColumns.contains(QStringLiteral("context_key"))) {
         detach();
         if (error)
-            *error = QStringLiteral("That file is not a LangPlayer word database");
+            *error = QCoreApplication::translate("WordStore", "That file is not a LangPlayer words file.");
         return false;
     }
     const QString translationExpr =
