@@ -786,8 +786,8 @@ QVariantMap Plugins::activeTheme() const
     if (wanted.isEmpty())
         return {};
     for (const Plugin &plugin : m_plugins) {
-        if (!plugin.enabled || !addonAllowed(plugin) || plugin.type != QStringLiteral("theme") ||
-            plugin.id != wanted || plugin.theme.isEmpty())
+        if (!plugin.enabled || !addonAllowed(plugin) || plugin.type != QStringLiteral("theme") || plugin.id != wanted ||
+            plugin.theme.isEmpty())
             continue;
         const QJsonArray variants = plugin.theme.value(QStringLiteral("variants")).toArray();
         if (variants.isEmpty())
@@ -830,8 +830,7 @@ void Plugins::applyActiveThemeFont()
     QString fontPath;
     QString manifestFamily;
     for (const Plugin &plugin : m_plugins) {
-        if (!plugin.enabled || !addonAllowed(plugin) || plugin.type != QStringLiteral("theme") ||
-            plugin.id != wanted)
+        if (!plugin.enabled || !addonAllowed(plugin) || plugin.type != QStringLiteral("theme") || plugin.id != wanted)
             continue;
         const QJsonObject font = plugin.theme.value(QStringLiteral("font")).toObject();
         const QString file = font.value(QStringLiteral("file")).toString();
@@ -3073,11 +3072,11 @@ void Plugins::checkUpdate(const QString &id)
                 // existed picks up free/hidden/autoInstall (#255).
                 QFile marker(QDir(plugin.dir).filePath(QStringLiteral(".langplayer-signed.json")));
                 if (marker.open(QIODevice::WriteOnly))
-                    marker.write(QJsonDocument(QJsonObject{
-                                     {QStringLiteral("id"), plugin.id},
-                                     {QStringLiteral("version"), plugin.version},
-                                     {QStringLiteral("flags"),
-                                      flagsObject(download.freeAddon, download.hidden, download.autoInstall)}})
+                    marker.write(QJsonDocument(QJsonObject{{QStringLiteral("id"), plugin.id},
+                                                           {QStringLiteral("version"), plugin.version},
+                                                           {QStringLiteral("flags"),
+                                                            flagsObject(download.freeAddon, download.hidden,
+                                                                        download.autoInstall)}})
                                      .toJson(QJsonDocument::Compact));
                 refresh();
                 setStatus(tr("%1 is up to date (%2).").arg(plugin.name, plugin.version));
@@ -3091,10 +3090,10 @@ void Plugins::checkUpdate(const QString &id)
                 Network::shared(), request, partial, kMaxPackageBytes, this,
                 [this, plugin, download, partial](const StreamDownload::Result &result) {
                     QString installError;
-                    const bool ok = result.ok && installPackageFile(partial, result.sha256, download.sha256,
-                                                                    &installError, true,
-                                                                    flagsObject(download.freeAddon, download.hidden,
-                                                                                download.autoInstall));
+                    const bool ok =
+                        result.ok &&
+                        installPackageFile(partial, result.sha256, download.sha256, &installError, true,
+                                           flagsObject(download.freeAddon, download.hidden, download.autoInstall));
                     QFile::remove(partial);
                     if (!result.ok)
                         setStatus(tr("Could not download the %1 update.").arg(plugin.name), LiveStatus::Kind::Problem);
@@ -3251,11 +3250,11 @@ void Plugins::installAutoEntry(const QVariantMap &entry)
                         continue;
                     QFile marker(QDir(p.dir).filePath(QStringLiteral(".langplayer-signed.json")));
                     if (marker.open(QIODevice::WriteOnly))
-                        marker.write(QJsonDocument(QJsonObject{
-                                         {QStringLiteral("id"), id},
-                                         {QStringLiteral("version"), p.version},
-                                         {QStringLiteral("flags"), flagsObject(download.freeAddon, download.hidden,
-                                                                               download.autoInstall)}})
+                        marker.write(QJsonDocument(QJsonObject{{QStringLiteral("id"), id},
+                                                               {QStringLiteral("version"), p.version},
+                                                               {QStringLiteral("flags"),
+                                                                flagsObject(download.freeAddon, download.hidden,
+                                                                            download.autoInstall)}})
                                          .toJson(QJsonDocument::Compact));
                 }
                 refresh();
@@ -3269,10 +3268,10 @@ void Plugins::installAutoEntry(const QVariantMap &entry)
                 Network::shared(), request, partial, kMaxPackageBytes, this,
                 [this, name, download, partial, next](const StreamDownload::Result &result) {
                     QString installError;
-                    const bool ok = result.ok && installPackageFile(partial, result.sha256, download.sha256,
-                                                                    &installError, true,
-                                                                    flagsObject(download.freeAddon, download.hidden,
-                                                                                download.autoInstall));
+                    const bool ok =
+                        result.ok &&
+                        installPackageFile(partial, result.sha256, download.sha256, &installError, true,
+                                           flagsObject(download.freeAddon, download.hidden, download.autoInstall));
                     QFile::remove(partial);
                     if (!ok)
                         setStatus(tr("Could not download %1. It will try again next time you sign in.").arg(name),
@@ -3326,10 +3325,10 @@ void Plugins::installFromRegistry(const QString &key)
                 Network::shared(), request, partial, kMaxPackageBytes, this,
                 [this, name, download, partial](const StreamDownload::Result &result) {
                     QString installError;
-                    const bool ok = result.ok && installPackageFile(partial, result.sha256, download.sha256,
-                                                                    &installError, true,
-                                                                    flagsObject(download.freeAddon, download.hidden,
-                                                                                download.autoInstall));
+                    const bool ok =
+                        result.ok &&
+                        installPackageFile(partial, result.sha256, download.sha256, &installError, true,
+                                           flagsObject(download.freeAddon, download.hidden, download.autoInstall));
                     QFile::remove(partial);
                     if (!result.ok)
                         setStatus(tr("Could not download %1. Try again.").arg(name), LiveStatus::Kind::Problem);

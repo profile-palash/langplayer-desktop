@@ -481,10 +481,7 @@ public:
     // Pro runs everything; a free-flagged add-on also runs signed-in
     // Free. Public for tests.
     bool addonAllowed(const Plugin &plugin) const;
-    static bool catalogFlagsAllow(bool proActive, bool freeAddon)
-    {
-        return proActive || freeAddon;
-    }
+    static bool catalogFlagsAllow(bool proActive, bool freeAddon) { return proActive || freeAddon; }
     // Install/update every autoInstall registry entry (after login).
     Q_INVOKABLE void ensureAutoInstallAddons();
     // Generic per-add-on settings: stored values with schema defaults
@@ -593,8 +590,7 @@ private:
     // neither the zip nor its contents are held whole in memory
     // (#185). downloadedSha256 is the hash computed while downloading.
     bool installPackageFile(const QString &path, const QString &downloadedSha256, const QString &expectedSha256,
-                            QString *error, bool requireChecksum = false,
-                            const QJsonObject &catalogFlags = {});
+                            QString *error, bool requireChecksum = false, const QJsonObject &catalogFlags = {});
     // Run one JSON request against a plugin. Callback gets the answer JSON,
     // or an error; the process is killed after timeoutMs.
     void runPlugin(const Plugin &plugin, const QJsonObject &request, int timeoutMs,

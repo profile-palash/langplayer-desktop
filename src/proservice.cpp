@@ -327,8 +327,8 @@ bool ProService::verifyPackageSignature(const QString &id, const QString &versio
 
 bool ProService::verifyCatalogFlagsSignature(const QString &id, const QString &version, const QString &sha256,
                                              bool freeAddon, bool hidden, bool autoInstall,
-                                             const QString &signatureBase64Url,
-                                             const QList<QByteArray> &publicKeys, const QString &kid)
+                                             const QString &signatureBase64Url, const QList<QByteArray> &publicKeys,
+                                             const QString &kid)
 {
     static const QRegularExpression shaRe(QStringLiteral("^[0-9a-fA-F]{64}$"));
     if (id.isEmpty() || version.isEmpty() || !shaRe.match(sha256.trimmed()).hasMatch())
@@ -336,13 +336,12 @@ bool ProService::verifyCatalogFlagsSignature(const QString &id, const QString &v
     const QByteArray signature = fromBase64Url(signatureBase64Url.trimmed());
     if (signature.size() != 64)
         return false;
-    const QByteArray message = (QStringLiteral("flags\n") + id + u'\n' + version + u'\n' +
-                                sha256.trimmed().toLower() + QStringLiteral("\nfree=") +
-                                (freeAddon ? QStringLiteral("1") : QStringLiteral("0")) +
-                                QStringLiteral("\nhidden=") + (hidden ? QStringLiteral("1") : QStringLiteral("0")) +
-                                QStringLiteral("\nautoInstall=") +
-                                (autoInstall ? QStringLiteral("1") : QStringLiteral("0")))
-                                   .toUtf8();
+    const QByteArray message =
+        (QStringLiteral("flags\n") + id + u'\n' + version + u'\n' + sha256.trimmed().toLower() +
+         QStringLiteral("\nfree=") + (freeAddon ? QStringLiteral("1") : QStringLiteral("0")) +
+         QStringLiteral("\nhidden=") + (hidden ? QStringLiteral("1") : QStringLiteral("0")) +
+         QStringLiteral("\nautoInstall=") + (autoInstall ? QStringLiteral("1") : QStringLiteral("0")))
+            .toUtf8();
     for (const QByteArray &key : candidateKeys(publicKeys, kid.trimmed()))
         if (UpdateSignature::verifyEd25519(key, message, signature))
             return true;
@@ -1554,8 +1553,8 @@ void ProService::requestPluginDownload(const QString &id, const QString &kind,
                 // server without flags_signature: all flags false,
                 // Pro behaviour exactly as before.
                 download.flagsVerified = verifyCatalogFlagsSignature(
-                    id, download.version, download.sha256, download.freeAddon, download.hidden,
-                    download.autoInstall, json.value(QStringLiteral("flags_signature")).toString(), keys, kid);
+                    id, download.version, download.sha256, download.freeAddon, download.hidden, download.autoInstall,
+                    json.value(QStringLiteral("flags_signature")).toString(), keys, kid);
                 if (!download.flagsVerified) {
                     download.freeAddon = false;
                     download.hidden = false;

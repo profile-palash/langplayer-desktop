@@ -461,24 +461,22 @@ private slots:
     void catalogFlagsSignatureAndFreeAddonGate()
     {
         // #255: flags grant only when server-signed. Throwaway key.
-        const QByteArray key = QByteArray::fromHex(
-            "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8");
-        const QString sha =
-            QStringLiteral("f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d");
-        const QString sig = QStringLiteral(
-            "_t2C4RwL2GmL6UDdYG6BmmUuYCyP9JOUQ5-EOmFP-dqDoCr-isJHaI4ByjTTUH2aYyjz8gC4S0vw5ymLiB53Dw");
-        QVERIFY(ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.0"),
-                                                        sha, true, true, true, sig, {key}));
+        const QByteArray key = QByteArray::fromHex("03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8");
+        const QString sha = QStringLiteral("f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d");
+        const QString sig =
+            QStringLiteral("_t2C4RwL2GmL6UDdYG6BmmUuYCyP9JOUQ5-EOmFP-dqDoCr-isJHaI4ByjTTUH2aYyjz8gC4S0vw5ymLiB53Dw");
+        QVERIFY(ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.0"), sha, true,
+                                                        true, true, sig, {key}));
         // Flipping any flag, id or version breaks it: desktop cannot
         // self-grant free from registry/manifest words.
-        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.0"),
-                                                         sha, false, true, true, sig, {key}));
-        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.pro"), QStringLiteral("1.0.0"),
-                                                         sha, true, true, true, sig, {key}));
-        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.1"),
-                                                         sha, true, true, true, sig, {key}));
-        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.0"),
-                                                         sha, true, true, true, QString(), {key}));
+        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.0"), sha,
+                                                         false, true, true, sig, {key}));
+        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.pro"), QStringLiteral("1.0.0"), sha, true,
+                                                         true, true, sig, {key}));
+        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.1"), sha,
+                                                         true, true, true, sig, {key}));
+        QVERIFY(!ProService::verifyCatalogFlagsSignature(QStringLiteral("test.free"), QStringLiteral("1.0.0"), sha,
+                                                         true, true, true, QString(), {key}));
         QVERIFY(Plugins::catalogFlagsAllow(false, true));
         QVERIFY(!Plugins::catalogFlagsAllow(false, false));
         QVERIFY(Plugins::catalogFlagsAllow(true, false));
@@ -529,8 +527,7 @@ private slots:
             const QVariantMap row = v.toMap();
             if (row.value(QStringLiteral("id")).toString() == QStringLiteral("test.free"))
                 sawHidden = row.value(QStringLiteral("hidden")).toBool() &&
-                            row.value(QStringLiteral("free")).toBool() &&
-                            row.value(QStringLiteral("allowed")).toBool();
+                            row.value(QStringLiteral("free")).toBool() && row.value(QStringLiteral("allowed")).toBool();
             if (row.value(QStringLiteral("id")).toString() == QStringLiteral("test.pro"))
                 QVERIFY(!row.value(QStringLiteral("allowed")).toBool());
         }

@@ -303,8 +303,7 @@ public:
     // grant anything.
     static bool verifyCatalogFlagsSignature(const QString &id, const QString &version, const QString &sha256,
                                             bool freeAddon, bool hidden, bool autoInstall,
-                                            const QString &signatureBase64Url,
-                                            const QList<QByteArray> &publicKeys,
+                                            const QString &signatureBase64Url, const QList<QByteArray> &publicKeys,
                                             const QString &kid = QString());
     // Production policy is a parameter so tests can assert both modes
     // in either build; the app always passes productionBuild().
