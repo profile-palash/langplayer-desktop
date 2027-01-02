@@ -32,7 +32,7 @@ SettingsPageColumn {
                     Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12; text: packRow.modelData.language + (packRow.modelData.definitionLanguage ? " → " + packRow.modelData.definitionLanguage : "") + " · " + packRow.modelData.entryCount + qsTr(" words · ") + packRow.modelData.license }
                     Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 12; text: packRow.modelData.attribution }
                 }
-                Switch { checked: packRow.modelData.enabled; enabled: Pro.active; focusPolicy: Qt.NoFocus; onToggled: DictionaryPacks.setEnabled(packRow.modelData.id, checked) }
+                AppSwitch { checked: packRow.modelData.enabled; enabled: Pro.active; onToggled: DictionaryPacks.setEnabled(packRow.modelData.id, checked) }
                 Button { text: qsTr("Update"); flat: true; focusPolicy: Qt.NoFocus; visible: packRow.modelData.canUpdate && Pro.active; enabled: !DictionaryPacks.busy; onClicked: DictionaryPacks.checkUpdate(packRow.modelData.id) }
                 Button { text: qsTr("Remove"); flat: true; focusPolicy: Qt.NoFocus; enabled: !DictionaryPacks.busy; onClicked: DictionaryPacks.removePack(packRow.modelData.id) }
             }

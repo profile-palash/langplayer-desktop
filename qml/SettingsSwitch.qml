@@ -16,6 +16,8 @@ SettingsRow {
     Switch {
         id: sw
         focusPolicy: Qt.NoFocus
+        implicitWidth: 38
+        implicitHeight: 22
         padding: 0
         checked: row.checked
         onToggled: row.toggled(checked)

@@ -11,10 +11,9 @@ RowLayout {
     signal toggled(bool on)
     Layout.fillWidth: true
     spacing: 12
-    Switch {
+    AppSwitch {
         Layout.alignment: Qt.AlignTop
         checked: option.checked
-        focusPolicy: Qt.NoFocus
         onToggled: option.toggled(checked)
     }
     Label {

@@ -328,10 +328,9 @@ SettingsPageColumn {
                     color: Theme.muted
                     font.pixelSize: 12
                 }
-                Switch {
+                AppSwitch {
                     visible: Pro.active
                     checked: pluginRow.modelData.enabled
-                    focusPolicy: Qt.NoFocus
                     onToggled: Plugins.setEnabled(pluginRow.modelData.id, checked)
                 }
                 Label {
