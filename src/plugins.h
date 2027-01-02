@@ -25,7 +25,7 @@ class QQmlEngine;
 // {"action":"status"} with {"ok":true,"languages":[{code, name,
 // sizeBytes, downloaded}]}, and {"action":"download"|"remove","lang":code}
 // to fetch or delete one language voice when the user asks in
-// Settings → Installed plugins. Speaking never downloads a voice: if
+// Settings → Words. Speaking never downloads a voice: if
 // the language voice is not downloaded, speak answers an error and the
 // user is told where to download it. Translate plugins (manifest
 // "type": "translate", "hosts": [], optional "languages") translate one word
@@ -116,7 +116,7 @@ class Plugins : public QObject
     // refreshVoiceLanguages() has run (Settings does that when opened).
     Q_PROPERTY(QVariantList voiceLanguages READ voiceLanguages NOTIFY voiceLanguagesChanged)
     // A voice status/download/remove run is in flight, and its plain
-    // status line for Settings → Installed plugins.
+    // status line for Settings → Words.
     Q_PROPERTY(bool voiceBusy READ voiceBusy NOTIFY voiceLanguagesChanged)
     Q_PROPERTY(QString voiceStatus READ voiceStatus NOTIFY voiceLanguagesChanged)
     // Remaining-downloads counter of the subtitle-search add-on
@@ -448,7 +448,7 @@ public:
     QVariantMap subtitleTestStates() const;
     bool subtitleTestBusy() const;
     QString subtitleTestStatus() const;
-    // Settings -> Installed plugins "Test connection" (#165): asks the
+    // Settings -> Subtitles "Check connection" (#165): asks the
     // subtitle-search add-on to check its service and key without
     // using a download; the plain result lands in subtitleTestStatus.
     Q_INVOKABLE void testSubtitleSearch(const QString &id);

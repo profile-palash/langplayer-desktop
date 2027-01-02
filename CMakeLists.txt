@@ -67,15 +67,10 @@ set(langplayer_qml
   qml/ProviderPicker.qml
   qml/SettingsPageColumn.qml
   qml/SettingsSectionTitle.qml
-  qml/SettingsOptionSwitch.qml
   qml/SettingsInfo.qml
   qml/SettingsLanguagesPage.qml
-  qml/SettingsTranslationPart.qml
   qml/SettingsWatchingPage.qml
   qml/SettingsSubtitlesPage.qml
-  qml/SettingsAsrPart.qml
-  qml/SettingsDictionaryPart.qml
-  qml/SettingsContextPart.qml
   qml/SettingsBackupPage.qml
   qml/SettingsLookPage.qml
   qml/SettingsHelpPage.qml
@@ -83,6 +78,7 @@ set(langplayer_qml
   qml/SettingsAddonsPage.qml
   qml/SettingsAccountPage.qml
   qml/AddonSettings.qml
+  qml/AddonCatalogue.qml
   qml/VoiceLanguages.qml
   qml/ProPillButton.qml
   qml/ProStat.qml

@@ -424,7 +424,7 @@ users to only install plugins from people they trust. As an author:
 
 A voice add-on speaks a word when the user taps a word's speaker button (or
 auto-play speaks a clicked word). Who speaks is the user's choice in
-**Settings → Dictionary → Pronunciation**: **Computer voice** (the built-in
+**Settings → Words → Say the word aloud**: **Computer voice** (the built-in
 voices on the computer, always offered) or **Piper voice** (offered only
 while a voice add-on is installed and switched on). No voice engine or
 voice model is ever bundled in LangPlayer.
@@ -531,8 +531,8 @@ and exit; setup failure is not fatal. A voice with nothing to prepare may
 answer setup with the error object.
 
 Test the contract directly, then package and install it like a source
-plugin (above), choose Piper voice in Settings → Dictionary →
-Pronunciation, download a language in the matching Settings section, and
+plugin (above), choose the Piper voice in Settings → Words, download a
+language voice there, and
 tap a word's speaker button:
 
 ```sh
@@ -677,7 +677,7 @@ translation is a separate translate add-on
 ## Add-on settings
 
 Any add-on may declare settings in its manifest. LangPlayer renders them
-under All settings → the matching Settings section, stores values per add-on on
+in the matching Settings section, stores values per add-on on
 the user's computer (kept across update/remove/reinstall), and passes
 them on every request as `"settings": {key: value, ...}` with your
 defaults applied. Core does not know what the fields mean, so choices and
@@ -810,7 +810,7 @@ key is the problem. Search is killed after 45 s, download after
 90 s. A download answer (or a quota refusal) may also carry
 `"quota": { "remaining": 17, "used": 3, "resetTimeUtc": "..." }`;
 core keeps the last known counter and shows "Downloads left today"
-beside **Test connection** in All settings → the matching Settings section, so a
+beside **Test connection** in the matching Settings section, so a
 daily-limit refusal is plain and never looks like broken search. The
 `test` action checks the service without using a download
 and answers `{ "ok": true, "message": "Connected..." }`; it cannot
@@ -1049,7 +1049,7 @@ restarting.
 
 Dictionary packs are separate downloads, never bundled in the app binary, and
 contain no code. Install one in Settings → Add-ons, or from a file in
-Settings → Dictionary. Word lookups use an installed pack for the study
+Settings → Words. Word lookups use an installed pack for the study
 language first and ask an installed online dictionary add-on when the word is not
 in the pack — unless the user turns on **Use offline dictionary only**, in
 which case no online service is asked for a clicked word at all.
@@ -1081,7 +1081,7 @@ Local subtitle generation runs in a separate speech add-on, not in the app
 binary. Manifest: `"type": "speech"`, `"hosts": []`, an `entry`, plus
 `"speechEngine": "<word>"` and `"sessionMode": "chunk"|"session"`. The
 manifest entry is the contract; core has no fixed list of engines. With
-two speech add-ons installed the user picks in Settings → Make subtitles
+two speech add-ons installed the user picks in Settings → Subtitles
 or in the Generate subtitles dialog; the choice persists.
 
 - **Chunk mode** (Whisper): core runs the entry per audio chunk:

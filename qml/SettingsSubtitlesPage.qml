@@ -10,7 +10,7 @@ SettingsPageColumn {
     readonly property var asr: host.session ? host.session.asr : null
     readonly property var currentSpeech: asr ? asr.engines.find(e => e.id === asr.currentEngine) : null
     readonly property var speechGroup: Plugins.providerGroups.find(g => g.capability === "speech") || null
-    readonly property var searchPlugins: host.installedSettingPlugins.filter(pl =>
+    readonly property var searchPlugins: host.installedEnabledPlugins.filter(pl =>
         pl.type === "subtitle-search" || (pl.capabilities || []).includes("quota")
         || (pl.capabilities || []).includes("testConnection"))
 
@@ -133,6 +133,14 @@ SettingsPageColumn {
         }
     }
 
+    // Speech add-on settings. Its model catalogue is the Quality
+    // choice above, so no catalogue rows are repeated here.
+    SettingsAddonList {
+        host: page.host
+        section: "subtitles"
+        pluginFilter: pl => pl.type === "speech"
+    }
+
     SettingsGroup {
         title: qsTr("Find subtitles")
         visible: page.searchPlugins.length > 0 || !Pro.active || page.host.proPaused
@@ -163,6 +171,11 @@ SettingsPageColumn {
                 }
                 AddonSettings {
                     Layout.fillWidth: true
+                    plugin: searchRow.modelData
+                }
+                AddonCatalogue {
+                    Layout.fillWidth: true
+                    host: page.host
                     plugin: searchRow.modelData
                 }
             }

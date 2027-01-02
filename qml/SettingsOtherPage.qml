@@ -10,5 +10,6 @@ SettingsPageColumn {
     SettingsAddonList {
         host: page.host
         section: "other"
+        showPresence: true
     }
 }

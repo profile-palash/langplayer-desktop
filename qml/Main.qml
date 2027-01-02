@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Dialogs
-import QtQuick.Layouts
 import QtQuick.Window
 import LangPlayer
 
@@ -482,97 +481,7 @@ ApplicationWindow {
         anchors.fill: parent
         z: 200
         visible: window.onboarding
-        onOpenFileRequested: ensure(videoDialogLoader).open()
-        onOpenLinkRequested: link => appSession.open(link)
     }
-
-    // Four keys, taught once on the first video. Small and dismissible.
-    Rectangle {
-        id: keyHint
-        objectName: "keyHint"
-        readonly property bool wanted: !window.onboarding && appSession.hasMedia && !window.learningOpen
-                                       && Pro.keyHintPending
-        visible: wanted && !window.settingsOpened && !window.historyOpened && !window.dictionaryOpened
-                 && !window.shortcutsOpened && !window.signInOpened && !window.subtitleSearchOpened
-                 && !window.podcastOpened && !window.asrOpened
-        z: 0
-        // Over the video side only, so the Study transcript stays readable.
-        readonly property bool besideTranscript: appSession.hasMedia && !window.fullscreen && Settings.layout === "study"
-        readonly property real videoSideWidth: besideTranscript ? parent.width - Math.min(400, parent.width * 0.34) - 36 : parent.width - 32
-        anchors.left: parent.left
-        anchors.leftMargin: 16
-        anchors.top: parent.top
-        anchors.topMargin: window.fullscreen ? 16 : 60
-        width: Math.min(560, videoSideWidth)
-        height: keyHintColumn.implicitHeight + 24
-        radius: 16
-        color: Theme.panel
-        border.color: Theme.border
-        border.width: 1
-        ColumnLayout {
-            id: keyHintColumn
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 12
-            spacing: 8
-            RowLayout {
-                Layout.fillWidth: true
-                Label {
-                    Layout.fillWidth: true
-                    text: qsTr("Four keys to know")
-                    color: Theme.text
-                    font.pixelSize: 15
-                    font.bold: true
-                }
-                Button {
-                    objectName: "keyHintDismiss"
-                    text: qsTr("Got it")
-                    flat: true
-                    focusPolicy: Qt.NoFocus
-                    onClicked: Pro.dismissKeyHint()
-                }
-            }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 12
-                Repeater {
-                    model: [
-                        { key: "A", meaning: qsTr("Previous subtitle") },
-                        { key: "S", meaning: qsTr("Play line again") },
-                        { key: "D", meaning: qsTr("Next subtitle") },
-                        { key: "Space", meaning: qsTr("Play / pause") }
-                    ]
-                    delegate: Row {
-                        id: hintKey
-                        required property var modelData
-                        spacing: 6
-                        Rectangle {
-                            width: Math.max(28, hintKeyLabel.implicitWidth + 12)
-                            height: 26
-                            radius: 6
-                            color: Theme.glassStrong
-                            Label {
-                                id: hintKeyLabel
-                                anchors.centerIn: parent
-                                text: hintKey.modelData.key
-                                color: Theme.text
-                                font.pixelSize: 13
-                                font.bold: true
-                            }
-                        }
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: hintKey.modelData.meaning
-                            color: Theme.text
-                            font.pixelSize: 13
-                        }
-                    }
-                }
-            }
-        }
-    }
-
 
     // ── Keyboard (mpv-like) ──
     // ApplicationShortcut: still fire while the dictionary popup has keyboard focus.

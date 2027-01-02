@@ -143,26 +143,9 @@ SettingsPageColumn {
             .concat(present.filter(g => !groupOrder.includes(g)))
     }
     spacing: Theme.spaceM
-    SettingsHint { text: Pro.active ? qsTr("Extra features you can add with Pro. Install, update, remove, and on/off live here; add-on settings are in the matching Settings section.")
-                             : qsTr("The player, subtitles you add yourself, saved words and history are free. Every add-on below is part of LangPlayer Pro.") }
-    RowLayout {
-        Layout.fillWidth: true
-        visible: !Pro.active
-        spacing: 10
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            color: Theme.text
-            font.bold: true
-            text: Pro.expired ? qsTr("Pro has ended, so add-ons are paused. Your saved words and history are safe.")
-                              : qsTr("Add-ons are locked with Pro — %1/month or %2/year.").arg(Pro.monthlyPriceText).arg(Pro.yearlyPriceText)
-        }
-        AppButton {
-            text: Pro.expired ? qsTr("Renew Pro") : qsTr("See Pro")
-            focusPolicy: Qt.NoFocus
-            onClicked: if (pluginsPage.host) pluginsPage.host.currentTab = 2
-        }
-    }
+    // No Pro banner or price in this list, Free included: tapping
+    // Install without Pro goes to the Account page instead.
+    SettingsHint { text: qsTr("Extra features you can add. Install, update, remove, and on/off live here; add-on settings are in the matching Settings section.") }
     RowLayout {
         Layout.fillWidth: true
         spacing: 10
@@ -248,14 +231,14 @@ SettingsPageColumn {
                         else if (addonRow.pack) DictionaryPacks.setEnabled(addonRow.pack.id, checked)
                     }
                 }
-                // One Add button for everyone. With Pro it installs in
+                // One Install button for everyone. With Pro it installs in
                 // place. Signed in without a verified licence yet it
                 // refreshes entitlement first and only then decides.
                 AppButton {
                     objectName: "addonInstallButton"
                     visible: !addonRow.isInstalled
                     strong: true
-                    text: qsTr("Add")
+                    text: qsTr("Install")
                     enabled: !Plugins.busy && !DictionaryPacks.busy && !Pro.busy
                              && !pluginsPage.installRefreshPending
                              && (!Pro.active || addonRow.modelData.compatible !== false)

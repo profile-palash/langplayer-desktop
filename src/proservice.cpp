@@ -521,29 +521,6 @@ void ProService::loadStored()
     }
     settings.setValue(QStringLiteral("pro/languagesChosen"), m_languagesChosen);
     settings.setValue(QStringLiteral("pro/planChosen"), m_planChosen);
-    // People who already finished the old onboarding never see the
-    // first-video key hint; everyone who finished before this hint
-    // existed counts as having seen it.
-    m_keyHintSeen = settings.value(QStringLiteral("pro/keyHintSeen"), m_guideDone).toBool();
-    m_syncOfferSeen = settings.value(QStringLiteral("pro/syncOfferSeen"), false).toBool();
-}
-
-void ProService::dismissKeyHint()
-{
-    if (m_keyHintSeen)
-        return;
-    m_keyHintSeen = true;
-    QSettings().setValue(QStringLiteral("pro/keyHintSeen"), true);
-    emit changed();
-}
-
-void ProService::dismissSyncOffer()
-{
-    if (m_syncOfferSeen)
-        return;
-    m_syncOfferSeen = true;
-    QSettings().setValue(QStringLiteral("pro/syncOfferSeen"), true);
-    emit changed();
 }
 
 bool ProService::guideRequired() const
@@ -561,11 +538,10 @@ bool ProService::guideRequired() const
 
 bool ProService::onboardingRequired() const
 {
-    // First run no longer needs Google sign-in or a Pro/Free choice:
-    // once the language steps and the video step are done (or skipped),
-    // the main screen stays reachable, signed in or not.
-    if (m_guideDone)
-        return false;
+    // Google sign-in is required for every user (#241): signed out
+    // always shows onboarding (languages first on first run, then
+    // Google), even after the guide was done once. Existing
+    // signed-in and already-Pro users go straight to main below.
     if (!signedIn() && !isActive())
         return true;
     if (guideRequired())

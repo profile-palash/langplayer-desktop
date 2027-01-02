@@ -62,7 +62,7 @@ Settings: **I am learning** and **My language**.
 Fullscreen (<kbd>F</kbd>, or pinch out on the touchpad) always uses the Cinema layout.
 
 **Touchpad gestures** on the video are on by default; turn them off in
-Settings → Video. Tap pauses or resumes. Two-finger tap repeats the
+Settings → Watching. Tap pauses or resumes. Two-finger tap repeats the
 subtitle. Swipe left goes to the next subtitle and swipe right to the previous. Double
 tap toggles fullscreen. Two-finger scroll up or down changes volume, and
 left or right moves 5 seconds. Pinch out for fullscreen and pinch in to
@@ -89,14 +89,14 @@ clean icon buttons open the **subtitle menu** and the **translation menu**; each
 its own search box, so a long language list is easy to filter.
 
 **Finding subtitles online** is an add-on: install **OpenSubtitles** in
-Settings → Add-ons under **Subtitle** (the same place as making subtitles
+Settings → Add-ons under **Subtitles** (the same place as making subtitles
 from speech), then use **Find subtitles…** at the
 bottom of the subtitle menu to search by title and language and load a
 result straight into the player. Only the title you search for is sent to
 OpenSubtitles. No key is asked from you; LangPlayer's included key is
 used, so the daily download limit is shared by LangPlayer users. See
-downloads left and test the connection in All settings → Installed
-plugins. Without the add-on there is no search entry, and loading a
+downloads left and check the connection in Settings → Subtitles,
+under **Find subtitles**. Without the add-on there is no search entry, and loading a
 subtitle file from your computer always works.
 
 When the video pauses, a small note in the video says how to resume — for example
@@ -202,11 +202,11 @@ and a card shows:
 - definitions from a downloaded dictionary pack, or from an online
   dictionary add-on when one is installed;
 - a speaker button that speaks the word (auto-play can be turned off in
-  Settings → Dictionary). In Settings → Dictionary under **Pronunciation**
+  Settings → Words). In Settings → Words under **Say the word aloud**
   you choose who speaks: **Computer voice** (the built-in voices on your
-  computer, listed there) or **Piper voice**, shown while the Piper add-on
+  computer) or **Piper voice**, shown while the Piper add-on
   is installed and switched on (install it in Settings → Add-ons under
-  **AI**). Download Piper's language voices one by one in Settings →
+  **Words & voices**). Download Piper's language voices one by one in Settings →
   Words; speaking a word never downloads a voice on its own, so
   if your Study language is not downloaded yet LangPlayer tells you where
   to get it. If Piper is removed or switched off, the computer voice
@@ -220,7 +220,7 @@ Hovering a word in the subtitle under the video pauses and, when a downloaded di
 pack has the word, shows its meaning; hovering out hides the meaning and resumes. Clicking
 still opens the dictionary card, and playback stays paused while it is open.
 
-Settings → Dictionary → **Use offline dictionary only** makes word lookups use only
+Settings → Words → **Only use downloaded dictionaries** makes word lookups use only
 dictionary packs downloaded on this computer: no online dictionary, translation or
 word-help service is asked for the clicked word. A translation that was already shown
 before is kept, and saving the word saves the offline content, that translation and the
@@ -234,15 +234,15 @@ the transcript.
 **Translation add-on**: translation comes from an add-on you install in Settings →
 **Add-ons** — online translation sends the word or line online, offline translation
 works on this computer after its download. The Translate switch, automatic translation
-and Settings → Translation show only while the add-on is installed and switched on;
+and its settings in Settings → Languages show only while the add-on is installed and switched on;
 switch it off or remove it and they disappear, with no restart. Updating the add-on
 takes effect for new lines without restarting LangPlayer. **Translate this video
 again** in Settings clears the translations already made for this video.
 
 Word help under a word meaning likewise shows only with the **Context AI add-on**
 installed and switched on (Settings → Add-ons). The AI service, key, model and prompt
-are the add-on's own settings, shown under its Add-ons row and in Settings → Word
-help; LangPlayer stores them on this computer (key hidden) and passes them only to
+are the add-on's own settings, shown in Settings → Words under
+**Word help**; LangPlayer stores them on this computer (key hidden) and passes them only to
 that add-on. With no Context AI add-on, there is no Word help section and no AI
 settings to fill in. Make subtitles likewise shows only with the speech add-on.
 
@@ -283,8 +283,8 @@ it again.
 ## Add-ons
 
 Settings → **Add-ons** lists extra features you can add with **LangPlayer Pro**
-(Settings → **Pro**; the player, subtitles you add yourself, saved words and history
-stay free): source plugins (open links from a
+(Settings → **Account**; the player, subtitles you add yourself, saved words and history
+stay free): video sources (open links from a
 website), Podcasts, subtitle search, Voices, Translation (online or offline), Dictionary,
 Context AI, AI Tutor, Games, Themes (colours and font only), Backup, the speech add-on
 (make subtitles from speech on this computer) and offline dictionary packs (word meanings
@@ -301,12 +301,12 @@ code. If Pro ends, add-ons pause and your saved words and history stay safe.
 
 Pro is $3 a month or $24 a year (four months free: $24 instead of $36).
 Pro works on up to 3 computers at a time; you can remove an old computer
-in Settings → Pro to use another. If a renewal payment fails, Pro stays
+in Settings → Account to use another. If a renewal payment fails, Pro stays
 on for 7 extra days so you can update payment. Cancelling or a refund
 does not add those 7 days.
 
-With a theme installed, **Settings → Look** gains a **Theme add-on** choice (Default is
-the built-in look) and a **Variant** choice when the theme has more than one, for example
+With a theme installed, **Settings → Look** gains a **Theme** choice (Default is
+the built-in look) and a **Style** choice when the theme has more than one, for example
 Tokyo Night's Night, Storm, Light and Glass. Glass is liquid-glass with a bit more
 opaque background colour, kept clearly readable. A theme changes colours and font only: buttons,
 icons and layout stay the same. While a theme is chosen it decides light or dark;

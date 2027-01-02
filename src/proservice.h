@@ -99,10 +99,6 @@ class ProService : public QObject
     // the main screen.
     Q_PROPERTY(bool onboardingRequired READ onboardingRequired NOTIFY changed)
     Q_PROPERTY(bool guideRequired READ guideRequired NOTIFY changed)
-    // After first run: the four-keys hint on the first video, and a
-    // one-time optional offer to sign in for saving and sync.
-    Q_PROPERTY(bool keyHintPending READ keyHintPending NOTIFY changed)
-    Q_PROPERTY(bool syncOfferPending READ syncOfferPending NOTIFY changed)
     Q_PROPERTY(bool languagesChosen READ languagesChosen NOTIFY changed)
     Q_PROPERTY(bool planChosen READ planChosen NOTIFY changed)
     Q_PROPERTY(bool proOwned READ proOwned NOTIFY changed)
@@ -202,8 +198,6 @@ public:
     QString serverUrl() const { return m_serverUrl; }
     bool onboardingRequired() const;
     bool guideRequired() const;
-    bool keyHintPending() const { return !m_keyHintSeen; }
-    bool syncOfferPending() const { return !m_syncOfferSeen; }
     bool languagesChosen() const { return m_languagesChosen; }
     bool planChosen() const { return m_planChosen; }
     QString accountChoice() const { return m_accountChoice; }
@@ -273,8 +267,6 @@ public:
     Q_INVOKABLE void chooseAccount(const QString &choice);
     Q_INVOKABLE void finishLanguages();
     Q_INVOKABLE void finishGuide();
-    Q_INVOKABLE void dismissKeyHint();
-    Q_INVOKABLE void dismissSyncOffer();
 
     // Private signed add-on download (install and update share this).
     // Callback gets the verified download, or a plain error. Nothing is
@@ -448,8 +440,6 @@ private:
     bool m_onboardingStarted = false;
     bool m_languagesChosen = false;
     bool m_planChosen = false;
-    bool m_keyHintSeen = false;
-    bool m_syncOfferSeen = false;
     mutable qint64 m_lastSeen = 0;
     bool m_wasActive = false;
 

@@ -32,6 +32,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
   system, add-ons and recent problems, with keys, email addresses, links,
   file names and home folder paths removed.
 - Guide, Something not working? and Contact open the LangPlayer website.
+- Add-on settings and downloads are in the section for their job:
+  translation in Languages, dictionary and voices in Words, theme
+  settings in Look, and subtitle-maker settings in Subtitles. The
+  Add-ons list no longer shows a Pro price banner; tapping Install
+  without Pro opens the Account page. First setup is unchanged:
+  languages, Google sign-in, Pro or Start with free, then the
+  four-keys guide.
 - tools/check_ui_text.py fails the tests when on-screen text uses a
   banned technical word.
 

@@ -7,8 +7,9 @@ import LangPlayer
 SettingsPageColumn {
     id: page
     required property var host
-    readonly property var voicePlugins: host.installedSettingPlugins.filter(pl => pl.type === "voice")
-    readonly property var contextPlugins: host.installedSettingPlugins.filter(pl => pl.type === "context")
+    readonly property var voicePlugins: host.installedEnabledPlugins.filter(pl => pl.type === "voice")
+    readonly property var contextPlugins: host.installedEnabledPlugins.filter(pl => pl.type === "context")
+    readonly property var dictionaryPlugins: host.installedEnabledPlugins.filter(pl => pl.type === "dictionary")
     readonly property var dictionaryGroup: Plugins.providerGroups.find(g => g.capability === "dictionary") || null
     readonly property var voiceGroup: Plugins.providerGroups.find(g => g.capability === "voice") || null
     readonly property var contextGroup: Plugins.providerGroups.find(g => g.capability === "context") || null
@@ -24,6 +25,16 @@ SettingsPageColumn {
             hint: qsTr("When this is on, clicking a word uses only the dictionaries downloaded on this computer.")
             checked: Settings.offlineDictionary
             onToggled: on => Settings.offlineDictionary = on
+        }
+        Repeater {
+            model: page.dictionaryPlugins
+            delegate: ColumnLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 0
+                AddonSettings { Layout.fillWidth: true; plugin: modelData }
+                AddonCatalogue { Layout.fillWidth: true; host: page.host; plugin: modelData }
+            }
         }
         Repeater {
             model: DictionaryPacks.packs
@@ -46,8 +57,9 @@ SettingsPageColumn {
                     onClicked: DictionaryPacks.checkUpdate(packRow.modelData.id)
                 }
                 AppButton {
+                    objectName: "dictionaryPackRemove"
                     text: qsTr("Remove")
-                    enabled: !DictionaryPacks.busy
+                    enabled: Pro.active && !DictionaryPacks.busy
                     onClicked: DictionaryPacks.removePack(packRow.modelData.id)
                 }
             }
@@ -101,6 +113,8 @@ SettingsPageColumn {
             label: qsTr("Voice")
             hint: {
                 const chosen = Plugins.plugins.find(pl => pl.id === Settings.speechProvider)
+                if (Settings.speechProvider !== "system" && !Pro.active)
+                    return qsTr("Downloaded voices are paused, so the computer voice speaks for now. Your choice is kept.")
                 if (Settings.speechProvider !== "system" && !(chosen && chosen.enabled))
                     return qsTr("That voice add-on is not installed or is switched off, so the computer voice speaks for now. Your choice is kept.")
                 if ((!page.host.session || page.host.session.lookup.systemVoices.length === 0)
@@ -112,8 +126,10 @@ SettingsPageColumn {
                 id: speechProviderBox
                 objectName: "speechProviderPicker"
                 readonly property var choices: [{ key: "system", label: qsTr("Computer voice") }]
-                    .concat(Plugins.plugins.filter(pl => pl.type === "voice" && pl.enabled)
-                            .map(pl => ({ key: pl.id, label: pl.name })))
+                    .concat(Pro.active
+                            ? Plugins.plugins.filter(pl => pl.type === "voice" && pl.enabled)
+                                  .map(pl => ({ key: pl.id, label: pl.name }))
+                            : [])
                 model: choices
                 textRole: "label"
                 valueRole: "key"
@@ -152,6 +168,7 @@ SettingsPageColumn {
                     active: page.host.opened
                 }
                 AddonSettings { Layout.fillWidth: true; plugin: modelData }
+                AddonCatalogue { Layout.fillWidth: true; host: page.host; plugin: modelData }
             }
         }
         JobInvite {
@@ -174,14 +191,16 @@ SettingsPageColumn {
         }
         Repeater {
             model: page.contextPlugins
-            delegate: AddonSettings {
+            delegate: ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true
-                plugin: modelData
+                spacing: 0
+                AddonSettings { Layout.fillWidth: true; plugin: modelData }
+                AddonCatalogue { Layout.fillWidth: true; host: page.host; plugin: modelData }
             }
         }
         JobInvite {
-            visible: !Plugins.contextAvailable
+            visible: page.contextPlugins.length === 0
             last: true
             label: page.host.proPaused ? qsTr("Word help is paused. Your saved words and history are safe.")
                    : Pro.active ? qsTr("Add a word help add-on for extra help under a word meaning.")

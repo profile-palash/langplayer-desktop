@@ -6,6 +6,7 @@ import LangPlayer
 
 SettingsPageColumn {
     id: appearancePage
+    required property var host
     // Installed-only theme picker (#150): no theme add-on installed
     // and switched on means no picker, just Light/Dark/System.
     readonly property var themeAddons: !Pro.active ? [] : Plugins.plugins.filter(pl => pl.type === "theme" && pl.enabled)
@@ -112,5 +113,12 @@ SettingsPageColumn {
                 }
             }
         }
+    }
+    // Theme add-on settings and downloads, apart from Style above:
+    // the variant field itself is the Style row, never shown twice.
+    SettingsAddonList {
+        host: appearancePage.host
+        section: "look"
+        excludeKeys: ["variant"]
     }
 }

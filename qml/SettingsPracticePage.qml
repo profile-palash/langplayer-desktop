@@ -7,8 +7,8 @@ import LangPlayer
 SettingsPageColumn {
     id: page
     required property var host
-    readonly property var games: host.installedSettingPlugins.filter(pl => pl.type === "word-game")
-    readonly property var tutors: host.installedSettingPlugins.filter(pl => pl.type === "ai-tutor")
+    readonly property var games: host.installedEnabledPlugins.filter(pl => pl.type === "word-game")
+    readonly property var tutors: host.installedEnabledPlugins.filter(pl => pl.type === "ai-tutor")
 
     SettingsGroup {
         title: qsTr("Games")
@@ -27,6 +27,7 @@ SettingsPageColumn {
                 Layout.fillWidth: true
                 SettingsRow { label: modelData.name; hint: modelData.gameDescription || "" }
                 AddonSettings { Layout.fillWidth: true; plugin: modelData }
+                AddonCatalogue { Layout.fillWidth: true; host: page.host; plugin: modelData }
             }
         }
         JobInvite {
@@ -53,10 +54,12 @@ SettingsPageColumn {
         }
         Repeater {
             model: page.tutors
-            delegate: AddonSettings {
+            delegate: ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true
-                plugin: modelData
+                spacing: 0
+                AddonSettings { Layout.fillWidth: true; plugin: modelData }
+                AddonCatalogue { Layout.fillWidth: true; host: page.host; plugin: modelData }
             }
         }
         JobInvite {

@@ -108,19 +108,25 @@ Dialog {
         return Object.keys(sources).map(key => Object.assign({ key: key }, sources[key]))
     }
     property string searchText: ""
-    // Installed plugins page: add-ons with settings, plus enabled voice
-    // and subtitle-search add-ons even with no settings fields, because
-    // downloaded language voices (#161) and the subtitle downloads-left
-    // counter/Test connection (#165) are managed there. OpenSubtitles
-    // asks for no key, so it has no settings field to show.
-    readonly property var installedSettingPlugins: !Pro.active ? [] : Plugins.plugins.filter(pl =>
-        pl.enabled && ((pl.settings || []).length > 0
-                       || (pl.capabilities || []).includes("downloadableVoices")
-                       || (pl.capabilities || []).includes("quota")
-                       || (pl.capabilities || []).includes("testConnection")
-                       || catalogueRows(pl).length > 0))
-    // Speech models have their own list under Make subtitles; a second
-    // one here could disagree about what is downloaded.
+    // Presence is installed + switched on (with Pro), never "has
+    // settings fields": an add-on with no settings is still here, and
+    // its section must not invite the user to add it again. In Free
+    // every add-on is paused, so this list is empty.
+    readonly property var installedEnabledPlugins: !Pro.active ? []
+        : Plugins.plugins.filter(pl => pl.enabled)
+    // Add-ons with something to set or download in their section:
+    // declared settings, downloaded language voices (#161), the
+    // subtitle downloads-left counter/Test connection (#165), or a
+    // download catalogue. OpenSubtitles asks for no key, so it has
+    // no settings field to show.
+    readonly property var installedSettingPlugins: installedEnabledPlugins.filter(pl =>
+        (pl.settings || []).length > 0
+        || (pl.capabilities || []).includes("downloadableVoices")
+        || (pl.capabilities || []).includes("quota")
+        || (pl.capabilities || []).includes("testConnection")
+        || catalogueRows(pl).length > 0)
+    // Speech models are the Quality choice under Make subtitles; a
+    // second catalogue list there could disagree about downloads.
     function catalogueRows(pl) {
         return pl.type === "speech" ? [] : (pl.modelCatalogue || [])
     }
@@ -162,7 +168,7 @@ Dialog {
             if ((item.title + " " + item.words).toLowerCase().includes(q))
                 out.push(item)
         }
-        for (const pl of Plugins.plugins) {
+        for (const pl of installedSettingPlugins) {
             if (pl.name.toLowerCase().includes(q)
                     || (pl.settings || []).some(f => (f.label || "").toLowerCase().includes(q))) {
                 const sec = Plugins.settingsSectionFor(pl.type, pl.category)
@@ -193,9 +199,15 @@ Dialog {
             return true
         if (section.title.toLowerCase().includes(q) || section.info.toLowerCase().includes(q))
             return true
+        // Old words find their section (hardware -> Watching), and an
+        // add-on matches only its own section, never every section.
+        if (searchIndex.some(item => item.section === section.id
+                             && (item.title + " " + item.words).toLowerCase().includes(q)))
+            return true
         return installedSettingPlugins.some(pl =>
-            pl.name.toLowerCase().includes(q)
-            || (pl.settings || []).some(f => (f.label || "").toLowerCase().includes(q)))
+            Plugins.settingsSectionFor(pl.type, pl.category) === section.id
+            && (pl.name.toLowerCase().includes(q)
+                || (pl.settings || []).some(f => (f.label || "").toLowerCase().includes(q))))
     }
     onOpened: {
         Pro.refreshIfNeeded()
@@ -233,8 +245,8 @@ Dialog {
         { id: "look", icon: "layout", title: qsTr("Look"), info: qsTr("Light, dark, follow your desktop, or a theme add-on.") },
         { id: "help", icon: "check", title: qsTr("Help & about"), info: qsTr("Guide, version, updates and links.") }
     ]
-    readonly property bool showOtherSection: Plugins.plugins.some(pl =>
-        pl.enabled && Plugins.settingsSectionFor(pl.type, pl.category) === "other")
+    readonly property bool showOtherSection: installedEnabledPlugins.some(pl =>
+        Plugins.settingsSectionFor(pl.type, pl.category) === "other")
     readonly property var sections: allSections
         .concat(showOtherSection ? [{ id: "other", icon: "puzzle", title: qsTr("Other add-ons"),
                                      info: qsTr("Add-ons that do not fit the sections above.") }] : [])
@@ -547,22 +559,15 @@ Dialog {
     Component { id: subtitlesSectionComp; SettingsSubtitlesPage { host: dialog } }
     Component { id: wordsSectionComp; SettingsWordsPage { host: dialog } }
     Component { id: practiceSectionComp; SettingsPracticePage { host: dialog } }
-    Component { id: appearanceComp; SettingsLookPage {} }
+    Component { id: appearanceComp; SettingsLookPage { host: dialog } }
     Component { id: backupComp; SettingsBackupPage { host: dialog } }
     Component { id: aboutComp; SettingsHelpPage { host: dialog } }
     Component { id: otherSectionComp; SettingsOtherPage { host: dialog } }
 
 
-    // Generic add-on settings (issue #132): the add-on declares fields in
-    // its manifest; core renders/stores them and passes values back to
-    // that add-on only. Password fields are masked and kept in the
-    // OS keychain when available (#188), on this computer only.
-    // Downloaded language voices for the enabled voice add-on (#161):
-    // one row per language the add-on offers, with its size, whether it
-    // is downloaded, and Download/Remove. Nothing downloads until the
-    // user taps Download here; speaking a word never downloads a voice.
-
-    // The one Pro page, beside Add-ons. Nothing about Pro lives in
+    // Generic add-on settings (issue #132) render in the section for
+    // the add-on's job (AddonSettings/AddonCatalogue/VoiceLanguages).
+    // The Account page, beside Add-ons. Nothing about Pro lives in
     // general Settings. It is drawn as a membership card the user
     // owns: their name, what is theirs, until when, and their
     // computers — not a settings form. States: signed out, signed

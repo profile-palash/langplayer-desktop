@@ -1253,7 +1253,7 @@ else:
     // the plugin's own words) can reach the user.
     // Issue #161: Computer voice (the default) never calls the voice
     // add-on; Downloaded voice chosen calls it, and its failure is a plain error
-    // pointing at Installed plugins, never the add-on's own words.
+    // pointing at Settings → Words, never the add-on's own words.
     void voiceProviderChoice()
     {
         if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty() &&
@@ -1312,7 +1312,7 @@ else:
                       "print(json.dumps({'error':'speak','message':'secret-tool exploded'}))\n"));
         lookup.speakWord(QStringLiteral("gracias"), QStringLiteral("es"));
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pluginDir + QStringLiteral("/failed.txt")), 10000);
-        QTRY_VERIFY(lookup.speechError().contains(QStringLiteral("Installed plugins")));
+        QTRY_VERIFY(lookup.speechError().contains(QStringLiteral("Settings → Words")));
         // The add-on's own words never reach the user.
         QVERIFY(!lookup.speechError().contains(QStringLiteral("secret-tool")));
         AppSettings::instance()->setSpeechProvider(QStringLiteral("system"));

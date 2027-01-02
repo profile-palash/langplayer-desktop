@@ -14,10 +14,15 @@ ColumnLayout {
     id: addonSettings
     required property var plugin
     property bool hideStorageNote: false
+    // Fields shown by a dedicated row elsewhere (a theme's Style)
+    // are not rendered again here.
+    property var excludeKeys: []
+    readonly property var fields: plugin
+        ? (plugin.settings || []).filter(f => !excludeKeys.includes(f.key)) : []
     spacing: 0
     property string pendingKey: ""
     visible: plugin !== null && plugin !== undefined && plugin.enabled
-             && (plugin.settings || []).length > 0
+             && fields.length > 0
     FileDialog {
         id: filePicker
         onAccepted: Plugins.setPluginSetting(addonSettings.plugin.id, addonSettings.pendingKey,
@@ -29,9 +34,11 @@ ColumnLayout {
                                              selectedFolder.toString().replace(/^file:\/\//, ""))
     }
     Repeater {
-        model: addonSettings.plugin ? (addonSettings.plugin.settings || []) : []
+        model: addonSettings.fields
         delegate: ColumnLayout {
             id: fieldRow
+            objectName: "addonSetting_" + (addonSettings.plugin ? addonSettings.plugin.id : "")
+                        + "_" + modelData.key
             required property var modelData
             Layout.fillWidth: true
             spacing: 0

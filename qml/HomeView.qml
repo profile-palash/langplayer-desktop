@@ -139,51 +139,6 @@ Item {
                     font.pixelSize: 12
                 }
 
-                // Optional, once: sign in for saving and sync. Never required.
-                Rectangle {
-                    id: syncOffer
-                    objectName: "syncOffer"
-                    visible: Pro.syncOfferPending && !Pro.signedIn && !Pro.active
-                    Layout.fillWidth: true
-                    implicitHeight: syncOfferColumn.implicitHeight + 24
-                    radius: 16
-                    color: Theme.glass
-                    ColumnLayout {
-                        id: syncOfferColumn
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: 12
-                        spacing: 8
-                        Label {
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            horizontalAlignment: Text.AlignHCenter
-                            text: qsTr("Sign in with Google to save and sync your words. This is optional.")
-                            color: Theme.text
-                            font.pixelSize: 14
-                        }
-                        RowLayout {
-                            Layout.alignment: Qt.AlignHCenter
-                            spacing: 8
-                            Button {
-                                objectName: "syncOfferSignIn"
-                                text: qsTr("Sign in with Google")
-                                focusPolicy: Qt.NoFocus
-                                enabled: !Pro.busy
-                                onClicked: Pro.signInWithGoogle()
-                            }
-                            Button {
-                                objectName: "syncOfferNotNow"
-                                text: qsTr("Not now")
-                                flat: true
-                                focusPolicy: Qt.NoFocus
-                                onClicked: Pro.dismissSyncOffer()
-                            }
-                        }
-                    }
-                }
-
                 Label {
                     Layout.fillWidth: true
                     visible: home.session.errorText.length > 0

@@ -39,10 +39,10 @@
   saved them (Today, Week, Month, All).
 - **Works offline if you want.** Download dictionary packs in Settings → Add-ons, then turn on
   **Use offline dictionary only** so word lookups never ask an online service.
-- **Hear every word.** Choose who speaks a word in Settings → Dictionary →
-  Pronunciation: the built-in computer voice, or the Piper voice add-on
-  (Settings → Add-ons under **AI**) with language voices you download one
-  by one in Settings → Installed plugins.
+- **Hear every word.** Choose who speaks a word in Settings → Words:
+  the built-in computer voice, or the Piper voice add-on
+  (Settings → Add-ons under **Words & voices**) with language voices you
+  download one by one in Settings → Words.
 - **Themes, if you want them.** Install a theme add-on (Settings → Add-ons → Themes,
   for example Tokyo Night or Catppuccin) and pick it in Settings → Look. A theme changes
   colours and font only — buttons, icons and layout stay the same, and a theme cannot
@@ -52,7 +52,7 @@
 - **Touchpad gestures.** Tap the video to pause or resume, two-finger tap to
   repeat the subtitle, swipe left for the next subtitle or right for the previous, scroll for
   volume and seeking, pinch or double tap for fullscreen. On by default;
-  Settings → Video turns them off. With the mouse, drag left for
+  Settings → Watching turns them off. With the mouse, drag left for
   the next subtitle or right for the previous; click pauses or resumes and double click
   toggles fullscreen.
 - **Three layouts.** *Clean* (video and subtitle), *Study* (plus the transcript) and *Cinema* (the

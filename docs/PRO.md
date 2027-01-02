@@ -23,32 +23,39 @@ Nothing here changes the live server by itself; nothing is deployed.
 ## Onboarding account gate (#207)
 
 First open shows only onboarding, one step at a time with big
-buttons and plain words: choose Free or Pro, sign in with Google
-(only account type; internet required for this first sign-in), then
-— for a Pro choice — checkout ($3/month or $24/year, four months
-free) or a code, with
-"Use Free for now" always available. No other screen is visible or
-usable until sign-in succeeds. After the first successful login a
-short 3-page guide (open a video, tap a word, practice) shows with
-Skip on every page. An account that already owns Pro is never
-downgraded or trapped by the first click: clicking Free with device
-room turns Pro on here by itself (the account answer registers this
-computer and carries the entitlement); clicking Pro with no device
-room goes through the guide into the free core, add-ons paused, and
-the Pro page lists the 3 computers with Remove — removing one (or a
-later Refresh once a slot is free) registers this computer and Pro
-starts. Only a Pro choice on an account that does not own Pro yet
-stays on the checkout/code step. Choice and guide-done state persist locally
-(`pro/accountChoice`, `pro/guideDone`, `pro/onboardingStarted`), so
-quitting mid-flow resumes correctly. Users already signed in when
-this shipped are marked guide-done and never see onboarding. Signing
-out later brings back the account gate but not the guide. Free
-accounts use the free core; every add-on still needs Pro. The
-account server saves the Google name and email (no picture or other
-profile data; admin can list name + email). Free accounts have no
-computer limit and no computer list/management; a Free computer is not
-registered as a Pro slot. Videos, subtitles, saved words and history
-are not sent.
+buttons and plain words (#241): the language you are learning
+(popular grid with Bangla among them, plus search), then your own
+language (both changeable later in Settings), then Google sign-in
+(only account type; internet required for this first sign-in; name
+and email only are saved). An account that already owns Pro, and
+existing signed-in users, go straight to the main screen. A
+new/Free account then sees Pro big with **Start with free** small
+below it; choosing Pro shows monthly and yearly side by side
+(yearly focused, "4 months free"), **I have a code** and
+**I paid — check again**, with Start with free still available.
+After Start free, or Pro paid/code used, a short A/S/D/Space guide
+shows with Skip and Start. An account that already owns Pro is
+never downgraded or trapped by the first click: clicking Free with
+device room turns Pro on here by itself (the account answer
+registers this computer and carries the entitlement); clicking Pro
+with no device room goes through the guide into the free core,
+add-ons paused, and the Account page lists the 3 computers with
+Remove — removing one (or a later Refresh once a slot is free)
+registers this computer and Pro starts. Only a Pro choice on an
+account that does not own Pro yet stays on the checkout/code step.
+Choice and guide-done state persist locally
+(`pro/accountChoice`, `pro/guideDone`, `pro/onboardingStarted`,
+`pro/languagesChosen`, `pro/planChosen`), so quitting mid-flow
+resumes correctly. Users already signed in when this shipped are
+marked guide-done and never see onboarding. Signing out later
+brings back the Google sign-in gate (pausing any playing video)
+but not the language screens or the guide. Free accounts use the
+free core; every add-on still needs Pro. The account server saves
+the Google name and email (no picture or other profile data; admin
+can list name + email). Free accounts have no computer limit and
+no computer list/management; a Free computer is not registered as
+a Pro slot. Videos, subtitles, saved words and history are not
+sent.
 
 ## What is gated
 

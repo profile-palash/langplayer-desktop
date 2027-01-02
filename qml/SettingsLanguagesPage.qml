@@ -8,6 +8,7 @@ SettingsPageColumn {
     id: page
     required property var host
     readonly property var translationGroup: Plugins.providerGroups.find(g => g.capability === "translate") || null
+    readonly property var translatePlugins: host.installedEnabledPlugins.filter(pl => pl.type === "translate")
 
     SettingsGroup {
         SettingsRow {
@@ -66,10 +67,20 @@ SettingsPageColumn {
     }
 
     SettingsGroup {
-        visible: Plugins.translationAvailable
+        visible: Plugins.translationAvailable || page.translatePlugins.length > 0
         ProviderPicker {
             label: qsTr("Translation add-on")
             group: page.translationGroup
+        }
+        Repeater {
+            model: page.translatePlugins
+            delegate: ColumnLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 0
+                AddonSettings { Layout.fillWidth: true; plugin: modelData }
+                AddonCatalogue { Layout.fillWidth: true; host: page.host; plugin: modelData }
+            }
         }
         SettingsRow {
             last: true

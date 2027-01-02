@@ -224,7 +224,7 @@ saving a word, whichever provider or add-on made it.
 downloaded offline pack when one has the word, otherwise an installed
 online dictionary add-on (`dictionary` type, issue #142); no provider
 code or endpoint stays in core and there is no built-in fallback. With
-offline dictionary only on (Settings → Dictionary), no outside service is asked for a clicked
+offline dictionary only on (Settings → Words), no outside service is asked for a clicked
 word: the pack content and any already-cached translation are what is shown and saved, together
 with the dictionary source.
 
@@ -306,7 +306,7 @@ only simple add-on settings fields, never core UI or player controls.
 Online dictionary (#142) and subtitle search (#141) moved out the
 same way. AI tutor (#148) and podcast (#149) hosts are installed-only
 core screens over separate per-service add-ons; declared add-on
-settings live under All settings → Installed plugins (#152), while
+settings live in the matching Settings section, while
 the Add-ons tab keeps install/update/remove/on-off and a type
 filter (#151).
 
